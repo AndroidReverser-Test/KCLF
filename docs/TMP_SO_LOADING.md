@@ -1,5 +1,8 @@
 # /data/local/tmp SO 自动加载
 
+1.6.5 的最终构建、Linux 5.15 实机回归和清理/边界修复见
+[当前审计报告](AUDIT_1.6.5.md)。下文保留共享布局设计和各阶段验证记录。
+
 ## 用法
 
 默认 `manual` 后端接受原始 tmp 路径，无需复制到 App 目录：
@@ -10,16 +13,28 @@ adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf probe
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf images
 ```
 
-`probe` 中 `tmp_load=shmem (manual)` 表示自动后备文件可用；成功后的镜像显示
-`backing=shmem`，`path=` 仍记录提交的源路径。显式 `linker` 后端保持原有 bionic
-路径及 namespace 语义，不使用此机制。
+`probe` 中 `tmp_load=shmem (manual)` 表示自动后备文件可用；
+`sme=shared policy=fallback-private` 表示共享映射包络可用（严格构建显示
+`policy=reject`）。成功后的镜像显示 `backing=memfd shared=yes`（共享包络）
+或 `backing=memfd shared=no`（回退到私有布局），`path=` 仍记录提交的源路径。
+显式 `linker` 后端保持原有 bionic 路径及 namespace 语义，不使用此机制。
 
 ## 实现和生命周期
 
 准备阶段仍用目标凭据读取 SO。对于 `/data/local/tmp/` 前缀下的文件，完整读取不超过
-64 MiB 的快照后，通过普通 `shmem_file_setup` 创建内存文件，用 `kernel_write`
-分块复制，检查短写、错误和文件位置推进，再按原有 ELF 校验、映射和重定位流程加载。
-不改变源文件、Unix 权限、SELinux 标签或设备策略，不在目标安装 fd。
+64 MiB 的快照后，按 ELF 程序头合成一个内存文件（见
+[映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)）：
+
+- 文件名是随机 `memfd:<128-bit hex>`，不含 payload 名、源路径或框架标记；
+- 每个 PT_LOAD 在文件中有独立的页对齐区间，段间插入 0..7 页随机间隔；
+- ELF 头/程序头在写入时清零（`keepelf` 保留）；
+- 可写段的 `.bss` 尾部写零页，只读段保持空洞；
+- TLS runtime 和每个请求的跳板各占文件末尾一页；
+- 所有段以 `MAP_SHARED` 和最终权限（`r--s` / `r-xs` / `rw-s`）映射，
+  映射前文件已经写好，运行期不再对只读页做 FOLL_FORCE 写。
+
+通过普通 `shmem_file_setup` 创建，用 `kernel_write` 分块写，检查短写、错误和
+文件位置推进。不改变源文件、Unix 权限、SELinux 标签或设备策略，不在目标安装 fd。
 tmpfs 文件的建立与执行映射仍接受目标凭据下的权限检查。
 
 PT_LOAD、TLS runtime 和每次请求的跳板共享这个后备文件。镜像表持有一个文件引用，
@@ -28,13 +43,15 @@ VMAs 持有各自的引用；重复加载和 release 直接借用已有文件，
 最后一次 release、准备失败、目标退出/reap 以及 KPM shutdown 都有对应释放路径，
 `fput` 在镜像表锁外执行；忙碌或仍存活的镜像不被 reap。
 
-所有代码映射保持 RX，写入使用既有私有 COW 路径，未引入 RWX。
-`/proc/<pid>/maps` 中名称为 `/kclf:<文件名> (deleted)`，带非零 inode；
+所有代码映射保持 RX，未引入 RWX。`/proc/<pid>/maps` 中名称为
+`/memfd:<32 位十六进制> (deleted)`，带非零 inode；名称使用匿名共享内存的标准
+`memfd:` 命名空间，不加入框架前缀，也不制造根目录裸文件路径。
 `deleted` 表示该内存文件没有目录项，不表示文件引用失效。
 原有普通路径继续使用源文件后备映射。
 
+若内核/SELinux 拒绝共享可执行映射，兼容构建回退到旧的私有 `memfd` 布局并在
+`images` 显示 `shared=no`；`-DKCLF_SME_FALLBACK=0` 的严格构建直接拒绝加载。
 源文件仍须对目标可读，目录须可遍历；依赖预加载、ELF/TLS、NODELETE 等限制不变。
-若设备策略拒绝 tmpfs 执行，框架会保留错误并回滚，不保证所有 Android 策略都接受该路径。
 
 ## 多内核适配
 
@@ -58,7 +75,36 @@ tmp 自动加载成功。整体框架仍只面向已有的 ARM64 Linux 5.x/6.x A
 [Linux 6.16 kernel_write](https://github.com/torvalds/linux/blob/v6.16/fs/read_write.c)。
 此外已核对 5.4、5.10、5.15、6.1、6.6、6.12 的相同接口；BTF 校验优先于版本号判断。
 
-## 验证记录（2026-11-27）
+## 验证记录（2026-11-29，SME 共享包络）
+
+生产构建通过严格告警；18 个主机 suite（ASan/UBSan）通过，新增/扩展的
+`test_file_backing.py`、`test_stage_plan.py`、`tls/prepare.py` 覆盖随机名、
+分段合成、header 擦除、可写尾写零、共享 RX 映射参数、4/16/64 KiB 页、
+`image_view_read()` 翻译以及私有/共享 TLS 代码页回滚。
+
+Pixel 6，Android 16 / Linux 6.1.134 / 4 KiB / SELinux Enforcing：
+
+| 回归 | 结果 |
+| --- | --- |
+| `device-test.ps1 -TmpSource -NonDumpable`，重复 10 次 | 298 项断言通过；r--s/r-xs/rw-s、同一 inode、无 basename/源路径、jit-cache 不新增、镜像不经 fd、无新增 avc |
+| `device-test.ps1 -TmpSource`，重复 2 次 | 201 项断言通过 |
+| 普通路径 manual（非 tmp 源），重复 3 次 | 全部通过，保持 `backing=file shared=no` |
+| `-Backend linker`，重复 3 次 | 全部通过 |
+| `test/tls/device-test.py --repeat 2` | 66 项 TLS 断言通过；tmp payload 为 `shared=yes`，App 私有路径为 `shared=no` |
+
+典型 tmp payload 映射（同一次注入）：
+
+```text
+7a339d4000-7a339d5000 r--s 00009000 00:01 3520  /memfd:68e493de94445359302cccf40252cb1e (deleted)
+7a339d8000-7a339d9000 r-xs 0000c000 00:01 3520  /memfd:68e493de94445359302cccf40252cb1e (deleted)
+7a339dc000-7a339dd000 rw-s 00010000 00:01 3520  /memfd:68e493de94445359302cccf40252cb1e (deleted)
+7a4e803000-7a4e804000 r-xs 00013000 00:01 3520  /memfd:68e493de94445359302cccf40252cb1e (deleted)
+```
+
+证据位于忽略的 `build/kclf-app-*/`（`maps-running.txt`、`results.txt`、
+`dmesg-*.txt`）与 `build/kclf-tls-*/`（`transcript.txt`、`results.json`）。
+
+## 历史验证记录（2026-11-27，SME 之前）
 
 生产构建通过严格告警；17 个主机 suite（ASan/UBSan）通过。
 新增测试覆盖短写/写失败、映射拒绝、引用所有权、reap/shutdown、缺少符号、BTF
@@ -83,7 +129,7 @@ tmp 自动加载成功。整体框架仍只面向已有的 ARM64 Linux 5.x/6.x A
 位于提权 shell 的 `wait4 -> release_task` 路径；没有 KCLF 调用帧。
 该日志原样保留，未修改宿主 KernelPatch 的提权实现，不能据后续通过声称整机从未出现警告。
 
-目标游戏 `com.manjuu.promilia` 的原始 SO 实测：
+目标游戏 `com.manjuu.promilia` 的原始 SO 实测（SME 之前的构建）：
 
 ```text
 path=/data/local/tmp/libhybridclr_dumper.so

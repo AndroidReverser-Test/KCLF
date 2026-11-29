@@ -15,28 +15,33 @@ def main():
     scripts = (
         "test_helpers.py", "test_maps.py", "test_manual_elf.py", "test_manual_symbols.py", "test_provider.py",
         "test_provider_file.py", "test_provider_table.py", "test_symbols.py", "test_compat.py",
-        "test_file_backing.py",
+        "test_file_backing.py", "test_stage_plan.py", "test_code_lifetime.py", "test_mapping_rollback.py",
         "test_completion.py", "test_runtime.py", "test_worker.py", "tls/prepare.py",
     )
     for name in scripts:
         print(f"\n=== {name} ===", flush=True)
         subprocess.run([sys.executable, str(module / "test" / name)], check=True, env=environment)
+    compiled = (
+        ("test_btf", []),
+        ("test_codegen", ["-DKCLF_CODEGEN_HOST", str(module / "kclf_codegen.c")]),
+        ("tls/elf", ["-DKCLF_ELF_HOST", "-I" + str(module), str(module / "kclf_elf.c")]),
+        ("test_app_self_check", ["-ldl"]),
+    )
     with tempfile.TemporaryDirectory(prefix="kclf-host-") as directory:
-        for name, extra in (
-            ("test_btf", []),
-            ("test_codegen", ["-DKCLF_CODEGEN_HOST", str(module / "kclf_codegen.c")]),
-            ("tls/elf", ["-DKCLF_ELF_HOST", "-I" + str(module), str(module / "kclf_elf.c")]),
-        ):
+        for name, extra in compiled:
             exe = Path(directory) / Path(name).name
+            cpp = name == "test_app_self_check"
             print(f"\n=== {name} ===", flush=True)
-            subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g", "-O2",
+            subprocess.run(["g++" if cpp else "gcc", "-std=c++17" if cpp else "-std=gnu11",
+                            "-Wall", "-Wextra", "-Werror", "-g", "-O2",
                             "-fno-strict-aliasing", "-fsanitize=address,undefined",
-                            "-fno-omit-frame-pointer", *extra,
-                            str(module / "test" / (name + ".c")), "-o", str(exe)], check=True)
+                            "-fno-omit-frame-pointer",
+                            str(module / "test" / (name + (".cpp" if cpp else ".c"))),
+                            *extra, "-o", str(exe)], check=True)
             arguments = (["4096"], ["16384"], ["65536"]) if name == "test_codegen" else ([],)
             for args in arguments:
                 subprocess.run([str(exe), *args], cwd=directory, check=True, env=environment)
-    print("\nAll 17 host suites passed (not a kernel/device certification).", flush=True)
+    print(f"\nAll {len(scripts) + len(compiled)} host suites passed (not a kernel/device certification).", flush=True)
 
 
 if __name__ == "__main__":

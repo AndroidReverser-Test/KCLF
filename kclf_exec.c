@@ -28,6 +28,7 @@
 #define KCLF_PROT_READ 0x1
 #define KCLF_PROT_WRITE 0x2
 #define KCLF_PROT_EXEC 0x4
+#define KCLF_MAP_SHARED 0x01
 #define KCLF_MAP_PRIVATE 0x02
 #define KCLF_MAP_ANONYMOUS 0x20
 #define KCLF_RTLD_NOW 0x2
@@ -223,30 +224,33 @@ void kclf_prefault_user(u64 start, u64 len)
     }
 }
 
-/* Every executable page the framework installs in a target is a private,
- * file-backed mapping of the payload (or its retained tmpfs snapshot).
- * A process-local /proc/<pid>/maps scan
- * treats executable memory without a module pathname (anonymous r-xp, the
- * classic signature of a manual loader) as injected code, so the trampoline
- * and the TLS runtime never get an anonymous RX page of their own.
+/* Every executable page the framework installs in a target is a file-backed
+ * mapping of the payload image: a synthesized shared file for tmp payloads
+ * (kclf_map_shared_code) or the historical private mapping below.  A
+ * process-local /proc/<pid>/maps scan treats executable memory without a module
+ * pathname (anonymous r-xp, the classic signature of a manual loader) as
+ * injected code, so the trampoline and the TLS runtime never get an anonymous
+ * RX page of their own.
  *
- * The page is mapped PROT_READ|PROT_EXEC from the start and then filled through
- * its private copy with FOLL_FORCE.  It must NOT be mapped writable and later
- * mprotected executable: SELinux requires execmod for that transition and app
- * domains do not have it (avc: denied { execmod } ... tclass=file).  Writing
+ * The private page is mapped PROT_READ|PROT_EXEC from the start and then filled
+ * through its private copy with FOLL_FORCE.  It must NOT be mapped writable and
+ * later mprotected executable: SELinux requires execmod for that transition and
+ * app domains do not have it (avc: denied { execmod } ... tclass=file).  Writing
  * through GUP does not consult the mmap/mprotect hooks, leaves the payload file
  * unmodified and never creates a W+X VMA.  Offset zero is the ELF header page,
  * which every payload has, so the mapping can never fault beyond EOF.  The
  * caller flushes the instruction cache after its last call. A non-NULL backing
  * is borrowed from the busy manual image; it is not reopened by pathname. */
-long kclf_map_file_code(struct file *backing, const char *path, const void *code, u64 page, u64 *addr)
+long kclf_map_file_code(struct file *backing, const char *path, const void *code, u64 code_size, u64 page, u64 *addr)
 {
     struct file *f;
     u64 at;
     long rc;
 
-    if (!path || !path[0] || !code || !addr) return -EINVAL;
-    if (page < 2048 || (page & (page - 1))) return -EINVAL;
+    if (!addr) return -EINVAL;
+    *addr = 0;
+    if (!path || !path[0] || !code) return -EINVAL;
+    if (page < 2048 || page > 65536 || (page & (page - 1)) || !code_size || code_size > page) return -EINVAL;
     if (!kclf_ks.filp_open || !kclf_ks.vm_mmap || !kclf_ks.fput || !kclf_ks.vm_munmap) return -EOPNOTSUPP;
     f = backing ? backing : kclf_ks.filp_open(path, KCLF_O_RDONLY, 0);
     if (!f) return -ENOENT;
@@ -257,12 +261,39 @@ long kclf_map_file_code(struct file *backing, const char *path, const void *code
     if (!kclf_user_range(at, page)) {
         rc = -EFAULT;
     } else {
-        rc = kclf_uwr_force(at, code, (int)page);
+        /* TLS is a bounded assembly blob, not a page-sized allocation. Never
+         * copy adjacent KPM text/data into the target when its page is larger. */
+        rc = kclf_uwr_force(at, code, (int)code_size);
     }
     if (rc) {
-        /* Never leave a half-initialised executable page behind. */
-        kclf_ks.vm_munmap(at, page);
+        /* A failed rollback still owns a VMA. Return it to the request/image
+         * so normal cleanup can retry instead of losing an executable page. */
+        if (kclf_ks.vm_munmap(at, page)) *addr = at;
         return rc;
+    }
+    *addr = at;
+    return 0;
+}
+
+/* Shared executable page of a staged image.  The bytes were written into the
+ * anonymous file before this call; a shared read-only VMA has no private copy,
+ * so nothing may be written through it (FOLL_FORCE cannot break a COW that does
+ * not exist, and mapping it writable first would require execmod).  The VMA
+ * keeps its own file reference; the image keeps its separate one.  The caller
+ * flushes the instruction cache after its last code write. */
+long kclf_map_shared_code(struct file *backing, u64 offset, u64 page, u64 *addr)
+{
+    u64 at;
+
+    if (!addr) return -EINVAL;
+    *addr = 0;
+    if (!backing || page < 2048 || (page & (page - 1)) || (offset & (page - 1))) return -EINVAL;
+    if (!kclf_ks.vm_mmap || !kclf_ks.vm_munmap) return -EOPNOTSUPP;
+    at = kclf_ks.vm_mmap(backing, 0, page, KCLF_PROT_READ | KCLF_PROT_EXEC, KCLF_MAP_SHARED, offset);
+    if (!at || kclf_is_err((void *)at)) return at ? (long)at : -ENOMEM;
+    if (!kclf_user_range(at, page)) {
+        if (kclf_ks.vm_munmap(at, page)) *addr = at;
+        return -EFAULT;
     }
     *addr = at;
     return 0;
@@ -1285,9 +1316,12 @@ long kclf_exec_prepare(struct kclf_req *r)
     if (!r->done_token) r->done_token = 1;
 
     /* Per-request generated trampoline: no fixed blob, no fixed entry, no
-     * syscall, no library call and no faulting store.  It is written through
-     * the private COW page of a file-backed RX mapping of the payload, so the
-     * executed page always carries the module pathname.
+     * syscall, no library call and no faulting store.  For a synthesized
+     * (SME) image the page is one of the payload file's own trampoline slots,
+     * written before the mapping exists and then mapped MAP_SHARED with its
+     * final protection; otherwise it is written through the private COW page
+     * of a file-backed RX mapping.  Either way the executed page carries the
+     * image's file and the target never gains an anonymous executable VMA.
      *
      * The trampoline never wipes a borrowed stack any more: the payload runs on
      * the dedicated transient stack by default, and a stack wipe executed in
@@ -1307,13 +1341,24 @@ long kclf_exec_prepare(struct kclf_req *r)
         rc = -EFAULT;
         goto fail;
     }
-    rc = kclf_map_file_code(r->code_file, r->code_path, scratch, page, &r->code_addr);
+    rc = kclf_manual_code_slot(r);
+    if (rc) {
+        kclf_ks.vfree(scratch);
+        kclf_set_err(r, "no free shared trampoline slot rc=%ld", rc);
+        goto fail;
+    }
+    if (r->code_shared) {
+        rc = kclf_write_file(r->code_file, r->code_file_off, scratch, (unsigned long)page);
+        if (!rc) rc = kclf_map_shared_code(r->code_file, r->code_file_off, page, &r->code_addr);
+    } else {
+        rc = kclf_map_file_code(r->code_file, r->code_path, scratch, page, page, &r->code_addr);
+    }
     kclf_ks.vfree(scratch);
+    if (r->code_addr) r->code_len = page;
     if (rc) {
         kclf_set_err(r, "trampoline file mapping failed rc=%ld path=%s", rc, r->code_path);
         goto fail;
     }
-    r->code_len = page;
     r->entry_pc = r->code_addr + prog.entry_off;
 
     kclf_init_params(r, pbuf);
@@ -1598,11 +1643,6 @@ long kclf_exec_finish(struct kclf_req *r, int capture_err)
 {
     long rc = 0;
 
-    if (!(r->flags & KCLF_F_LINKER)) {
-        rc = kclf_manual_finish(r);
-        if (rc) return rc;
-    }
-
     if ((r->flags & KCLF_F_LINKER) && capture_err && r->err_user) {
         if (!kclf_urd_strs(r->err_user, r->err, sizeof(r->err))) {
             r->err[sizeof(r->err) - 1] = 0;
@@ -1624,6 +1664,16 @@ long kclf_exec_finish(struct kclf_req *r, int capture_err)
         if (rc) return rc;
         r->code_addr = 0;
         r->code_len = 0;
+    }
+    /* A shared trampoline slot may only be reused once its VMA is gone: the
+     * next request writes new code into the same file page.  The image is still
+     * owned by this request here (kclf_manual_finish commits it below), so the
+     * claim can be dropped from the image's own slot map. */
+    rc = kclf_manual_release_code(r);
+    if (rc) return rc;
+    if (!(r->flags & KCLF_F_LINKER)) {
+        rc = kclf_manual_finish(r);
+        if (rc) return rc;
     }
     if (r->map_addr) {
         rc = kclf_ks.vm_munmap(r->map_addr, r->map_len);
@@ -1661,6 +1711,9 @@ int kclf_exec_probe(char *out, int outlen)
                           kclf_user_tbi);
     off += kclf_scnprintf(out + off, outlen - off, "tmp_load=%s (manual)\n",
                           kclf_tmp_backing ? "shmem" : "unavailable");
+    off += kclf_scnprintf(out + off, outlen - off, "sme=%s policy=%s (manual tmp image)\n",
+                          kclf_tmp_backing ? "shared" : "unavailable",
+                          KCLF_SME_FALLBACK ? "fallback-private" : "reject");
     off += kclf_scnprintf(out + off, outlen - off, "vma_backend=%s mm_access=%s vma_meta=%d dpath=%d vma_find=%s\n",
                           kclf_vma_direct ? "locked" : "proc_maps", kclf_mm_off > 0 ? "offset" : "get_task_mm",
                           kclf_vma_file_off >= 0 && kclf_vma_pgoff_off >= 0 && kclf_vma_flags_off >= 0 &&

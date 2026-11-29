@@ -25,10 +25,13 @@ parser.add_argument('--kpm', type=Path, default=ROOT / 'kclf.kpm')
 parser.add_argument('--fixtures', type=Path, default=ROOT / 'build/tls')
 parser.add_argument('--repeat', type=int, default=3)
 parser.add_argument('--expect-poll', action='store_true')
+parser.add_argument('--root-context', default='', help='Optional SELinux context for the controller shell only')
 args = parser.parse_args()
 key = os.environ[args.key_env]
 if not re.fullmatch(r'[A-Za-z0-9_@.+-]+', key) or not 1 <= args.repeat <= 20:
     raise SystemExit('Invalid superkey syntax or repeat count')
+if args.root_context and not re.fullmatch(r'[A-Za-z0-9_:.,-]+', args.root_context):
+    raise SystemExit('Invalid root context')
 run_id = 'kclf-tls-' + uuid.uuid4().hex[:12]
 remote = '/data/local/tmp/' + run_id
 evidence = ROOT / 'build' / run_id
@@ -56,7 +59,8 @@ def adb(*parts, allow=False):
 
 
 def root(command):
-    return adb('shell', '/data/local/tmp/kpatch ' + key + ' su -c ' + shlex.quote(command))
+    context = ' -Z ' + args.root_context if args.root_context else ''
+    return adb('shell', '/data/local/tmp/kpatch ' + key + ' su' + context + ' -c ' + shlex.quote(command))
 
 
 def kpm(*parts):

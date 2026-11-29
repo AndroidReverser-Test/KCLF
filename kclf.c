@@ -481,7 +481,9 @@ static void kclf_release_prep_refs(struct kclf_req *r)
         r->cred_ref = 0;
     }
     if (r->mm_ref) {
-        if (kclf_ks.mmput) kclf_ks.mmput(r->mm_ref);
+        /* Cancellation and failed submission run in ctl0, where older KP
+         * hosts hold an outer RCU read lock. The final mmput may sleep. */
+        kclf_ks.mmput_async(r->mm_ref);
         r->mm_ref = 0;
     }
     if (r->owner_pid) {
@@ -746,27 +748,21 @@ static int kclf_worker_fn(void *arg)
 
 int kclf_worker_init(void)
 {
-    if (!kclf_ks.kthread_create_on_node || !kclf_ks.wake_up_process || !kclf_ks.kthread_should_stop ||
-        !kclf_ks.kthread_stop || !kclf_ks.kthread_use_mm || !kclf_ks.kthread_unuse_mm || !kclf_ks.mmput ||
-        !kclf_ks.get_task_cred || !kclf_ks.access_remote_vm ||
-        !kclf_ks.override_creds || !kclf_ks.revert_creds || !kclf_ks.put_cred || !kclf_ks.msleep)
-        return -EOPNOTSUPP;
-    kclf_worker_ok = 1;
-    return 0;
-}
-
-/* The worker is started on the first request rather than at module load: the
- * module is fully relocated and its syscall hooks are installed by then, and a
- * controller that never injects pays for no extra kernel thread. */
-static int kclf_worker_start(void)
-{
     struct task_struct *task;
 
     if (kclf_worker_task) return 0;
-    if (!kclf_worker_ok) return -EOPNOTSUPP;
+    kclf_worker_ok = 0;
+    if (!kclf_ks.kthread_create_on_node || !kclf_ks.wake_up_process || !kclf_ks.kthread_should_stop ||
+        !kclf_ks.kthread_stop || !kclf_ks.kthread_use_mm || !kclf_ks.kthread_unuse_mm || !kclf_ks.mmput ||
+        !kclf_ks.mmput_async || !kclf_ks.get_task_cred || !kclf_ks.access_remote_vm ||
+        !kclf_ks.override_creds || !kclf_ks.revert_creds || !kclf_ks.put_cred || !kclf_ks.msleep)
+        return -EOPNOTSUPP;
+    /* kthread creation waits for kthreadd. Only module initialization is a
+     * sleepable lifecycle boundary on legacy KP; ctl0 may hold host RCU. */
     task = kclf_ks.kthread_create_on_node(kclf_worker_fn, 0, -1 /* NUMA_NO_NODE */, "kclf-prep");
-    if (!task || (unsigned long)task >= (unsigned long)-4095) return -ENOMEM;
+    if (!task || (unsigned long)task >= (unsigned long)-4095) return task ? (int)(long)task : -ENOMEM;
     kclf_worker_task = task;
+    kclf_worker_ok = 1;
     kclf_ks.wake_up_process(task);
     logki("kclf: preparation worker started\n");
     return 0;
@@ -776,6 +772,7 @@ void kclf_worker_shutdown(void)
 {
     struct task_struct *task = kclf_worker_task;
 
+    kclf_worker_ok = 0;
     if (!task) return;
     kclf_worker_task = 0;
     if (kclf_ks.kthread_stop) (void)kclf_ks.kthread_stop(task);
@@ -783,12 +780,10 @@ void kclf_worker_shutdown(void)
 
 int kclf_worker_submit(struct kclf_req *r)
 {
-    int rc = kclf_worker_start();
-
-    if (rc) {
-        /* Submission owns mm_ref/cred_ref even when thread creation fails. */
+    if (!kclf_worker_ok || !kclf_worker_task) {
+        /* Submission owns the references even on a rejected request. */
         kclf_release_prep_refs(r);
-        return rc;
+        return -EOPNOTSUPP;
     }
     __atomic_store_n(&r->worker_phase, 1, __ATOMIC_RELEASE);
     kclf_ks.wake_up_process(kclf_worker_task);
@@ -1401,8 +1396,8 @@ static long kclf_cmd_inject(char *tok[], int ntok, char *out, int outlen, int *o
         /* The worker owns the address-space and credential references while it
          * prepares; the historical immediate mmput_async() would free the mm
          * identity it needs.  They are dropped again before the EL0 phase.
-         * Everything task-derived is captured under RCU here; releasing the
-         * references (mmput may sleep) happens outside of it. */
+         * Everything task-derived is captured under RCU here; reference
+         * release uses mmput_async even if the host holds an outer RCU lock. */
         r->mm_ref = mm;
         if (kclf_ks.get_task_cred) r->cred_ref = kclf_ks.get_task_cred(task);
         if (kclf_ks.get_task_pid) r->owner_pid = kclf_ks.get_task_pid(task, 1 /* PIDTYPE_TGID */);

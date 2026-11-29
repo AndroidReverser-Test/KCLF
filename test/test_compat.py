@@ -82,7 +82,8 @@ static size_t vma_fixture(struct btf_fixture *f) {
     memcpy(f->bytes + f->used, f->strings, f->string_used);
     return f->used + f->string_used;
 }
-/* bad: 1 struct flags, 2 by-value write offset, 3 wrong arity, 4 missing writer. */
+/* bad: 1 struct flags, 2 by-value write offset, 3 wrong arity, 4 missing writer,
+ * 5/6 present setup/writer declarations that reference a non-prototype type. */
 static size_t file_fixture(struct btf_fixture *f, int bad) {
     struct kclf_btf_header h = { .magic=0xeb9f, .version=1, .hdr_len=24 };
     unsigned int e[8] = {0}, file, pf, word, pw, byte, pc, pv, flags, proto;
@@ -98,10 +99,10 @@ static size_t file_fixture(struct btf_fixture *f, int bad) {
     flags = bad == 1 ? bf_type(f, "vma_flags_t", 4, 16, 0, NULL, 0) : word;
     memset(e, 0, sizeof(e)); e[1] = pc; e[3] = word; e[5] = flags;
     proto = bf_type(f, "", 13, pf, bad == 3 ? 2 : 3, e, bad == 3 ? 4 : 6);
-    bf_type(f, "shmem_file_setup", 12, proto, 1, NULL, 0);
+    bf_type(f, "shmem_file_setup", 12, bad == 5 ? word : proto, 1, NULL, 0);
     e[1] = pf; e[3] = pv; e[5] = word; e[7] = bad == 2 ? word : pw;
     proto = bf_type(f, "", 13, word, 4, e, 8);
-    if (bad != 4) bf_type(f, "kernel_write", 12, proto, 1, NULL, 0);
+    if (bad != 4) bf_type(f, "kernel_write", 12, bad == 6 ? word : proto, 1, NULL, 0);
     h.type_len = f->used - sizeof(h); h.str_off = h.type_len; h.str_len = f->string_used;
     memcpy(f->bytes, &h, sizeof(h));
     memcpy(f->bytes + f->used, f->strings, f->string_used);
@@ -147,7 +148,7 @@ int main(int argc, char **argv) {
     reset(VERSION(5,4,0)); kclf_ks.shmem_file_setup = NULL;
     assert(!kclf_compat_init() && !kclf_tmp_backing);
     struct btf_fixture files;
-    for (int bad = 0; bad <= 4; bad++) {
+    for (int bad = 0; bad <= 6; bad++) {
         btf_len = file_fixture(&files, bad); btf = files.bytes;
         reset(VERSION(6,18,0));
         assert(!kclf_compat_init() && kclf_tmp_backing == (bad == 0));

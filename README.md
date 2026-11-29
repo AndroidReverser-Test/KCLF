@@ -34,8 +34,10 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 
 - 仅支持 ARM64 64 位目标；兼容性取决于运行时 ABI 和设备配置。
   ARM64 targets only; compatibility depends on runtime ABI and device configuration.
-- 1.6.4 实测为 Pixel 6 / Android 16 / Linux 6.1.134 / 4K；其他内核及 16K/64K 真机未认证。
-  Device validation covers this configuration; host simulations do not certify other kernels or page sizes.
+- 1.6.5 实测为小米 13 / Android 13 / Linux 5.15.74 / 4K；6.1 实测属于历史版本，
+  其他内核及 16K/64K 真机未认证。
+  Current device validation covers Xiaomi 13 / Android 13 / Linux 5.15.74 / 4K;
+  historical 6.1 results and host simulations do not certify this build on other kernels or page sizes.
 - 需选择 x16 已无活跃值的协作边界，保持 manual 依赖驻留，并在 `quiesce=idle` 后卸载 KPM。
   Use a cooperative boundary where x16 is dead, keep manual dependencies loaded, and drain before KPM unload.
 
@@ -46,7 +48,7 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 | 构建、命令、测试 App / Build, commands, test app | [USAGE](docs/USAGE.md) |
 | 架构、实现和限制 / Architecture and limits | [IMPLEMENTATION](docs/IMPLEMENTATION.md) |
 | ELF TLS 回归 / ELF TLS regression | [TLS_TESTING](docs/TLS_TESTING.md) |
-| 1.6.4 审计与验证 / Audit and validation | [AUDIT](docs/AUDIT_1.6.4.md) |
+| 1.6.5 审计与验证 / Audit and validation | [AUDIT](docs/AUDIT_1.6.5.md) |
 | 版本与历史报告 / Changes and historical reports | [CHANGELOG](docs/CHANGELOG.md) · [文档目录 / Index](docs/README.md) |
 
 许可证 / License: [GPL-2.0](LICENSE)

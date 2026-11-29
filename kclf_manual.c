@@ -43,6 +43,7 @@
 #define KM_PROT_READ 0x1
 #define KM_PROT_WRITE 0x2
 #define KM_PROT_EXEC 0x4
+#define KM_MAP_SHARED 0x01
 #define KM_MAP_PRIVATE 0x02
 #define KM_MAP_FIXED 0x10
 #define KM_MAP_ANONYMOUS 0x20
@@ -53,8 +54,13 @@ struct kclf_manual_image {
     u64 id, mm, map, length, bias;
     u64 tls_map, tls_length;
     u64 tls_code, tls_code_len; /* EL0 TLS runtime code page (file-backed) */
+    u64 tls_code_off; /* TLS runtime slot inside the synthesized image file */
+    u64 tramp_off[KCLF_MAX_REQ]; /* per-request trampoline slots in that file */
+    u32 tramp_used; /* bit per claimed trampoline slot */
     struct pid *owner; /* process (TGID), not the borrowed execution thread */
-    struct file *backing; /* owned tmpfs reference; NULL for ordinary path-backed images */
+    struct file *backing; /* owned anonymous-file reference; NULL for ordinary path-backed images */
+    u64 backing_size; /* size of the synthesized image file, 0 when not synthesized */
+    u8 shared_backing; /* all image VMA/code pages are MAP_SHARED mappings of @backing */
     char path[KCLF_PATH_MAX];
     u64 fini[KM_CALLS];
     int nodelete;
@@ -64,6 +70,18 @@ struct kclf_manual_image {
 };
 
 struct km_context;
+/* Loaded-image view over the payload snapshot (see map_layout).  It keeps its
+ * own copy of the program headers because ke_open() rewrites the object while
+ * it is reading through this view. */
+struct km_image_view
+{
+    struct km_context *owner;
+    struct ke_phdr ph[KE_PHNUM];
+    unsigned phnum;
+    u64 bias;
+    const u8 *snapshot;
+    unsigned long size;
+};
 /* Provider metadata is read from the file's page cache, not from the target's
  * mapped PT_LOAD pages.  GUP-reading a cold provider page would fault it into
  * the target mm and raise the target's own VmRSS/VmHWM, which an in-process
@@ -103,6 +121,9 @@ struct km_context {
     struct file *file; /* payload backing, opened/created with target credentials */
     void *snapshot;
     unsigned long file_size;
+    struct kclf_stage_plan plan; /* synthesized image layout (SME) */
+    struct km_image_view view; /* loaded-image validation view over the snapshot */
+    u8 shared; /* the image is mapped through the synthesized shared file */
     u64 *values;
     u8 *resolved;
     char *symbol_name; /* full name scratch, reused; never on the kernel stack */
@@ -756,20 +777,34 @@ static int prepare_tls_runtime(struct km_context *c)
         state[KT_KEY_CREATE / 8 + i] = value;
     }
     /* One EL0 code page plus a separate RW block holding the state,
-     * descriptor arguments and the relocated template. The code page is a
-     * private mapping of the payload file, so the resident TLS runtime does not
-     * create an anonymous executable VMA either. The metadata block becomes
-     * read-only through the normal completion RELRO pass. Its mapping is owned
-     * by the image before any fallible copy/protection. */
+     * descriptor arguments and the relocated template. The code page is backed
+     * by the payload's image file (its own reserved slot in a synthesized
+     * shared image, a private mapping of the snapshot otherwise), so the
+     * resident TLS runtime does not create an anonymous executable VMA either.
+     * The metadata block becomes read-only through the normal completion RELRO
+     * pass. Its mapping is owned by the image before any fallible
+     * copy/protection. */
     length = (KT_SIZE + (u64)c->ntls * 16 + tls->filesz + page - 1) & ~(page - 1);
     base = kclf_ks.vm_mmap(0, 0, length, 3, 0x22, 0);
     if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
     m->tls_map = base;
     m->tls_length = length;
     if (base >= c->io.limit || length > c->io.limit - base) return -EFAULT;
-    rc = (int)kclf_map_file_code(r->code_file, r->code_path, kclf_tls_start, page, &m->tls_code);
+    if (m->shared_backing) {
+        /* A shared read-only page has no private copy: write the runtime into
+         * its file slot first, then map it with the final protection. */
+        if (!m->backing_size || m->tls_code_off >= m->backing_size ||
+            page > m->backing_size - m->tls_code_off)
+            return -ENOEXEC;
+        rc = kclf_write_file(r->code_file, m->tls_code_off, kclf_tls_start, code_size);
+        if (!rc && code_size < page)
+            rc = kclf_zero_file(r->code_file, m->tls_code_off + code_size, page - code_size);
+        if (!rc) rc = (int)kclf_map_shared_code(r->code_file, m->tls_code_off, page, &m->tls_code);
+    } else {
+        rc = (int)kclf_map_file_code(r->code_file, r->code_path, kclf_tls_start, code_size, page, &m->tls_code);
+    }
+    if (m->tls_code) m->tls_code_len = page;
     if (rc) return rc;
-    m->tls_code_len = page;
     args = base + KT_SIZE;
     template = args + (u64)c->ntls * 16;
     state[KT_MEMSZ / 8] = tls->memsz;
@@ -862,21 +897,6 @@ static int read_snapshot(struct km_context *c)
         got = kclf_ks.kernel_read(f, (u8 *)c->snapshot + pos, n, &pos);
         if (got <= 0 || (unsigned long)got > n) { rc = got < 0 ? (int)got : -ENOEXEC; break; }
     }
-    if (!rc && kclf_tmp_path(c->r->path) && kclf_tmp_backing) {
-        struct file *backing = 0;
-        rc = kclf_stage_tmp_file(c->r->path, c->snapshot, c->file_size, &backing);
-        if (rc) kclf_set_err(c->r, "manual: tmpfs backing failed rc=%d", rc);
-        else {
-            /* The image owns this reference even if later preparation fails.
-             * Reuse it for TLS and all later trampoline/release transactions. */
-            c->r->image->backing = backing;
-            c->r->code_file = backing;
-            kclf_ks.fput(f);
-            f = backing;
-        }
-    }
-    /* Ordinary paths keep their original file. Tmp paths map the same snapshot
-     * that the ELF parser validates; source permissions and labels stay intact. */
     if (!rc) c->file = f;
 out:
     if (rc) kclf_ks.fput(f);
@@ -898,9 +918,10 @@ static u64 file_backed_length(const struct km_context *c, const struct ke_phdr *
     return end > foff ? end - foff : 0;
 }
 
-static long map_fixed(u64 want, struct file *file, u64 len, int prot, u64 offset)
+static long map_fixed(u64 want, struct file *file, u64 len, int prot, u64 offset, int shared)
 {
-    unsigned long flags = KM_MAP_PRIVATE | KM_MAP_FIXED | (file ? 0 : KM_MAP_ANONYMOUS);
+    unsigned long flags = (shared ? KM_MAP_SHARED : KM_MAP_PRIVATE) | KM_MAP_FIXED |
+                          (file ? 0 : KM_MAP_ANONYMOUS);
     u64 got;
     got = kclf_ks.vm_mmap(file, want, len, (unsigned long)prot, flags, offset);
     if (!got || got >= (u64)-4095) return got ? (long)got : -ENOMEM;
@@ -915,100 +936,394 @@ static unsigned segment_prot(const struct ke_phdr *p)
            ((p->flags & 1) ? KM_PROT_EXEC : 0);
 }
 
-static int map_image(struct km_context *c)
+/* --- synthesized image file (system mapping envelope) --- */
+
+/* 0..7 pages of random padding.  Applied before the first segment, between
+ * segments and before the code slots, so file offsets, image size and the VMA
+ * layout are not a stable signature. */
+static u64 stage_pad_pages(void)
+{
+    return get_random_u64() % 8;
+}
+
+/* Bytes of the in-memory ELF header block the loader does not need any more:
+ * the ELF header plus, when it fits in the first page, the program-header
+ * table.  Identical to what the in-place scrub used to overwrite. */
+static u64 header_block_len(const struct ke_ehdr *eh, u64 page)
+{
+    const u64 header_limit = sizeof(struct ke_ehdr) + KE_PHNUM * sizeof(struct ke_phdr);
+    u64 total = sizeof(*eh);
+
+    if (eh->phoff >= sizeof(*eh) && eh->phnum && eh->phnum <= KE_PHNUM &&
+        eh->phentsize == sizeof(struct ke_phdr)) {
+        u64 end = eh->phoff + (u64)eh->phnum * sizeof(struct ke_phdr);
+        if (end <= page && end <= header_limit) total = end;
+    }
+    return total;
+}
+
+/* Plan the synthesized image file: one page-aligned range per PT_LOAD in
+ * program-header order, then the TLS runtime slot and one slot per concurrent
+ * trampoline.  The ELF header location is recorded so staging can drop it
+ * before anything maps the file. */
+static int build_stage_plan(struct km_context *c, struct kclf_stage_plan *p, u64 page)
+{
+    struct ke_object *o = &c->object;
+    struct ke_ehdr eh;
+    u64 cursor = stage_pad_pages() * page;
+    int header = 0;
+    unsigned i;
+
+    memset(p, 0, sizeof(*p));
+    for (i = 0; i < o->phnum; i++) {
+        const struct ke_phdr *ph = &o->ph[i];
+        struct kclf_stage_segment *s;
+        u64 page_off, src_page, copy_len, map_len;
+
+        if (ph->type != 1 || !ph->memsz) continue;
+        if (p->nseg == KE_PHNUM) return -E2BIG;
+        page_off = ph->offset & (page - 1);
+        src_page = ph->offset & ~(page - 1);
+        copy_len = page_off + ph->filesz;
+        map_len = (page_off + ph->memsz + page - 1) & ~(page - 1);
+        if (src_page > c->file_size || copy_len > c->file_size - src_page) return -ENOEXEC;
+        cursor += stage_pad_pages() * page;
+        cursor = (cursor + page - 1) & ~(page - 1);
+        s = &p->seg[p->nseg++];
+        s->src_off = src_page;
+        s->dst_off = cursor;
+        s->filesz = copy_len;
+        s->memsz = ph->memsz;
+        s->map_len = map_len;
+        s->prot = segment_prot(ph);
+        /* Exactly one offset-zero readable load segment carries the header
+         * (ke_file_layout enforces it); its file page zero is the ELF header. */
+        if (!ph->offset && ph->filesz >= sizeof(struct ke_ehdr) && !header) {
+            p->header_off = s->dst_off + page_off;
+            header = 1;
+        }
+        cursor += map_len;
+        if (cursor > KCLF_STAGE_MAX) return -EFBIG;
+    }
+    if (!p->nseg) return -ENOEXEC;
+    if (!(c->r->flags & KCLF_F_KEEPELF) && header) {
+        if (c->file_size < sizeof(eh)) return -ENOEXEC;
+        memcpy(&eh, c->snapshot, sizeof(eh));
+        p->header_len = header_block_len(&eh, page);
+        /* The header block is inside the first page of the offset-zero
+         * segment; never let the scrub run into another segment's copy. */
+        for (i = 0; i < p->nseg; i++) {
+            const struct kclf_stage_segment *s = &p->seg[i];
+            if (p->header_off < s->dst_off || p->header_off - s->dst_off >= s->map_len) continue;
+            if (p->header_len > s->map_len - (p->header_off - s->dst_off))
+                p->header_len = s->map_len - (p->header_off - s->dst_off);
+            break;
+        }
+    }
+    cursor += stage_pad_pages() * page;
+    cursor = (cursor + page - 1) & ~(page - 1);
+    p->tls_code_off = cursor;
+    cursor += page;
+    for (i = 0; i < KCLF_MAX_REQ; i++) {
+        p->tramp_off[i] = cursor;
+        cursor += page;
+    }
+    if (cursor > KCLF_STAGE_MAX) return -EFBIG;
+    p->file_size = cursor;
+    return 0;
+}
+
+/* Read a loaded image through the payload snapshot.  The synthesized file has
+ * its ELF header dropped before mapping, so the in-memory copy can no longer
+ * serve as the validation source; the snapshot is byte-for-byte what the file
+ * was filled from, and translating virtual addresses back to snapshot offsets
+ * proves the mapping and the parsed object describe the same bytes. */
+static void image_view_error(void *context, const char *why, const char *detail)
+{
+    struct km_image_view *v = context;
+    if (v && v->owner) report(v->owner, why, detail);
+}
+
+static int image_view_read(void *context, u64 at, void *p, unsigned long n)
+{
+    struct km_image_view *v = context;
+
+    if (!v->snapshot || at < v->bias) return -ENOEXEC;
+    at -= v->bias;
+    while (n) {
+        unsigned i, found = 0;
+        for (i = 0; i < v->phnum; i++) {
+            const struct ke_phdr *ph = &v->ph[i];
+            u64 offset, chunk;
+            if (ph->type != 1 || !ph->memsz) continue;
+            if (at < ph->vaddr || at - ph->vaddr >= ph->memsz) continue;
+            offset = at - ph->vaddr;
+            chunk = ph->memsz - offset;
+            if (chunk > n) chunk = n;
+            if (offset < ph->filesz) {
+                u64 file = ph->offset + offset;
+                if (ph->filesz - offset < chunk) chunk = ph->filesz - offset;
+                if (file > v->size || chunk > v->size - file) return -ENOEXEC;
+                memcpy(p, v->snapshot + file, (size_t)chunk);
+            } else {
+                /* p_memsz > p_filesz is the loader's zero-filled .bss. */
+                memset(p, 0, (size_t)chunk);
+            }
+            p = (u8 *)p + chunk;
+            at += chunk;
+            n -= (unsigned long)chunk;
+            found = 1;
+            break;
+        }
+        if (!found) return -ENOEXEC;
+    }
+    return 0;
+}
+
+/* Reserve the address range and derive the image bias.  The reservation also
+ * guarantees the mappings are contiguous and cannot be interleaved by another
+ * thread of the target; everything not covered by a PT_LOAD stays PROT_NONE. */
+static int map_reserve(struct km_context *c, u64 *base_out, u64 *length_out, u64 *bias_out)
 {
     struct ke_object *o = &c->object;
     struct kclf_manual_image *m = c->r->image;
-    struct ke_io fileio = c->io;
     u64 page = (u64)kclf_page_size;
-    u64 base, length, bias, header = 0, pad;
-    unsigned i;
-    int rc;
-    fileio.read = file_read;
-    if ((rc = ke_headers(&fileio, 0, o)) || (rc = ke_file_layout(&fileio, o, c->file_size, page))) return rc;
-    if (!c->file) return -EBADF;
+    u64 base, length, bias, pad;
+
     /* A random pad in front of the image keeps the ELF header away from the
      * start of the first file-backed VMA: the mapping before it is plain
      * anonymous RW, which every process already has. */
     pad = (u64)(1 + (int)(get_random_u64() % 8)) * page;
     length = o->high - o->low + o->alignment + pad;
-    /* Reserve the address range first, then replace every segment page by a
-     * private mapping of the same file page.  The reservation also guarantees
-     * the mappings are contiguous and cannot be interleaved by another thread
-     * of the target.  Everything not covered by a PT_LOAD stays PROT_NONE. */
     base = kclf_ks.vm_mmap(0, 0, length, 0, 0x22, 0);
     if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
     /* Record ownership before any fallible write, so rollback cannot leak it. */
-    m->map = base; m->length = length;
+    m->map = base;
+    m->length = length;
     if (base >= kclf_user_limit || length > kclf_user_limit - base) return -EFAULT;
     if (base + pad < o->low) return -EFAULT;
     bias = (base + pad - o->low + o->alignment - 1) & ~(o->alignment - 1);
     if (bias >= kclf_user_limit || o->high - o->low > kclf_user_limit - bias ||
         bias + (o->high - o->low) > base + length) return -EFAULT;
     m->bias = bias;
+    *base_out = base;
+    *length_out = length;
+    *bias_out = bias;
+    return 0;
+}
+
+/* Install one PT_LOAD with its final protection.  In shared mode the segment
+ * is a single MAP_SHARED mapping of its synthesized file range, which already
+ * covers p_memsz (the .bss tail reads as zero and its pages are materialized);
+ * nothing is written after the mapping exists.  Otherwise the historical
+ * private layout is reproduced exactly. */
+static int map_segment(struct km_context *c, u64 bias, unsigned index, unsigned si)
+{
+    const struct ke_phdr *p = &c->object.ph[index];
+    u64 page = (u64)kclf_page_size;
+    u64 first = bias + (p->vaddr & ~(page - 1));
+    u64 end = bias + ((p->vaddr + p->memsz + page - 1) & ~(page - 1));
+    unsigned prot = segment_prot(p);
+    u64 flen;
+    int writable = !!(prot & KM_PROT_WRITE);
+    int rc;
+
+    if (c->shared) {
+        const struct kclf_stage_segment *s;
+        if (si >= c->plan.nseg) return -ENOEXEC;
+        s = &c->plan.seg[si];
+        if (s->map_len != end - first || s->prot != prot) {
+            report(c, "image file layout does not match the payload segments", "");
+            return -ENOEXEC;
+        }
+        rc = map_fixed(first, c->file, s->map_len, (int)prot, s->dst_off, 1);
+        if (rc) {
+            kclf_set_err(c->r, "manual: PT_LOAD[%u] shared mmap prot=%u rc=%d%s", index, prot, rc,
+                         (rc == -EACCES || rc == -EPERM)
+                             ? "; check SELinux execute permission for anonymous files" : "");
+            return rc;
+        }
+        return 0;
+    }
+    flen = file_backed_length(c, p, page);
+    if (flen > end - first) flen = end - first;
+    /* Map with the segment's final protection.  In particular an executable
+     * segment is never mapped writable and mprotected later: SELinux requires
+     * execmod for that transition (see kclf_map_file_code), and app domains do
+     * not have it. */
+    if (flen) {
+        rc = map_fixed(first, c->file, flen, (int)prot, p->offset & ~(page - 1), 0);
+        if (rc) {
+            kclf_set_err(c->r, "manual: PT_LOAD[%u] mmap prot=%u rc=%d%s", index, prot, rc,
+                         (rc == -EACCES || rc == -EPERM)
+                             ? "; check target file access/SELinux execute permission" : "");
+            return rc;
+        }
+    }
+    if (end - first > flen) {
+        u64 tail = end - first - flen;
+        if (writable) {
+            rc = map_fixed(first + flen, 0, tail, (int)prot, 0, 0);
+        } else if (c->file_size >= tail) {
+            /* A read+execute segment with p_memsz > p_filesz must not get an
+             * anonymous executable tail: that would be exactly the maps
+             * signature this backend removes.  Back it with a fully populated
+             * file range instead (never past EOF, which would SIGBUS) and zero
+             * it below; the file bytes are overwritten before the payload runs. */
+            rc = map_fixed(first + flen, c->file, tail, (int)prot,
+                           (c->file_size - tail) & ~(page - 1), 0);
+        } else {
+            report(c, "executable PT_LOAD with a .bss tail larger than the file", "");
+            rc = -EOPNOTSUPP;
+        }
+        if (rc) return rc;
+    }
+    /* The page that holds the end of the file data also carries the following
+     * file bytes, which are not part of this segment's initial value, and
+     * anonymous pages only cover whole pages.  Zero the whole [filesz, memsz)
+     * range explicitly; a read-only segment is written through FOLL_FORCE
+     * because the mapping is not writable. */
+    for (u64 done = 0; done < p->memsz - p->filesz;) {
+        u8 zeros[256];
+        u64 n = p->memsz - p->filesz - done;
+        if (n > sizeof(zeros)) n = sizeof(zeros);
+        memset(zeros, 0, (size_t)n);
+        rc = writable ? kclf_uwr(bias + p->vaddr + p->filesz + done, zeros, (int)n)
+                      : kclf_uwr_force(bias + p->vaddr + p->filesz + done, zeros, (int)n);
+        if (rc) return rc;
+        done += n;
+    }
+    return 0;
+}
+
+/* Map every PT_LOAD of the prepared file and re-validate the loaded image. */
+static int map_layout(struct km_context *c, int shared)
+{
+    struct ke_object *o = &c->object;
+    struct km_image_view *view = &c->view;
+    u64 base = 0, length = 0, bias = 0, header = 0;
+    struct ke_io imageio;
+    unsigned i, si = 0;
+    int rc;
+
+    c->shared = shared ? 1 : 0;
+    if ((rc = map_reserve(c, &base, &length, &bias))) return rc;
     for (i = 0; i < o->phnum; i++) {
         const struct ke_phdr *p = &o->ph[i];
-        u64 first, end, flen;
-        unsigned prot;
-        int writable;
         if (p->type != 1 || !p->memsz) continue;
         if (!p->offset) header = bias + p->vaddr;
-        first = bias + (p->vaddr & ~(page - 1));
-        end = bias + ((p->vaddr + p->memsz + page - 1) & ~(page - 1));
-        flen = file_backed_length(c, p, page);
-        if (flen > end - first) flen = end - first;
-        /* Map with the segment's final protection.  In particular an
-         * executable segment is never mapped writable and mprotected later:
-         * SELinux requires execmod for that transition (see
-         * kclf_map_file_code), and app domains do not have it. */
-        prot = segment_prot(p);
-        writable = !!(prot & KM_PROT_WRITE);
-        if (flen) {
-            rc = map_fixed(first, c->file, flen, (int)prot, p->offset & ~(page - 1));
-            if (rc) {
-                kclf_set_err(c->r, "manual: PT_LOAD[%u] mmap prot=%u rc=%d%s", i, prot, rc,
-                             (rc == -EACCES || rc == -EPERM)
-                                 ? "; check target file access/SELinux execute permission" : "");
-                return rc;
-            }
-        }
-        if (end - first > flen) {
-            u64 tail = end - first - flen;
-            if (writable) {
-                rc = map_fixed(first + flen, 0, tail, (int)prot, 0);
-            } else if (c->file_size >= tail) {
-                /* A read+execute segment with p_memsz > p_filesz must not get an
-                 * anonymous executable tail: that would be exactly the maps
-                 * signature this backend removes.  Back it with a fully
-                 * populated file range instead (never past EOF, which would
-                 * SIGBUS) and zero it below; the file bytes are overwritten
-                 * before the payload runs. */
-                rc = map_fixed(first + flen, c->file, tail, (int)prot, (c->file_size - tail) & ~(page - 1));
-            } else {
-                report(c, "executable PT_LOAD with a .bss tail larger than the file", "");
-                rc = -EOPNOTSUPP;
-            }
-            if (rc) return rc;
-        }
-        /* The page that holds the end of the file data also carries the
-         * following file bytes, which are not part of this segment's initial
-         * value, and anonymous pages only cover whole pages.  Zero the whole
-         * [filesz, memsz) range explicitly; a read-only segment is written
-         * through FOLL_FORCE because the mapping is not writable. */
-        for (u64 done = 0; done < p->memsz - p->filesz;) {
-            u8 zeros[256];
-            u64 n = p->memsz - p->filesz - done;
-            if (n > sizeof(zeros)) n = sizeof(zeros);
-            memset(zeros, 0, (size_t)n);
-            rc = writable ? kclf_uwr(bias + p->vaddr + p->filesz + done, zeros, (int)n)
-                          : kclf_uwr_force(bias + p->vaddr + p->filesz + done, zeros, (int)n);
-            if (rc) return rc;
-            done += n;
-        }
+        if ((rc = map_segment(c, bias, i, si))) return rc;
+        si++;
+    }
+    if (shared) {
+        if (si != c->plan.nseg) return -ENOEXEC;
+        memset(view, 0, sizeof(*view));
+        view->owner = c;
+        view->phnum = o->phnum;
+        memcpy(view->ph, o->ph, sizeof(view->ph[0]) * o->phnum);
+        view->bias = bias;
+        view->snapshot = c->snapshot;
+        view->size = c->file_size;
+        memset(&imageio, 0, sizeof(imageio));
+        imageio.ctx = view;
+        imageio.limit = kclf_user_limit;
+        imageio.read = image_view_read;
+        imageio.error = image_view_error;
+        /* The header is already gone from the mapped file, so the loaded image
+         * is validated against the snapshot it was staged from. */
+        return ke_open(&imageio, header, o, 1);
     }
     /* The ELF header is part of a read-only segment in most payloads, so the
      * default scrub goes through the same COW path. */
     return ke_open(&c->io, header, o, 1);
+}
+
+/* Build and map the synthesized shared image.  On success the image owns the
+ * anonymous file and c->file is that file.  On failure no VMA and no image
+ * mapping are left behind and the source file is still owned by c->file. */
+static int map_shared_image(struct km_context *c)
+{
+    struct kclf_manual_image *m = c->r->image;
+    struct file *source = c->file;
+    struct file *file = 0;
+    int rc;
+
+    if ((rc = build_stage_plan(c, &c->plan, (u64)kclf_page_size))) return rc;
+    if ((rc = kclf_stage_tmp_image(c->r->path, c->snapshot, c->file_size, &c->plan, &file)))
+        return rc;
+    /* Publish ownership before any fallible mapping: the drop path frees it. */
+    m->backing = file;
+    m->backing_size = c->plan.file_size;
+    m->shared_backing = 1;
+    m->tls_code_off = c->plan.tls_code_off;
+    memcpy(m->tramp_off, c->plan.tramp_off, sizeof(m->tramp_off));
+    /* Every segment must be mapped from the synthesized file, never from the
+     * source file: the plan's offsets describe the synthesized layout, and
+     * mapping the source would also need its SELinux execute permission. */
+    c->file = file;
+    rc = map_layout(c, 1);
+    if (!rc) {
+        kclf_ks.fput(source);
+        return 0;
+    }
+    c->file = source;
+    /* The file is not our mapping source any more; the caller decides whether
+     * to fall back.  A failed unmap keeps the reservation owned by the image so
+     * the final teardown retries it instead of leaking it. */
+    if (m->map && kclf_ks.vm_munmap(m->map, m->length)) return rc;
+    m->map = m->length = 0;
+    m->shared_backing = 0;
+    m->backing_size = 0;
+    m->tls_code_off = 0;
+    memset(m->tramp_off, 0, sizeof(m->tramp_off));
+    return rc;
+}
+
+static int map_image(struct km_context *c)
+{
+    struct ke_object *o = &c->object;
+    struct kclf_manual_image *m = c->r->image;
+    struct ke_io fileio = c->io;
+    struct file *file = 0;
+    u64 page = (u64)kclf_page_size;
+    int rc;
+
+    fileio.read = file_read;
+    if ((rc = ke_headers(&fileio, 0, o)) || (rc = ke_file_layout(&fileio, o, c->file_size, page))) return rc;
+    if (!c->file) return -EBADF;
+    if (kclf_tmp_path(c->r->path) && kclf_tmp_backing) {
+        rc = map_shared_image(c);
+        if (!rc) return 0;
+        if (!KCLF_SME_FALLBACK) {
+            kclf_set_err(c->r, "manual: shared image layout unavailable rc=%d (strict)", rc);
+            return rc;
+        }
+        /* Compatibility mode: drop the synthesized file and reproduce the
+         * legacy private layout.  The old private r-xp signature returns; the
+         * status line reports backing=memfd shared=no so this is visible. */
+        if (m->map) return rc; /* a failed unmap owns the address range */
+        if (m->backing) kclf_ks.fput(m->backing);
+        m->backing = 0;
+        /* The shared attempt failed and the compatibility layout is about to
+         * succeed or fail on its own; do not report the abandoned reason as if
+         * it were this request's result. */
+        logki("kclf: shared layout rc=%d; falling back to the private memfd layout\n", rc);
+        c->r->err[0] = 0;
+        /* ke_open() resets and incrementally fills the object. A failed
+         * shared validation may have destroyed its original file geometry;
+         * rebuild it from the unchanged snapshot before reserving anything. */
+        if ((rc = ke_headers(&fileio, 0, o)) || (rc = ke_file_layout(&fileio, o, c->file_size, page)))
+            return rc;
+        rc = kclf_stage_tmp_file(c->r->path, c->snapshot, c->file_size, &file);
+        if (rc) {
+            kclf_set_err(c->r, "manual: anonymous staging failed rc=%d", rc);
+            return rc;
+        }
+        m->backing = file;
+        kclf_ks.fput(c->file);
+        c->file = file;
+    }
+    return map_layout(c, 0);
 }
 
 static int append_call(struct km_context *c, u64 address, u64 *vector, u32 *count)
@@ -1122,22 +1437,20 @@ static int protect_image(struct km_context *c)
  * on, so drop it.  "keepelf" keeps the legacy layout for payloads that inspect
  * their own __ehdr_start.
  *
- * The header normally lives in a read-only segment, so the scrub writes through
- * the COW mapping (FOLL_FORCE) rather than making the page writable first.
+ * A synthesized shared image drops the headers in the file before mapping, so
+ * this in-place path only runs for the private layout, where the header
+ * normally lives in a read-only segment and the scrub writes through the COW
+ * mapping (FOLL_FORCE) rather than making the page writable first.
  */
 static int scrub_headers(struct km_context *c)
 {
     struct ke_object *o = &c->object;
     struct ke_ehdr eh;
     u8 zeros[256];
-    const u64 header_limit = sizeof(struct ke_ehdr) + KE_PHNUM * sizeof(struct ke_phdr);
-    u64 total = sizeof(eh);
+    u64 total;
 
     if (kclf_urds(o->header, &eh, sizeof(eh))) return -EFAULT;
-    if (eh.phoff >= sizeof(eh) && eh.phnum && eh.phnum <= KE_PHNUM && eh.phentsize == sizeof(struct ke_phdr)) {
-        u64 end = eh.phoff + (u64)eh.phnum * sizeof(struct ke_phdr);
-        if (end <= (u64)kclf_page_size && end <= header_limit) total = end;
-    }
+    total = header_block_len(&eh, (u64)kclf_page_size);
     memset(zeros, 0, sizeof(zeros));
     for (u64 offset = 0; offset < total;) {
         int n = total - offset > sizeof(zeros) ? (int)sizeof(zeros) : (int)(total - offset);
@@ -1243,7 +1556,7 @@ long kclf_manual_prepare(struct kclf_req *r)
     if ((rc = reserve_image(r))) return rc;
     r->ld.sym = "manual";
     r->ld.close_sym = "manual";
-    /* The per-request trampoline page is a private mapping of the payload, so
+    /* The per-request trampoline page is backed by the payload image file, so
      * the request needs the image path even when it only borrows an existing
      * image (inject without unload, or release). */
     strncpy(r->code_path, r->image->path, sizeof(r->code_path) - 1);
@@ -1269,7 +1582,12 @@ long kclf_manual_prepare(struct kclf_req *r)
                          defer_ifunc, &c->string_budget, defer_tlsdesc};
     if ((rc = read_snapshot(c))) { step = "file snapshot"; goto out; }
     if ((rc = map_image(c))) { step = "ELF mapping"; goto out; }
-    if (!(r->flags & KCLF_F_KEEPELF)) {
+    /* Tmp paths map the staged image, ordinary paths reopen the source file.
+     * The image owns the staged reference; the request only borrows it. */
+    r->code_file = r->image->backing;
+    /* A synthesized shared image dropped the ELF headers before the mapping
+     * existed; the private layout still needs the in-place COW scrub. */
+    if (!(r->flags & KCLF_F_KEEPELF) && !r->image->shared_backing) {
         if ((rc = scrub_headers(c))) { step = "ELF header scrub"; goto out; }
     }
     r->image->nodelete = (c->object.flags1 & 8) ? KM_NODELETE_ELF : 0;
@@ -1328,6 +1646,54 @@ out:
     if (c->snapshot) kclf_ks.vfree(c->snapshot);
     kclf_ks.vfree(c);
     return rc;
+}
+
+/* Claim one trampoline slot in the busy image's synthesized file.  Images
+ * without a synthesized file keep the private COW code page, so this is a
+ * no-op for them (and for the linker backend).  The claim is dropped only
+ * after the trampoline VMA is gone, because the slot is a shared file page:
+ * the next request writes new code into exactly those bytes. */
+int kclf_manual_code_slot(struct kclf_req *r)
+{
+    struct kclf_manual_image *m = r->image;
+    unsigned first, i;
+    int rc = -ENOSPC;
+
+    if (!m || (r->flags & KCLF_F_LINKER) || !m->shared_backing) return 0;
+    if (!lock_registry()) return -EAGAIN;
+    /* A random start keeps slot selection from being a fixed first-fit order. */
+    first = (unsigned)(get_random_u64() % KCLF_MAX_REQ);
+    for (i = 0; i < KCLF_MAX_REQ; i++) {
+        unsigned slot = (first + i) % KCLF_MAX_REQ;
+        u32 bit = 1u << slot;
+        if (m->tramp_used & bit) continue;
+        m->tramp_used |= bit;
+        r->code_slot = slot + 1;
+        r->code_file_off = m->tramp_off[slot];
+        r->code_shared = 1;
+        rc = 0;
+        break;
+    }
+    unlock_registry();
+    return rc;
+}
+
+int kclf_manual_release_code(struct kclf_req *r)
+{
+    struct kclf_manual_image *m = r->image;
+
+    if (!r->code_slot) return 0;
+    if (!m || r->code_slot > KCLF_MAX_REQ) return -EINVAL;
+    if (r->code_addr) return -EBUSY;
+    /* A failed trylock must retain the request's claim as well as the image
+     * bit. Otherwise cleanup commits an image with an unreleasable slot. */
+    if (!lock_registry()) return -EAGAIN;
+    m->tramp_used &= ~(1u << (r->code_slot - 1));
+    unlock_registry();
+    r->code_slot = 0;
+    r->code_file_off = 0;
+    r->code_shared = 0;
+    return 0;
 }
 
 /* Fault the image and the payload-local TLS runtime pages in from the preparing
@@ -1597,7 +1963,14 @@ void kclf_manual_abandon(struct kclf_req *r)
     struct kclf_manual_image *m = r->image;
     if (!m) return;
     /* Request ownership excludes other transactions on this image. Publishing
-     * ABANDONED is the final operation; reap will only discard dead processes. */
+     * ABANDONED is the final operation; reap will only discard dead processes.
+     * The published state also means no future request can claim this image's
+     * trampoline slots, so dropping the claim here cannot race a reuse. */
+    /* Abandoned images are never reused; reap discards their whole slot map.
+     * No trylock or slot release is needed while the old VMA can still exist. */
+    r->code_slot = 0;
+    r->code_file_off = 0;
+    r->code_shared = 0;
     r->image_addr = m->map; r->image_len = m->length; r->image_refs = m->refs;
     r->image = 0;
     r->code_file = 0;
@@ -1662,12 +2035,12 @@ int kclf_manual_status(char *out, int length, unsigned start)
                 nodelete = " nodelete=emutls";
             else if (m->nodelete)
                 nodelete = " nodelete=elf";
-            off += kclf_scnprintf(out + off, length - off, "image=%llu state=%s refs=%u original_tid=%d base=%llx size=%llu hdr=%s path=%s%s backing=%s\n",
+            off += kclf_scnprintf(out + off, length - off, "image=%llu state=%s refs=%u original_tid=%d base=%llx size=%llu hdr=%s path=%s%s backing=%s shared=%s\n",
                                  (unsigned long long)m->id, m->state == KM_LIVE ? "live" :
                                  (m->state == KM_BUSY ? "busy" : "abandoned"), m->refs, m->original_tid,
                                  (unsigned long long)m->map, (unsigned long long)m->length,
                                  m->hdr_kept ? "kept" : "scrubbed", m->path, nodelete,
-                                 m->backing ? "shmem" : "file");
+                                 m->backing ? "memfd" : "file", m->shared_backing ? "yes" : "no");
         }
     }
     if (!count) off += kclf_scnprintf(out + off, length - off, "no manual images\n");

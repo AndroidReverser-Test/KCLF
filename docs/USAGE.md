@@ -18,7 +18,7 @@ make KP_DIR=/path/to/KernelPatch TARGET_COMPILE=/path/to/bin/aarch64-none-elf-
 
 产物为 `kclf.kpm`；`make clean` 清理模块产物。位于 KernelPatch 的
 `kpms/kclf` 时可省略 `KP_DIR`（默认 `../..`）。本仓库不内置 KernelPatch 头文件。
-`make test` 在 Linux/WSL 运行主机测试，需要 Python 3、主机 GCC 和
+`make test` 在 Linux/WSL 运行主机测试，需要 Python 3、主机 GCC/G++ 和
 `aarch64-linux-gnu-gcc`（自动生成 ELF 夹具，无需预编译测试二进制）。
 
 测试 App 需要 Windows PowerShell、JDK（`java/javac/keytool` 在 PATH 中）、
@@ -81,10 +81,12 @@ adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$T
   `/data/user/0/<包名>/files/<模块>.so`；依赖仍需预先加载，映射权限仍受设备策略限制。
   `linker` 还要求路径属于目标 linker namespace 允许的范围，并允许文件的可执行映射；
   本示例使用安装后的 native library 目录。
-- 默认 `manual` 会自动为 `/data/local/tmp/` 下可读的 SO 创建目标凭据下的 tmpfs 副本，
-  PT_LOAD、TLS 代码与跳板统一使用这个副本，无需手动复制到 App 目录或修改标签。
-  `probe` 显示 `tmp_load=shmem` 时可用，`images` 显示 `backing=shmem`。
-  源文件仍需可读，tmpfs 的执行映射仍经 SELinux 检查。缺少接口/兼容 ABI 时保持原文件
+- 默认 `manual` 会自动为 `/data/local/tmp/` 下可读的 SO 合成目标凭据下的匿名文件，
+  PT_LOAD、TLS 代码与跳板统一使用这个文件，无需手动复制到 App 目录或修改标签。
+  文件名为随机 `memfd:<32 位十六进制>`，各段以 `MAP_SHARED` 和最终权限
+  （`r--s`/`r-xs`/`rw-s`）映射。`probe` 显示 `tmp_load=shmem`、`sme=shared` 时可用，
+  `images` 显示 `backing=memfd shared=yes`；共享映射失败时默认回退私有布局并显示
+  `shared=no`。源文件仍需可读，映射仍经 SELinux 检查。缺少接口/兼容 ABI 时保持原文件
   加载并显示 `tmp_load=unavailable`，原路径可能仍报 -13；显式 `linker` 不使用此机制。
   [自动加载与兼容性验证](TMP_SO_LOADING.md) 说明了具体边界。
 
@@ -249,13 +251,16 @@ injecting another SO.
   requires an allowed path in the target linker namespace and permission for
   executable file mappings. This example uses the installed native library
   directory.
-- Default `manual` loading automatically copies readable `/data/local/tmp/`
-  payloads into a target-credential tmpfs file shared by PT_LOAD, TLS code and
-  trampolines. No disk copy or relabeling is needed. Check `tmp_load=shmem` in
-  `probe` and `backing=shmem` in `images`. Source read access and tmpfs executable
-  mappings still require target permissions. Missing APIs/incompatible ABI leave
-  ordinary file loading available (`tmp_load=unavailable`); that path may still
-  fail with -13. Explicit `linker` mode does not stage the file.
+- Default `manual` loading synthesizes readable `/data/local/tmp/` payloads into a
+  target-credential anonymous file shared by PT_LOAD, TLS code and trampolines. The
+  file is named `memfd:<32 hex>` and every segment is mapped `MAP_SHARED` with its
+  final protection (`r--s`/`r-xs`/`rw-s`). No disk copy or relabeling is needed.
+  Check `tmp_load=shmem` and `sme=shared` in `probe`, and `backing=memfd shared=yes`
+  in `images`; a denied shared mapping falls back to the private layout
+  (`shared=no`). Source read access and executable mappings still require target
+  permissions. Missing APIs/incompatible ABI leave ordinary file loading available
+  (`tmp_load=unavailable`); that path may still fail with -13. Explicit `linker`
+  mode does not stage the file.
   See [automatic tmp-path loading and compatibility](TMP_SO_LOADING.md).
 
 `PT_LOAD[...] mmap prot=5 rc=-13` means the RX file mapping was denied. Check

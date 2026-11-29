@@ -74,6 +74,38 @@ int main(int argc, char **argv)
     }
     puts("BTF bool/int/enum notify and old/new/incompatible cancel prototypes: PASS");
 
+    /* The notify argument alone cannot establish the function ABI. */
+    for (int bad = 0; bad < 4; bad++) {
+        struct btf_fixture f;
+        size_t len = bf_build(&f, 2, 1);
+        struct kclf_btf_type *p;
+        uint32_t *args;
+        assert(!kclf_btf_open(&b, f.bytes, len));
+        p = (void *)kclf_btf_func_proto(&b, "task_work_add");
+        assert(p);
+        args = (void *)(p + 1);
+        if (bad == 0) args[1] = args[3]; /* wrong task pointer */
+        if (bad == 1) args[3] = args[1]; /* wrong callback pointer */
+        if (bad == 2) p->size = args[1]; /* pointer-valued return */
+        if (bad == 3) {
+            struct kclf_btf_type *decl = (void *)(args + 6);
+            assert(((decl->info >> 24) & 31) == 12);
+            decl->size = args[1]; /* FUNC refers to a pointer, not a prototype */
+        }
+        assert(kclf_btf_signal_abi(&b) == -2);
+    }
+    {
+        struct btf_fixture f;
+        size_t len = bf_build(&f, 2, 1);
+        struct kclf_btf_type *decl;
+        assert(!kclf_btf_open(&b, f.bytes, len));
+        decl = (void *)kclf_btf_func(&b, "task_work_cancel");
+        assert(decl);
+        decl->size = 999999;
+        assert(kclf_btf_cancel_abi(&b) == -1);
+    }
+    puts("BTF task_work_add arguments/return and malformed declaration fail closed: PASS");
+
     if (argc == 2) {
         FILE *f = fopen(argv[1], "rb");
         long len;

@@ -143,7 +143,12 @@ function Inject-App([int]$TargetId, [int]$ThreadId, [string]$Flags, [string]$Pay
             Check ((Ctl 'images').Text -match 'no manual images') 'manual image registry empty'
         }
     } else {
-        Check ($ConstructorMaps.Count -eq 1 -and $ConstructorMaps[0] -match ' r-xp ') 'retained constructor is mapped executable'
+        $ExecPattern = if ($TmpSource) { ' r-xs ' } else { ' r-xp ' }
+        Check ($ConstructorMaps.Count -eq 1 -and $ConstructorMaps[0] -match $ExecPattern) 'retained constructor is mapped executable with the expected protection'
+        if ($TmpSource) {
+            Check ($ConstructorMaps[0] -match '/memfd:[0-9a-f]{32} \(deleted\)$') 'retained constructor page is a shared anonymous-file mapping'
+            Check ($Maps -notmatch $PayloadName) 'payload basename never reaches the target maps'
+        }
         if ($Backend -eq 'manual') {
             Check ($Status -match 'refs=1 resident=[1-9a-f][0-9a-f]*\+[1-9]\d*') 'normal injection retains a manual resident image'
         } else { Check ($Maps -match $PayloadName) 'normal injection retains payload mappings' }
@@ -244,7 +249,8 @@ try {
     $AppStatus = Root "cat /proc/$TargetId/status"
     $AppStatus | Set-Content -LiteralPath (Join-Path $Results 'app-status.txt') -Encoding utf8
     Check ($AppStatus -match 'Seccomp:\s+2' -and $AppStatus -match 'Uid:\s+[1-9]\d+') 'ordinary non-root app retains zygote seccomp filter'
-    Check ((Root "cat /proc/$TargetId/attr/current") -match 'untrusted_app') 'test app stays in untrusted_app SELinux domain'
+    $AppContext = (Root "cat /proc/$TargetId/attr/current").Trim()
+    Check ($AppContext -match 'untrusted_app') 'test app stays in untrusted_app SELinux domain'
 
     Invoke-Adb @('push', $Kpm, "$Remote/kclf.kpm") | Out-Null
     Kpm @('load', "$Remote/kclf.kpm") | Out-Null
@@ -252,7 +258,10 @@ try {
     $Loaded = $true
     $Probe = (Ctl 'probe').Text
     Check ($Probe -match 'pt_regs=ok' -and $Probe -match 'completion=el0') 'register layout and EL0 completion available'
-    if ($TmpSource) { Check ($Probe -match 'tmp_load=shmem') 'tmpfs backing available on this kernel' }
+    if ($TmpSource) {
+        Check ($Probe -match 'tmp_load=shmem') 'tmpfs backing available on this kernel'
+        Check ($Probe -match 'sme=shared') 'shared image envelope available on this kernel'
+    }
 
     Log 'CASE: main thread, wake + unload'
     Inject-App $TargetId $TargetId ',wake,unload'
@@ -378,7 +387,7 @@ try {
     Verify-Marker $TargetId $TargetId
     if ($Backend -eq 'manual') {
         Check ((Ctl 'images').Text -match 'state=live refs=1') 'normal load registers a live manual image'
-        if ($TmpSource) { Check ((Ctl 'images').Text -match 'backing=shmem') 'tmp source owns a retained memory file' }
+        if ($TmpSource) { Check ((Ctl 'images').Text -match 'backing=memfd shared=yes') 'tmp source owns a retained shared image file' }
     } else { Check ((Root "cat /proc/$TargetId/maps") -match 'libkclfapp_payload.so') 'normal load keeps the SO in the app' }
     $OldTargetId = $TargetId
     $TargetId = Start-App
@@ -406,6 +415,7 @@ try {
 
     Log 'CASE: transient mapping/guard and busy quiesce in ordinary app'
     $IdleId = Find-Thread $TargetId 'kclf-idle0'
+    $MapsBefore = Root "cat /proc/$TargetId/maps"
     Ctl "inject,$IdleId,$HoldLibrary,wake,unload" | Out-Null
     $Running = Await-Running
     Check ($Running -match 'map=([0-9a-f]+)\+(\d+)') 'app transient mapping observed'
@@ -431,15 +441,48 @@ try {
             $Begin -ge $MapStart -and $Begin -lt $MapEnd
         }
     })
-    # The trampoline is a private file mapping of the payload: it must not be an
-    # anonymous executable page inside the RW transient region.
+    # The trampoline is a file mapping of the payload image (shared for a tmp
+    # source, private otherwise): it must not be an anonymous executable page
+    # inside the RW transient region.
     Check ($CodeStart -lt $MapStart -or $CodeStart -ge $MapEnd) 'trampoline page is a separate mapping outside the RW transient region'
     Check ($CodeSize -eq $PageSize) 'trampoline page is exactly one page'
     $HoldName = [regex]::Escape(($HoldLibrary -split '/')[-1])
-    $BackingName = if ($TmpSource) { '/kclf:' + $HoldName + ' \(deleted\)' } else { $HoldName }
-    $TrampolinePattern = '^{0}-{1} r-xp \S+ \S+ [1-9]\d*\s+.*{2}$' -f $CodeHex, $CodeEndHex, $BackingName
+    if ($TmpSource) {
+        $TrampolinePattern = '^' + $CodeHex + '-' + $CodeEndHex + ' r-xs \S+ \S+ [1-9]\d*\s+/memfd:[0-9a-f]{32} \(deleted\)$'
+    } else {
+        $TrampolinePattern = '^' + $CodeHex + '-' + $CodeEndHex + ' r-xp \S+ \S+ [1-9]\d*\s+.*' + $HoldName + '$'
+    }
     Check (@($Maps -split "`n" | Where-Object { $_ -match $TrampolinePattern }).Count -eq 1) `
         'trampoline page is RX, file-backed and carries the expected backing name'
+    if ($TmpSource) {
+        Check ($Maps -notmatch '/kclf:') 'staged backing has no framework-specific pathname'
+        Check ($Maps -match '/memfd:') 'staged backing uses the standard anonymous-file namespace'
+        Check ($Maps -notmatch '/data/local/tmp/') 'no payload source path reaches the target maps'
+        # Every payload VMA must be a MAP_SHARED mapping of the same random
+        # anonymous file, with the final permissions: r--s / r-xs / rw-s.
+        $SmeLines = @($Maps -split "`n" | Where-Object { $_ -match '/memfd:[0-9a-f]{32} \(deleted\)$' })
+        $SmeInodes = @($SmeLines | ForEach-Object { ($_ -split '\s+')[4] } | Sort-Object -Unique)
+        Check ($SmeLines.Count -ge 3 -and $SmeInodes.Count -eq 1) 'all payload VMAs share one random anonymous-file inode'
+        Check (@($SmeLines | Where-Object { $_ -match ' r--s ' }).Count -ge 1) 'payload read-only segment is r--s'
+        Check (@($SmeLines | Where-Object { $_ -match ' r-xs ' }).Count -ge 1) 'payload executable segment is r-xs'
+        Check (@($SmeLines | Where-Object { $_ -match ' rw-s ' }).Count -ge 1) 'payload data segment is rw-s'
+        Check (@($SmeLines | Where-Object { $_ -match ' r-xp ' }).Count -eq 0) 'no private executable payload page remains'
+        Check ($SmeLines[0] -notmatch 'libkclfapp') 'random anonymous-file name carries no payload identity'
+        # The framework must not imitate the ART singletons or install an fd.
+        $JitBefore = @($MapsBefore -split "`n" | Where-Object { $_ -match '/memfd:jit(-zygote)?-cache' } |
+            ForEach-Object { ($_ -split '\s+')[4] } | Sort-Object -Unique)
+        $JitDuring = @($Maps -split "`n" | Where-Object { $_ -match '/memfd:jit(-zygote)?-cache' } |
+            ForEach-Object { ($_ -split '\s+')[4] } | Sort-Object -Unique)
+        if ($JitBefore.Count -gt 0) {
+            $NewJit = @($JitDuring | Where-Object { $_ -notin $JitBefore })
+            Check ($NewJit.Count -eq 0) 'no additional ART jit-cache inode was created'
+        } else {
+            Log 'SKIP: no ART jit-cache mapping in the baseline; nothing to compare'
+        }
+        $SmePath = ($SmeLines[0] -split '\s+')[5]
+        Check ((Root "ls -l /proc/$TargetId/fd") -notmatch [regex]::Escape($SmePath)) `
+            'the image file is never installed as a target descriptor'
+    }
     Check ($Maps -notmatch '(?m)^\S+ r.xp 00000000 00:00 0\s*$') 'no anonymous executable mapping while the trampoline runs'
     if ($Running -match 'stack=task/') {
         Check ($MapSize -ge 2 * $PageSize -and $MapSize -le 8 * $PageSize -and $GuardStart -eq 0) 'borrowed stack uses 2..8 transient pages without an extra guard'
@@ -497,6 +540,16 @@ try {
             $_ -match '\b(?:BUG:|BUG at|WARNING:|Oops:|Kernel panic)' -and -not $DmesgBefore.Contains($_)
         })
         Check ($NewFaults.Count -eq 0) 'no new retained kernel BUG/WARNING/Oops/panic'
+        # Attribute new denials to this run: the test app's own SELinux context,
+        # the staged source label or the preparation worker. Unrelated app/adb
+        # noise is not a KCLF regression and must not be claimed either way.
+        $AppPattern = 'scontext=' + [regex]::Escape($AppContext)
+        $NewDenials = @($DmesgAfter -split "`n" | Where-Object {
+            $_ -match 'avc:\s+denied' -and -not $DmesgBefore.Contains($_) -and
+            ($_ -match $AppPattern -or $_ -match 'tcontext=u:object_r:shell_data_file' -or
+             $_ -match 'comm="kclf')
+        })
+        Check ($NewDenials.Count -eq 0) 'no new SELinux denial for the target app or the staged source'
         $CrashAfter = (Invoke-Adb @('logcat', '-b', 'main', '-b', 'crash', '-d',
             '-s', 'libc:F', 'DEBUG:F', 'AndroidRuntime:E')).Text
         $CrashAfter | Set-Content -LiteralPath (Join-Path $Results 'crash-after.txt') -Encoding utf8

@@ -31,7 +31,10 @@ prelude = r'''
 #define __NR_mprotect 226
 struct pid { int dummy; } owner;
 struct file { int unused; } backing;
-struct kclf_manual_image { u64 id, tls_map, tls_length, tls_code, tls_code_len, map, length; struct pid *owner; unsigned refs; int state; struct file *backing; };
+struct kclf_manual_image {
+    u64 id, tls_map, tls_length, tls_code, tls_code_len, map, length, tls_code_off, backing_size;
+    struct pid *owner; unsigned refs; int state; struct file *backing; u8 shared_backing;
+};
 struct kclf_req {
     struct kclf_manual_image *image;
     struct file *code_file;
@@ -59,6 +62,9 @@ static unsigned char code[64], memory[262144], payload[8192], codepage[65536];
 #define kclf_tls_resolve (code + 16)
 static u64 kclf_page_size;
 static int lookup_error, map_error, code_error, copy_failure, copies, unmaps, unmap_error, locked, abandoned, puts_count, code_maps, file_puts;
+static int shared_writes, shared_zeros, shared_maps, write_error, zero_error, shared_map_error;
+static u64 shared_write_off, shared_zero_off, shared_map_off;
+static unsigned long shared_write_len;
 static u64 requested_length;
 static int select_provider(struct km_context *c, const char *path, const char *name) {
     (void)c; (void)path; assert(!strcmp(name, "libc.so")); return 0;
@@ -87,9 +93,27 @@ static long unmap(u64 at, u64 size) {
 static void put(struct pid *p) { assert(p == &owner); puts_count++; }
 static void put_file(struct file *f) { assert(f == &backing && !locked); file_puts++; }
 static struct { u64 (*vm_mmap)(int,u64,u64,int,int,int); long (*vm_munmap)(u64,u64); void (*put_pid)(struct pid *); void (*fput)(struct file *); } kclf_ks = {map, unmap, put, put_file};
-/* The production helper maps one page of the payload file and copies the EL0
- * runtime into it; here it hands back a fixed page and counts the calls. */
-static long kclf_map_file_code(struct file *file, const char *path, const void *from, u64 page, u64 *addr) {
+/* The production helpers write the EL0 runtime into the image file slot and
+ * map it; here they record the arguments and return a fixed page. */
+static int kclf_write_file(struct file *file, u64 offset, const void *from, unsigned long len) {
+    assert(file == &backing && from == kclf_tls_start);
+    shared_writes++; shared_write_off = offset; shared_write_len = len;
+    return write_error;
+}
+static int kclf_zero_file(struct file *file, u64 offset, u64 len) {
+    assert(file == &backing && len > 0 && len < kclf_page_size);
+    shared_zeros++; shared_zero_off = offset;
+    return zero_error;
+}
+static long kclf_map_shared_code(struct file *file, u64 offset, u64 page, u64 *addr) {
+    assert(file == &backing && page == kclf_page_size && !(offset & (page - 1)));
+    shared_maps++; shared_map_off = offset;
+    if (shared_map_error) return shared_map_error;
+    *addr = (uintptr_t)codepage;
+    return 0;
+}
+static long kclf_map_file_code(struct file *file, const char *path, const void *from, u64 code_size, u64 page, u64 *addr) {
+    assert(code_size == sizeof(code));
     code_maps++;
     (void)path;
     assert(file == &backing);
@@ -112,12 +136,14 @@ static struct kclf_req request;
 static struct kclf_manual_image image;
 static struct km_provider provider;
 static struct km_tls_fixup fixup;
-static void reset(unsigned page) {
+static void reset(unsigned page, int shared) {
     memset(&c, 0, sizeof(c)); memset(&request, 0, sizeof(request)); memset(&image, 0, sizeof(image));
     memset(memory, 0, sizeof(memory)); memset(payload, 0, sizeof(payload));
     kclf_page_size = page; c.r = &request; request.image = &image; request.image_action = KM_NEW;
     image.id = 7; image.map = (uintptr_t)payload; image.length = sizeof(payload); image.owner = &owner;
     image.backing = request.code_file = &backing; file_puts = 0;
+    image.shared_backing = (u8)shared; image.backing_size = shared ? 0x40000 : 0;
+    image.tls_code_off = 0x10000;
     c.providers = &provider; c.io.limit = 1ULL << 48; provider.io = c.io;
     c.object.tls = 1; c.object.phnum = 1;
     c.object.bias = (uintptr_t)payload;
@@ -127,13 +153,13 @@ static void reset(unsigned page) {
      * an already relocated pointer. Preparation must use the mapped bytes. */
     u64 value = (uintptr_t)(payload + 4096); memcpy(payload + 128, &value, 8); payload[146] = 99;
     lookup_error = map_error = code_error = copy_failure = copies = unmaps = unmap_error = locked = abandoned = puts_count = code_maps = 0;
+    shared_writes = shared_zeros = shared_maps = write_error = zero_error = shared_map_error = 0;
+    shared_write_off = shared_zero_off = shared_map_off = 0; shared_write_len = 0;
 }
 int main(void) {
     for (unsigned page = 4096; page <= 65536; page *= 4) {
-        reset(page); assert(!prepare_tls_runtime(&c));
-        /* The code page is a private mapping of the payload; the state block is
-         * the separate anonymous mapping. The runtime finds the state through
-         * the descriptor argument, not through its own page. */
+        /* Private layout: the code page is a private COW mapping of the file. */
+        reset(page, 0); assert(!prepare_tls_runtime(&c));
         u64 *state = (void *)memory;
         assert(state[KT_MEMSZ/8] == 8193 && state[KT_ALIGN/8] == 65536 && state[KT_FIRSTBYTE/8] == 128);
         assert(!memcmp((void *)(uintptr_t)state[KT_TEMPLATE/8], payload + 128, 19));
@@ -142,39 +168,64 @@ int main(void) {
         assert(image.tls_length == requested_length && request.relro_count == 1);
         assert(request.relro[0][0] == (uintptr_t)memory && request.relro[0][1] == requested_length);
         assert(image.tls_code == (uintptr_t)codepage && image.tls_code_len == page && code_maps == 1);
+        assert(!shared_writes && !shared_zeros && !shared_maps);
         assert(request.tls_init == (uintptr_t)codepage && request.tls_arg == (uintptr_t)memory);
         int count = copies;
         for (int failure = 1; failure <= count; failure++) {
-            reset(page); copy_failure = failure; assert(prepare_tls_runtime(&c) == -EFAULT);
+            reset(page, 0); copy_failure = failure; assert(prepare_tls_runtime(&c) == -EFAULT);
             assert(image.tls_code && image.tls_map && image.map); assert(!kclf_manual_finish(&request));
             assert(!request.image && !image.tls_code && !image.tls_map && !image.map && unmaps == 3 && puts_count == 1);
         }
+        /* Shared layout: the runtime is written into its reserved file slot and
+         * mapped with the final protection; nothing is written through the VMA. */
+        reset(page, 1); assert(!prepare_tls_runtime(&c));
+        assert(shared_writes == 1 && shared_write_off == 0x10000 && shared_write_len == sizeof(code));
+        assert(shared_zeros == 1 && shared_zero_off == 0x10000 + sizeof(code));
+        assert(shared_maps == 1 && shared_map_off == 0x10000);
+        assert(!code_maps && image.tls_code == (uintptr_t)codepage && image.tls_code_len == page);
+        assert(!memcmp((void *)(uintptr_t)((u64 *)memory)[KT_TEMPLATE/8], payload + 128, 19));
+        assert(request.tls_init == (uintptr_t)codepage + (uintptr_t)(kclf_tls_init - kclf_tls_start));
+        reset(page, 1); write_error = -ENOSPC;
+        assert(prepare_tls_runtime(&c) == -ENOSPC && image.tls_map && !image.tls_code && !shared_zeros);
+        assert(!kclf_manual_finish(&request) && unmaps == 2 && puts_count == 1);
+        reset(page, 1); zero_error = -EIO;
+        assert(prepare_tls_runtime(&c) == -EIO && image.tls_map && !image.tls_code && !shared_maps);
+        assert(!kclf_manual_finish(&request) && unmaps == 2 && puts_count == 1);
+        reset(page, 1); shared_map_error = -EACCES;
+        assert(prepare_tls_runtime(&c) == -EACCES && image.tls_map && !image.tls_code);
+        assert(!kclf_manual_finish(&request) && unmaps == 2 && puts_count == 1);
+        reset(page, 1); image.backing_size = 0x10000; /* slot outside the file */
+        assert(prepare_tls_runtime(&c) == -ENOEXEC && image.tls_map && !image.tls_code && !shared_writes);
+        assert(!kclf_manual_finish(&request) && unmaps == 2);
+        /* A complete shared runtime is released on drop like the private one. */
+        reset(page, 1); assert(!prepare_tls_runtime(&c));
+        assert(!kclf_manual_finish(&request) && unmaps == 3 && puts_count == 1 && !request.code_file);
     }
-    reset(4096); lookup_error = -ENOENT; assert(prepare_tls_runtime(&c) == -ENOENT && !image.tls_map && !image.tls_code);
-    reset(4096); map_error = -ENOMEM; assert(prepare_tls_runtime(&c) == -ENOMEM && !image.tls_map);
-    reset(4096); code_error = -EPERM; assert(prepare_tls_runtime(&c) == -EPERM && image.tls_map && !image.tls_code);
+    reset(4096, 0); lookup_error = -ENOENT; assert(prepare_tls_runtime(&c) == -ENOENT && !image.tls_map && !image.tls_code);
+    reset(4096, 0); map_error = -ENOMEM; assert(prepare_tls_runtime(&c) == -ENOMEM && !image.tls_map);
+    reset(4096, 0); code_error = -EPERM; assert(prepare_tls_runtime(&c) == -EPERM && image.tls_map && !image.tls_code);
     assert(!kclf_manual_finish(&request) && unmaps == 2);
-    reset(4096); request.relro_count = 8; assert(prepare_tls_runtime(&c) == -E2BIG && image.tls_map && image.tls_code);
+    reset(4096, 0); request.relro_count = 8; assert(prepare_tls_runtime(&c) == -E2BIG && image.tls_map && image.tls_code);
     assert(!kclf_manual_finish(&request) && unmaps == 3);
-    reset(4096); assert(!prepare_tls_runtime(&c)); unmap_error = 1;
+    reset(4096, 0); assert(!prepare_tls_runtime(&c)); unmap_error = 1;
     assert(kclf_manual_finish(&request) == -EAGAIN && request.image && image.tls_code && image.tls_map && image.map);
     assert(!file_puts);
     assert(!kclf_manual_finish(&request) && unmaps == 4 && puts_count == 1 && file_puts == 1 && !request.code_file);
-    reset(4096); assert(!prepare_tls_runtime(&c)); locked = 1;
+    reset(4096, 0); assert(!prepare_tls_runtime(&c)); locked = 1;
     assert(kclf_manual_finish(&request) == -EAGAIN && request.image && !image.tls_code && !image.tls_map && !image.map);
     assert(!file_puts);
     locked = 0; assert(!kclf_manual_finish(&request) && unmaps == 3 && puts_count == 1 && file_puts == 1);
-    reset(4096); assert(!prepare_tls_runtime(&c)); request.saved_valid = 1; request.unload_rc = -EAGAIN;
+    reset(4096, 0); assert(!prepare_tls_runtime(&c)); request.saved_valid = 1; request.unload_rc = -EAGAIN;
     assert(!kclf_manual_finish(&request) && !request.image && unmaps == 3 && !abandoned);
-    reset(4096); assert(!prepare_tls_runtime(&c)); request.saved_valid = 1;
+    reset(4096, 0); assert(!prepare_tls_runtime(&c)); request.saved_valid = 1;
     assert(!kclf_manual_finish(&request) && abandoned == 1 && !unmaps);
-    reset(4096); assert(!prepare_tls_runtime(&c)); request.state = KCLF_DONE; request.handle = image.id;
+    reset(4096, 0); assert(!prepare_tls_runtime(&c)); request.state = KCLF_DONE; request.handle = image.id;
     assert(!kclf_manual_finish(&request) && !unmaps && image.refs == 1 && image.state == KM_LIVE);
     assert(!file_puts && image.backing == &backing && !request.code_file);
-    reset(4096); assert(defer_ifunc(&c, (uintptr_t)payload + 128, 0, 0) == -EOPNOTSUPP);
+    reset(4096, 0); assert(defer_ifunc(&c, (uintptr_t)payload + 128, 0, 0) == -EOPNOTSUPP);
     assert(defer_ifunc(&c, (uintptr_t)payload + 144, 0, 0) == -EOPNOTSUPP);
     assert(!defer_ifunc(&c, (uintptr_t)payload + 152, 0, 0));
-    puts("PASS TLS preparation: file-backed code page, relocated template, copy/map/protection faults, ownership/retry, key failure, abandon, residency, IFUNC rejection");
+    puts("PASS TLS preparation: private and shared code pages, relocated template, copy/map/protection faults, ownership/retry, key failure, abandon, residency, IFUNC rejection");
     return 0;
 }
 '''

@@ -29,11 +29,12 @@
 #include <asm/ptrace.h>
 #include <kclf_param.h>
 #include <kclf_codegen.h>
+#include <kclf_elf.h>
 
 struct file;
 
 #define KCLF_NAME "kclf"
-#define KCLF_VER "1.6.4"
+#define KCLF_VER "1.6.5"
 
 #define KCLF_MAX_REQ 4
 #define KCLF_MAX_IMAGES 32
@@ -49,8 +50,9 @@ struct file;
  * stack) placed in a random order with random pad pages between them.  The
  * private page is therefore not adjacent to the ABI page.  The EL0 trampoline
  * is not part of that region: every executable page the framework creates in
- * a target is a private file-backed mapping of the payload, because a
- * process-local /proc/<pid>/maps scan treats r-xp without a pathname as
+ * a target is a file-backed mapping of the payload image (a synthesized shared
+ * file for tmp payloads, a private mapping otherwise), because a process-local
+ * /proc/<pid>/maps scan treats executable memory without a pathname as
  * injected code.  Sizes are randomized too.  Every transient page that is not
  * immediately overwritten carries random data. */
 #define KCLF_MIN_STACK_PAGES 6
@@ -96,6 +98,56 @@ enum kclf_stage
 
 struct kclf_manual_image;
 
+/* System mapping envelope (SME) staging for tmp-path payloads.
+ *
+ * A payload whose source file lives under /data/local/tmp is snapshotted once
+ * and re-emitted as one anonymous shmem file whose name is a random
+ * "memfd:<128-bit hex>" (never a payload basename, a source path, "kclf" or a
+ * system singleton name such as jit-cache).  Every PT_LOAD gets its own
+ * page-aligned range in that file, so the image is mapped MAP_SHARED with its
+ * final permissions (r--s / r-xs / rw-s) instead of a private COW copy.  The
+ * file content is written through kernel_write *before* the mapping exists,
+ * because a shared read-only VMA cannot be written through FOLL_FORCE and a
+ * writable-then-executable transition needs execmod.
+ *
+ * The plan is derived from the ELF program headers before the file is filled;
+ * the mapping uses the same offsets, so file and mapping describe one image. */
+struct kclf_stage_segment
+{
+    u64 src_off; /* page-aligned snapshot offset the copy starts at */
+    u64 dst_off; /* page-aligned offset of the segment inside the image file */
+    u64 filesz; /* bytes copied from the snapshot (leading page offset + p_filesz) */
+    u64 memsz; /* PT_LOAD p_memsz, including .bss */
+    u64 map_len; /* page-rounded mapping length */
+    u32 prot; /* R, RW or RX; writable tails are materialized as zero pages */
+};
+
+struct kclf_stage_plan
+{
+    struct kclf_stage_segment seg[KE_PHNUM];
+    unsigned nseg;
+    u64 header_off; /* image-file offset of the mapped ELF/program headers */
+    u64 header_len; /* bytes to zero there; 0 keeps them (keepelf/header unmapped) */
+    u64 tls_code_off; /* one-page slot for the EL0 TLS runtime */
+    u64 tramp_off[KCLF_MAX_REQ]; /* one-page slot per concurrent trampoline */
+    u64 file_size;
+};
+
+/* Upper bound for one synthesized image file (all segments plus code slots). */
+#define KCLF_STAGE_MAX (64UL * 1024 * 1024)
+
+/* Policy when the synthesized shared layout cannot be mapped (for example a
+ * kernel/LSM that refuses MAP_SHARED|PROT_EXEC of an anonymous file):
+ *   1 = compatibility mode: fall back to the legacy private memfd layout and
+ *       report backing=memfd shared=no; the old private r-xp signature returns.
+ *   0 = camouflage mode: reject the load instead of silently reintroducing
+ *       that signature.
+ * The default keeps existing payloads working; build with
+ * -DKCLF_SME_FALLBACK=0 to require the shared envelope. */
+#ifndef KCLF_SME_FALLBACK
+#define KCLF_SME_FALLBACK 1
+#endif
+
 /* saved EL0 register file: the part the kernel reloads on exception return */
 struct kclf_regs
 {
@@ -135,6 +187,9 @@ struct kclf_req
     char path[KCLF_PATH_MAX];
     char code_path[KCLF_PATH_MAX]; /* file whose first page backs code_addr */
     struct file *code_file; /* borrowed from the BUSY manual image, never owns a reference */
+    u64 code_file_off; /* trampoline page offset inside code_file (shared image) */
+    u32 code_slot; /* 1-based shared trampoline slot; 0 = no shared slot held */
+    u8 code_shared; /* code_addr is a MAP_SHARED mapping of code_file */
 
     /* transient mapping inside the target */
     u64 map_addr;
@@ -335,10 +390,27 @@ long kclf_exec_finish(struct kclf_req *r, int capture_err);
 int kclf_exec_probe(char *out, int outlen);
 int kclf_exec_init(void);
 /* Map one page of borrowed @backing (or reopen @path) read+execute and write
- * @code through its private COW page. The VMA keeps its own file reference. */
-long kclf_map_file_code(struct file *backing, const char *path, const void *code, u64 page, u64 *addr);
+ * @code_size bytes through its private COW page. The VMA keeps its own file reference.
+ * On error, nonzero @addr still owns one page after a failed unmap. */
+long kclf_map_file_code(struct file *backing, const char *path, const void *code, u64 code_size, u64 page, u64 *addr);
+/* Map one readable+executable page of @backing at page-aligned @offset as a
+ * MAP_SHARED mapping with its final protection. The caller must already have
+ * written the code into that file slot; nothing is written through the VMA,
+ * because a shared read-only page has no private copy to break.
+ * On error, nonzero @addr still owns one page after a failed unmap. */
+long kclf_map_shared_code(struct file *backing, u64 offset, u64 page, u64 *addr);
 int kclf_tmp_path(const char *path);
+/* Whole-snapshot staging (legacy private layout): a random anonymous file
+ * holding the source bytes at their original offsets. */
 int kclf_stage_tmp_file(const char *path, const void *data, unsigned long size, struct file **out);
+/* Segment-staged image (SME): one random anonymous file laid out according to
+ * @plan, ELF headers scrubbed in the file, writable tails materialized. */
+int kclf_stage_tmp_image(const char *path, const void *data, unsigned long size,
+                         const struct kclf_stage_plan *plan, struct file **out);
+/* Offset write through kernel_write with short-write and position accounting. */
+int kclf_write_file(struct file *file, u64 offset, const void *data, unsigned long size);
+/* Fill a file range with zero bytes (never a hole when a page must exist). */
+int kclf_zero_file(struct file *file, u64 offset, u64 size);
 int kclf_urd(u64 addr, void *buf, int len);
 int kclf_urds(u64 addr, void *buf, int len);
 int kclf_uwr(u64 addr, const void *buf, int len);
@@ -356,6 +428,13 @@ int kclf_process_mm_alive(struct pid *pid, u64 mm);
 
 /* manual backend: memory preparation in EL1, initializers exclusively in EL0 */
 long kclf_manual_prepare(struct kclf_req *r);
+/* Claim a trampoline slot in the busy image's shared file.  Returns 0 with
+ * r->code_shared unset for a private/linker image, so the caller keeps using
+ * kclf_map_file_code().  Runs in the target mm and never sleeps on user memory. */
+int kclf_manual_code_slot(struct kclf_req *r);
+/* Give the slot back after unmapping. On contention, retain ownership and
+ * return -EAGAIN so cleanup retries before committing the image. */
+int kclf_manual_release_code(struct kclf_req *r);
 void kclf_manual_params(struct kclf_req *r, u8 *params);
 long kclf_manual_finish(struct kclf_req *r);
 void kclf_manual_abandon(struct kclf_req *r);

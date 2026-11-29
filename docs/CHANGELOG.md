@@ -2,8 +2,41 @@
 
 [文档目录 / Documentation](README.md) · [发布产物 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
-## 未发布 / Unreleased
+## 1.6.5
 
+- 修复 TLS 私有代码页按整页读取短汇编代码块的越界读取；代码复制携带实际长度。
+  Bound private TLS code copies by the assembly blob size, including 16K/64K pages.
+- 准备线程移到模块初始化时创建，提交/取消用 `mmput_async`，兼容旧宿主 RCU 控制回调。
+  Create the worker during initialization and release preparation mm references asynchronously.
+- 保留 munmap 失败和代码槽锁竞争时的资源所有权；共享布局失败回退前重新解析源 ELF。
+  Preserve ownership across failed cleanup and rebuild ELF geometry before private fallback.
+- 检查完整文件写入区间、代码槽溢出/重叠；补全 task_work_add BTF 参数和返回类型校验，
+  拒绝存在但无法解析的函数原型。增加故障回归，统一入口运行 21 组主机测试。
+  Validate file/slot ranges and BTF prototypes; expand the unified host runner to 21 suites.
+
+本轮实机与能力边界见 [1.6.5 审计](AUDIT_1.6.5.md)；下面的 tmp 文件加载及共享映射
+实现一并纳入当前版本。
+
+- `manual` + `/data/local/tmp` 镜像改为**系统映射包络（SME）**：每次加载生成
+  随机 `memfd:<128-bit hex>` 合成文件，每个 PT_LOAD 独立页对齐区间，所有段用
+  `MAP_SHARED` 与最终权限（`r--s`/`r-xs`/`rw-s`）映射；不再是私有 `r-xp`。
+  Stage every tmp payload in a randomly named anonymous file and map each PT_LOAD
+  `MAP_SHARED` with its final protection (SME), so `/proc/<pid>/maps` no longer
+  carries the payload basename or a private executable payload page.
+- ELF 头在写入镜像文件时清零（`keepelf` 例外）；可写 `.bss` 尾部写零页，
+  只读尾部保持空洞；TLS runtime 与每请求跳板占用文件末尾随机槽位。
+  Scrub the ELF headers in the file, materialize writable tails, and give the TLS
+  runtime and each trampoline a page slot in the same file.
+- 共享映射不可用时按构建策略处理：默认兼容回退私有 memfd 布局并显示
+  `shared=no`，`-DKCLF_SME_FALLBACK=0` 为拒绝加载的严格模式。
+  Fall back to the private layout by default, or reject with the strict build option.
+- `probe` 增加 `sme=shared policy=...`；`images` 输出 `backing=memfd|file` 与
+  `shared=yes|no`。新增 `test_stage_plan.py`，扩展 file-backing/TLS 主机回归与
+  `device-test.ps1 -TmpSource` 的证据检查。
+  Report the envelope in `probe`/`images`; add staging-plan host coverage and
+  device evidence checks.
+- 详细设计、实现记录与残余风险见
+  [映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)。
 - `manual` 自动加载 `/data/local/tmp/` 下可读 SO：使用目标凭据创建 tmpfs 快照，
   镜像、TLS 和跳板共享后备文件；覆盖源文件删除后的重入、release 与退出回收。
   Automatically stage readable tmp-path payloads in a retained target-credential tmpfs file.

@@ -2,18 +2,20 @@
 
 [项目首页 / Project](../README.md) · [下载 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
-当前版本为 1.6.4。从使用说明开始，再按需要查看实现或测试细节。
-Current version: 1.6.4. Start with usage, then consult implementation and test details.
+当前源码版本为 1.6.5。从使用说明开始，再按需要查看实现或测试细节。
+Current source version: 1.6.5. Start with usage, then consult implementation and test details.
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
 | [编译与使用 / Build and use](USAGE.md) | 工具链、测试 App、控制命令、路径要求、清理与卸载 / Toolchains, app, commands, paths and cleanup |
 | [实现说明 / Implementation](IMPLEMENTATION.md) | 执行模型、状态机、ELF/TLS、内核适配及能力边界 / Execution, states, ELF/TLS, kernel compatibility and limits |
+| [映射伪装设计 / Mapping camouflage](MAPPING_CAMOUFLAGE_DESIGN.md) | manual + tmp/shmem 的系统映射包络（已实现，含实现记录与残余）/ System mapping envelope (implemented; record and residual) |
 | [TLS 测试 / TLS testing](TLS_TESTING.md) | 主机与设备回归步骤 / Host and device regression instructions |
 | [HybridCLR 加载失败修复 / Loading fix](HYBRIDCLR_LOADING_FIX.md) | Android 5.15 non-dumpable VMA 回退与 SO 路径权限 / VMA fallback and payload access |
 | [tmp 路径自动加载 / Automatic tmp loading](TMP_SO_LOADING.md) | tmpfs 后备文件、接口兼容性、设备验证 / Retained backing, ABI checks and device evidence |
-| [1.6.4 审计 / Audit](AUDIT_1.6.4.md) | 修复、效率、可靠性与实测范围 / Fixes, performance, reliability and validation scope |
-| [1.6.4 证据索引 / Evidence](EVIDENCE_1.6.4.json) | 产物和本地测试日志的 SHA-256 / Artifact and local test-log hashes |
+| [1.6.5 审计 / Audit](AUDIT_1.6.5.md) | 修复、规范检查、RCU 兼容与实测范围 / Fixes, code quality, RCU compatibility and validation scope |
+| [1.6.5 证据索引 / Evidence](EVIDENCE_1.6.5.json) | 产物和本地测试日志的 SHA-256 / Artifact and local test-log hashes |
+| [App 自检示例 / App self-check example](APP_SELF_CHECK.md) | 进程内映射观测及局限 / Process-local mapping observation and limits |
 | [更新记录 / Changelog](CHANGELOG.md) | 简要版本变化 / Concise release history |
 
 ## 历史报告 / Historical reports
@@ -23,6 +25,7 @@ Historical reports describe their original code and environment; they do not cer
 
 | 版本或主题 / Version or topic | 记录 / Record |
 | --- | --- |
+| 1.6.4 | [审计 / Audit](AUDIT_1.6.4.md) · [证据索引 / Evidence](EVIDENCE_1.6.4.json) |
 | 1.6.3 | [兼容性 / Compatibility](COMPATIBILITY_1.6.3.md) |
 | 1.6.0 | [兼容性 / Compatibility](COMPATIBILITY_1.6.0.md) · [证据索引 / Evidence](EVIDENCE_1.6.0.json) |
 | 1.5.7 | [兼容性 / Compatibility](COMPATIBILITY_1.5.7.md) |

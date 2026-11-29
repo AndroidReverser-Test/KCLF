@@ -24,7 +24,7 @@ These sources exercise the manual backend's payload-local ELF TLS runtime
 
 ## Automated regression
 
-Run `make test` on Linux/WSL for all 16 host suites. Build Android fixtures with:
+Run `make test` on Linux/WSL for all 21 host suites (GCC, G++ and Python 3 required). Build Android fixtures with:
 
 ```powershell
 python test/tls/build.py --clang D:/androidSDK/ndk/27.0.12077973/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe
@@ -40,6 +40,8 @@ pointer initializers, thread isolation, image reuse, NODELETE rejection, key exh
 rollback and safe KPM unload. It refuses a pre-existing KCLF instance. Evidence is saved
 under `build/kclf-tls-*/` without the superkey. Pass `--kpm` and `--expect-poll` for an
 independently built `KCLF_TEST_NO_BTF`/`KCLF_TEST_NO_NOFAULT` fallback module.
+Use `--root-context <context>` if the controller's root shell needs an explicit
+SELinux context; this does not change the injected app's credentials or policy.
 
 Runtime timings are local samples including register save/restore and test call overhead;
 they are sensitive to device load/frequency and are not a cross-device performance promise.

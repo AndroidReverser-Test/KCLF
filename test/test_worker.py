@@ -43,6 +43,7 @@ PRELUDE = r'''
 typedef int32_t s32;
 typedef int64_t s64;
 typedef unsigned short umode_t;
+#define KE_PHNUM 64
 struct mm_struct { int refs; } target_mm, replaced_mm;
 struct cred { int refs; } target_cred, original_cred;
 struct pid { int refs; } target_pid;
@@ -64,6 +65,7 @@ static s32 kclf_io_tgid;
 static int kclf_unloading, kclf_control_busy, kclf_wake_supported = 1;
 static int create_fail, prepare_fail, finish_fail, queue_fail, cancel_ok = 1;
 static int alive = 1, rcu_depth, enters, leaves, overrides, reverts;
+static int host_rcu_depth, creates;
 static int cancel_during_prepare, cancel_during_queue, finish_during_queue;
 static int stop_calls, stop_after, finishes, resets, dropped_mm, manual_reaps;
 static int replace_mm;
@@ -86,7 +88,7 @@ static struct mm_struct *get_mm(struct task_struct *p) {
     struct mm_struct *mm = replace_mm ? &replaced_mm : &target_mm;
     mm->refs++; return mm;
 }
-static void put_mm(struct mm_struct *mm) {
+static void drop_mm(struct mm_struct *mm) {
     assert((mm == &target_mm || mm == &replaced_mm) && !rcu_depth && mm->refs > 0);
     mm->refs--; dropped_mm++;
     /* A controller can run between reference release and worker return. */
@@ -95,6 +97,8 @@ static void put_mm(struct mm_struct *mm) {
         assert(!kclf_slot_reclaimable(active));
     }
 }
+static void put_mm(struct mm_struct *mm) { assert(!host_rcu_depth); drop_mm(mm); }
+static void put_mm_async(struct mm_struct *mm) { drop_mm(mm); }
 static void put_cred(const struct cred *cred) {
     assert(cred == &target_cred && target_cred.refs > 0); target_cred.refs--;
 }
@@ -110,6 +114,7 @@ static int remote(struct mm_struct *p, unsigned long a, void *b, int n, unsigned
     (void)p; (void)a; (void)b; (void)f; return n;
 }
 static struct task_struct *create(int (*fn)(void *), void *data, int node, const char *name, ...) {
+    assert(!host_rcu_depth && !rcu_depth); creates++;
     assert(fn && !data && node == -1 && !strcmp(name, "kclf-prep"));
     return create_fail ? (void *)(long)-ENOMEM : &worker_task;
 }
@@ -171,6 +176,7 @@ MAIN = r'''
 static void reset(void) {
     memset(kclf_reqs, 0, sizeof(kclf_reqs));
     kclf_worker_task = NULL; kclf_worker_ok = 0;
+    host_rcu_depth = creates = 0;
     kclf_unloading = kclf_control_busy = 0;
     create_fail = prepare_fail = finish_fail = queue_fail = 0;
     cancel_during_prepare = cancel_during_queue = finish_during_queue = 0;
@@ -179,7 +185,7 @@ static void reset(void) {
     replace_mm = replaced_mm.refs = 0;
     target_mm.refs = target_cred.refs = target_pid.refs = 0;
     kclf_ks = (struct kclf_syms){.pid_task=pid_task, .put_pid=put_pid, .get_task_mm=get_mm,
-        .mmput=put_mm, .put_cred=put_cred, .get_task_cred=get_cred, .override_creds=override,
+        .mmput=put_mm, .mmput_async=put_mm_async, .put_cred=put_cred, .get_task_cred=get_cred, .override_creds=override,
         .revert_creds=revert, .kthread_use_mm=use_mm, .kthread_unuse_mm=unuse_mm,
         .access_remote_vm=remote, .kthread_create_on_node=create, .wake_up_process=wake,
         .kthread_should_stop=should_stop, .kthread_stop=stop, .msleep=sleep_ms};
@@ -195,17 +201,29 @@ static struct kclf_req *armed(unsigned i) {
 }
 int main(void) {
     char out[16]; int off = 0;
-    reset(); kclf_worker_ok = 0; kclf_ks.get_task_cred = NULL;
+    reset(); assert(kclf_worker_task == &worker_task && creates == 1 && kclf_worker_available());
+    struct kclf_req *r = armed(0); r->worker_phase = 0;
+    host_rcu_depth = 1;
+    assert(!kclf_worker_submit(r) && creates == 1);
+    assert(!kclf_worker_cancel(r) && !target_mm.refs && !target_cred.refs && !target_pid.refs);
+    host_rcu_depth = 0;
+    puts("worker starts during init; submission/cancellation under host RCU never creates or synchronously mmputs: PASS");
+
+    reset(); kclf_worker_shutdown(); kclf_ks.get_task_cred = NULL;
     assert(kclf_worker_init() == -EOPNOTSUPP && !kclf_worker_available());
-    reset(); kclf_worker_ok = 0; kclf_ks.access_remote_vm = NULL;
+    reset(); kclf_worker_shutdown(); kclf_ks.access_remote_vm = NULL;
     assert(kclf_worker_init() == -EOPNOTSUPP && !kclf_worker_available());
     puts("worker requires target credentials and remote-mm access: PASS");
 
-    reset(); struct kclf_req *r = armed(0); r->worker_phase = 0; create_fail = 1;
-    assert(kclf_worker_submit(r) == -ENOMEM);
+    reset(); kclf_worker_shutdown(); create_fail = 1;
+    assert(kclf_worker_init() == -ENOMEM && !kclf_worker_available() && !kclf_worker_task);
+    r = armed(0); r->worker_phase = 0;
+    host_rcu_depth = 1;
+    assert(kclf_worker_submit(r) == -EOPNOTSUPP);
+    host_rcu_depth = 0;
     assert(!target_mm.refs && !target_cred.refs && !target_pid.refs && dropped_mm == 1);
     assert(!r->mm_ref && !r->cred_ref && !r->owner_pid && !r->worker_phase);
-    puts("worker creation failure releases exactly one mm/cred/PID reference: PASS");
+    puts("unavailable worker submission releases exactly one mm/cred/PID reference without sleeping: PASS");
 
     reset(); r = armed(0);
     assert(!kclf_cancel_request(r) && r->state == KCLF_CANCELLED && r->finished);

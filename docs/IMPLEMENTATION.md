@@ -1,9 +1,19 @@
-# KCLF 1.6.4 实现说明 / Implementation
+# KCLF 1.6.5 实现说明 / Implementation
 
 [中文](#中文) · [English](#english) · [编译与使用 / Build and use](USAGE.md)
 
-本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，测试依据见 [1.6.4 审计报告](AUDIT_1.6.4.md)。
-This document describes the current implementation; see the [changelog](CHANGELOG.md) and [audit](AUDIT_1.6.4.md) for release history and evidence.
+本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，测试依据见 [1.6.5 审计报告](AUDIT_1.6.5.md)。
+This document describes the current implementation; see the [changelog](CHANGELOG.md) and [audit](AUDIT_1.6.5.md) for release history and evidence.
+
+1.6.5 在模块初始化阶段创建准备线程，避免旧宿主在 RCU 内调用 `ctl0` 时睡眠；
+提交/取消使用 `mmput_async` 释放准备引用。代码页复制显式携带实际字节数，TLS 不再整页
+读取 KPM 代码；失败回滚保留仍存在的映射，代码槽释放遇到锁竞争会保留所有权并重试。
+共享布局回退前重新解析原始快照，文件写入和槽位区间用减法检查边界。
+
+Version 1.6.5 creates the preparation thread during module initialization, keeps ctl0
+submission/cancellation compatible with legacy host RCU, bounds code copies by their
+actual byte count, and retains mapping/slot ownership across failed cleanup. Private
+fallback reparses the source snapshot; file and slot ranges use overflow-safe bounds.
 
 ## 中文
 
@@ -146,15 +156,21 @@ ABI 页与私有页没有固定相邻关系。
 
 1. 用目标凭据打开文件，以有界快照读取，限制 64 MiB。快照避免反复解析变化的文件，
    不是文件系统原子快照；加载期间不要修改文件。文件句柄保留到所有映射建立完成。
-   对 `/data/local/tmp/` 路径，在可选 ABI 可用时把快照完整写入普通 `shmem_file_setup`
-   文件。目标凭据与 SELinux 检查保持有效；镜像持有文件引用，供后续 TLS/跳板及 release
+   对 `/data/local/tmp/` 路径，在可选 ABI 可用时按 ELF 程序头合成一个普通
+   `shmem_file_setup` 文件：随机 `memfd:<128-bit hex>` 名称、每段独立页对齐区间、
+   段间 0..7 页随机间隔、ELF 头写入时清零、可写 `.bss` 尾部写零页，TLS runtime 与
+   每请求跳板各占末尾一页（见[映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)）。
+   目标凭据与 SELinux 检查保持有效；镜像持有文件引用，供后续 TLS/跳板及 release
    复用，最后释放或目标退出时回收。实现不使用 `shmem_kernel_file_setup`、fd 注入或 inode 偏移。
 2. 验证 ELF64、小端、AArch64、ET_DYN 和 program headers，预留 1–8 页随机前导 pad
-   及对齐余量。每个 PT_LOAD 的页用 `MAP_PRIVATE` 从 payload 文件同偏移映射进预留区间，
-   **一次就使用该段的最终权限**（R / RW / RX）；文件未覆盖的 .bss 尾部补匿名 RW 页。
-   每段在 `/proc/<pid>/maps` 中带原模块路径或 `/kclf:<文件名> (deleted)` tmpfs 名称，
-   可执行段是文件后备的 `r-xp`，段间空洞保持 PROT_NONE。
+   及对齐余量。tmp 路径的每个 PT_LOAD 用 `MAP_SHARED` 从合成文件自己的 `dst_off`
+   映射进预留区间，**一次就使用该段的最终权限**（`r--s` / `rw-s` / `r-xs`）；
+   普通路径仍用 `MAP_PRIVATE` 和 `r-xp`，文件未覆盖的 .bss 尾部补匿名 RW 页。
+   每段在 `/proc/<pid>/maps` 中带原模块路径、随机 `/memfd:<32 hex> (deleted)` 或
+   回退布局名称，段间空洞保持 PROT_NONE。合成镜像的 ELF 头已在文件里清零，
+   加载后改由快照视图（VA→快照偏移）重新校验，不依赖目标页可读。
 3. 默认擦除内存 ELF 头；程序头在满足首个页及前缀范围限制时一并清除。
+   tmp 路径镜像在合成文件写入时已完成该擦除，不再改写映射后的共享只读页。
    解析元数据已在内核保存，后续不重新依赖这些头。`keepelf` 用于需自查 ELF 头的 payload。
    初始化前扫描动态符号表，识别本地 emutls 并设定 NODELETE 生命周期策略。
 4. 扫描目标 VMA，解析有有效 ELF 和 SONAME 的已加载提供库。maps 路径优先可用，
@@ -378,7 +394,7 @@ payload 构造函数写 files/hit_<pid>，记录 PID/TID 和构造地址；
 device-test.ps1 支持 manual/linker、重复次数、指定 APK/KPM 和 poll 预期，
 检查 marker、映射回收、引用、取消、多槽、退出/restart、FPSIMD 和排空卸载，
 同时保存日志并检查新增内核告警/App 崩溃。它会安装和停止自建测试 App，
-不会把编译成功当作设备回归通过。`make test` 提供 16 组主机测试；
+不会把编译成功当作设备回归通过。`make test` 提供 21 组主机测试；
 `test/tls/device-test.py` 验证 TLS 和失败回滚。历史实验保留在 dev；
 构建复现和控制命令见 [使用说明](USAGE.md)。
 
@@ -547,22 +563,31 @@ For a new image:
    snapshot; do not modify the file during loading. The file stays open until all
    mappings are installed.
    When optional APIs/ABI are available, `/data/local/tmp/` payload snapshots are
-   copied into an ordinary `shmem_file_setup` file under target credentials.
+   synthesized into an ordinary `shmem_file_setup` file under target credentials:
+   random `memfd:<128-bit hex>` name, one page-aligned range per PT_LOAD with
+   0..7 random gap pages, ELF headers dropped while writing, writable `.bss` tails
+   materialized as zero pages, and one trailing page each for the TLS runtime and
+   per-request trampolines (see [mapping camouflage](MAPPING_CAMOUFLAGE_DESIGN.md)).
    The image retains its reference for TLS, trampolines and release, including
    after source removal; final release or target exit drops it outside the
    registry lock. No private-inode helper, fd installation or inode offsets are used.
 2. Validate little-endian ELF64/AArch64 ET_DYN and program headers. Reserve
    one-to-eight random leading pages plus alignment slack, then map every PT_LOAD
-   page with MAP_PRIVATE from the payload file at the same offset, **directly with
-   that segment's final protection** (R, RW or RX); anonymous RW pages supply the
-   BSS tail the file does not cover. Each segment carries the original pathname
-   or `/kclf:<filename> (deleted)` tmpfs name in
-   /proc/<pid>/maps, the executable segment is a file-backed r-xp, and the gaps
-   between segments stay PROT_NONE.
+   page into that reservation, **directly with that segment's final protection**.
+   A tmp path maps each segment MAP_SHARED from its own `dst_off` in the synthesized
+   file (`r--s`, `rw-s`, `r-xs`); an ordinary path keeps MAP_PRIVATE with `r-xp`
+   and anonymous RW pages for the BSS tail the file does not cover. Each segment
+   carries the original pathname, a random `/memfd:<32 hex> (deleted)` name, or the
+   fallback layout name in /proc/<pid>/maps, and the gaps between segments stay
+   PROT_NONE. Because the synthesized image dropped its ELF header before mapping,
+   the loaded image is re-validated through a snapshot view (virtual address back to
+   snapshot offset) instead of reading the target pages.
 3. Scrub the in-memory ELF header by default. Program headers are also cleared
-   when their extent fits the first-page/prefix bounds. Kernel metadata is already
-   captured. keepelf supports payloads that inspect their own headers.
-   Scan dynsym before initialization to identify local emutls and set NODELETE policy.
+   when their extent fits the first-page/prefix bounds. A tmp-path image was already
+   scrubbed while its file was written, so no shared read-only page is rewritten.
+   Kernel metadata is already captured. keepelf supports payloads that inspect their
+   own headers. Scan dynsym before initialization to identify local emutls and set
+   NODELETE policy.
 4. Scan VMAs for valid loaded ELF providers with SONAMEs. Prefer maps pathnames,
    with verified direct VMA traversal as fallback. The direct walker derives the
    same metadata from BTF-verified fields: `vm_file` + `f_path` + `d_path()` for
@@ -837,7 +862,7 @@ device-test.ps1 selects manual/linker, repetitions, APK/KPM and expected poll mo
 It checks markers, mapping reclamation, references, cancellation, slots, exit/restart,
 FPSIMD and draining, retaining logs and checking new kernel warnings/app crashes.
 It installs/stops the test app. Compilation success does not establish device
-regression success. `make test` runs 16 host suites; `test/tls/device-test.py` covers TLS and rollback.
+regression success. `make test` runs 21 host suites; `test/tls/device-test.py` covers TLS and rollback.
 Historical experiments remain on dev;
 [Usage](USAGE.md) supplies reproducible build and control commands.
 
