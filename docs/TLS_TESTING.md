@@ -4,23 +4,29 @@
 
 Run commands from the repository root. Fixture sources live in [test/tls](../test/tls).
 
-These sources exercise the manual backend's payload-local ELF TLS runtime
+These sources exercise the manual backend's payload-local ELF TLS path: native
+registration in bionic's dynamic TLS table, the compatibility EL0 runtime
 (`kclf_tls.S` / `kclf_tls.h`) and the `R_AARCH64_TLSDESC` relocation path.
 
 - `elf.c` + `kclf_elf.c` (`-DKCLF_ELF_HOST`): PT_TLS validation, local TLS symbols,
   signed addends, 16-byte descriptor targets, external-symbol/missing-runtime
   rejection and APS2-packed TLSDESC.
-- `runtime.c` + `registers.S` + `kclf_tls.S`: the exact position-independent runtime
+- `runtime.c` + `registers.S` + `kclf_tls.S`: the legacy position-independent runtime
   copied by the kernel module. Covers old/new threads, file template and zero-filled
   .tbss, 64 KiB alignment, all-GPR/SIMD/FPCR/FPSR/NZCV preservation, key-creation
   failure, thread destructor, signal re-entry and setspecific/mmap/signal-mask
-  failure. Failure cases deliberately abort isolated child processes.
+  failure. Failure cases deliberately abort isolated child processes. The native
+  path does not use these routines; `prepare.py` keeps the legacy preparation and
+  rollback paths under fault injection.
 - `prepare.py`: ASan/UBSan fault injection against the production preparation and
   rollback functions: relocated templates, 4K/16K/64K metadata, mapping/copy/protection
   errors, retry ownership, failed key initialization, abandoned execution and IFUNC rejection.
 - `host.c` + `payload.c`: end-to-end injection target and TLS payload. Build the
   payload with `-fno-emulated-tls` on Android; otherwise clang emits compiler-rt
   emutls and the ELF TLS path is not used.
+- `inspect.c` + `inspect-host.c`: the same TLS payload loaded once by bionic and once
+  by KCLF. The report shows the allocator VMA name, the libc dynamic-TLS iterator
+  entry, and the pthread-key capacity; both loads must agree.
 
 ## Automated regression
 
@@ -36,18 +42,21 @@ python test/tls/device-test.py --serial '<SERIAL>' --repeat 3
 
 The installed app must be signed with the same debug key as an earlier installation
 when updating. The runner starts/stops this test app and its own native hosts, checks
-pointer initializers, thread isolation, image reuse, NODELETE rejection, key exhaustion,
-rollback and safe KPM unload. It refuses a pre-existing KCLF instance. Evidence is saved
-under `build/kclf-tls-*/` without the superkey. Pass `--kpm` and `--expect-poll` for an
-independently built `KCLF_TEST_NO_BTF`/`KCLF_TEST_NO_NOFAULT` fallback module.
+pointer initializers, thread isolation, image reuse, NODELETE rejection, that the
+module appears in libc's dynamic TLS table with no pthread key, that a process with
+all pthread keys already allocated still loads TLS, rollback and safe KPM unload.
+It refuses a pre-existing KCLF instance. Evidence is saved under `build/kclf-tls-*/`
+without the superkey. Pass `--kpm` and `--expect-poll` for an independently built
+`KCLF_TEST_NO_BTF`/`KCLF_TEST_NO_NOFAULT` fallback module.
 Use `--root-context <context>` if the controller's root shell needs an explicit
 SELinux context; this does not change the injected app's credentials or policy.
 
-Runtime timings are local samples including register save/restore and test call overhead;
-they are sensitive to device load/frequency and are not a cross-device performance promise.
-The resolver uses an 800-byte stack frame, calls pthread_getspecific on the warm path,
-and makes syscalls only on first access and thread teardown. SVE/SME callers, raw-clone
-threads and TLS use from other pthread-key destructors are outside the supported contract.
+Runtime timings are local samples including test call overhead; they are sensitive to
+device load/frequency and are not a cross-device performance promise. The native path
+uses bionic's stock TLSDESC resolver and allocator; the legacy fallback resolver keeps
+its 800-byte frame, calls pthread_getspecific on the warm path, and makes syscalls
+only on first access and thread teardown. SVE/SME callers, raw-clone threads and TLS
+use from other pthread-key destructors are outside the legacy contract.
 
 ## Manual commands
 

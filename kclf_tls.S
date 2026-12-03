@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copied as one position-independent block into EL0. All branches/ADR operands
- * are local to this section. External calls use validated libc entry points
- * from the state block. Never execute these routines in kernel context.
+ * are local to this section. External calls use validated libc/linker entry
+ * points from the state block. Never execute these routines in kernel context.
  *
- * One pthread key owns each module's per-thread blocks. Its destructor uses
- * munmap, so this code and the key stay live until process exit (NODELETE).
- * Anonymous mappings supply zero-filled .tbss without allocator locks. Slow
- * initialization blocks signals and rechecks the key, preventing a nested
- * signal handler from observing or replacing a partially initialized block.
+ * Legacy mode: one pthread key owns each module's per-thread blocks. Its
+ * destructor uses munmap, so this code and the key stay live until process
+ * exit (NODELETE). Anonymous mappings supply zero-filled .tbss without
+ * allocator locks.
+ *
+ * Native mode: the module is registered in bionic's dynamic TLS table from
+ * EL0. libc then owns the per-thread blocks, the TP-relative DTV entries and
+ * the stock TLSDESC resolver; this code only runs once, before constructors,
+ * and its pages are unmapped after the request completes. That makes the
+ * payload's TLS indistinguishable from a normally dlopen'ed library.
  */
 #include "kclf_tls.h"
 
@@ -17,6 +22,8 @@
 kclf_tls_start:
 kclf_tls_init:
     .inst 0xd503245f                 // bti c
+    ldr w1, [x0, #KT_MODE]
+    cbnz w1, .Lnative
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     ldr x16, [x0, #KT_KEY_CREATE]
@@ -33,6 +40,192 @@ kclf_tls_init:
     ldr x1, [x0]                    // allocation length
     mov x8, #215                    // __NR_munmap
     svc #0
+    ret
+
+/* Native initialization. x0 points at the state page built by the kernel.
+ * All fallible preparation (globals sanity check, heap block) happens before
+ * register_tls_module(); once the module is visible in the process-global TLS
+ * table its template must stay mapped, so the caller retains the image on
+ * every failure after that point. */
+.balign 16
+.Lnative:
+    stp x29, x30, [sp, #-96]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
+    stp x23, x24, [sp, #48]
+    stp x25, x26, [sp, #64]
+    stp x27, x28, [sp, #80]
+    mov x19, x0
+
+    // __loader_shared_globals()
+    ldr x16, [x19, #KT_GLOBALS]
+    cbz x16, .Lnative_fail
+    blr x16
+    cbz x0, .Lnative_fail
+    lsr x9, x0, #56
+    cbnz x9, .Lnative_fail
+    mov x24, x0
+
+    // TlsModules::module_count / module_table / generation sanity check.
+    ldr x9, [x19, #KT_COUNT_OFF]
+    ldr x10, [x24, x9]
+    cbz x10, .Lnative_fail
+    cmp x10, #4096
+    b.hs .Lnative_fail
+    ldr x9, [x19, #KT_TABLE_OFF]
+    ldr x11, [x24, x9]
+    cbz x11, .Lnative_fail
+    lsr x9, x11, #56
+    cbnz x9, .Lnative_fail
+    tst x11, #7
+    b.ne .Lnative_fail
+    ldr x9, [x19, #KT_GEN_OFF]
+    ldr x12, [x24, x9]
+    cbz x12, .Lnative_fail
+    lsr x9, x12, #32
+    cbnz x9, .Lnative_fail
+
+    // Last existing entry must look like a TlsModule. This validates the
+    // bionic layout offsets before anything is registered.
+    sub x13, x10, #1
+    lsl x13, x13, #6
+    add x13, x11, x13
+    ldr x14, [x13, #0x00]            // segment size
+    lsr x15, x14, #28
+    cbnz x15, .Lnative_fail
+    ldr x14, [x13, #0x08]            // segment alignment
+    cbz x14, .Lnative_fail
+    sub x15, x14, #1
+    tst x15, x14
+    b.ne .Lnative_fail
+    lsr x15, x14, #24
+    cbnz x15, .Lnative_fail
+    ldr x14, [x13, #0x18]            // init_ptr
+    cbz x14, .Lnative_prev_ok
+    lsr x15, x14, #56
+    cbnz x15, .Lnative_fail
+.Lnative_prev_ok:
+    ldr x14, [x13, #0x28]            // static_offset
+    cmn x14, #1
+    b.eq .Lnative_prev_static
+    lsr x15, x14, #32
+    cbnz x15, .Lnative_fail
+.Lnative_prev_static:
+    ldr x14, [x13, #0x30]            // first_generation
+    cmp x14, x12
+    b.hi .Lnative_fail
+
+    // calloc(1, 0x340 + nfix * 24). The block holds the fake soinfo, the fake
+    // soinfo_tls and the persistent TlsDynamicResolverArg array, so it stays
+    // valid after this page is unmapped, exactly like linker-owned metadata.
+    ldr x20, [x19, #KT_NFIX]
+    mov x9, #0x100000
+    cmp x20, x9
+    b.hi .Lnative_fail
+    mov x0, #0x340
+    mov x1, #24
+    madd x0, x20, x1, x0
+    mov x1, x0
+    mov x0, #1
+    ldr x16, [x19, #KT_CALLOC]
+    cbz x16, .Lnative_fail
+    blr x16
+    cbz x0, .Lnative_fail
+    mov x21, x0                      // block
+    str x21, [x19, #KT_BLOCK]
+    mov x22, x21                     // fake soinfo
+    add x23, x21, #0x300             // fake soinfo_tls
+    add x25, x23, #0x40              // TlsDynamicResolverArg array
+    str x22, [x19, #KT_FAKE_SI]
+    str x23, [x19, #KT_FAKE_TLS]
+    str x25, [x19, #KT_ARGS]
+    ldr x9, [x19, #KT_SOINFO_OFF]
+    str x23, [x22, x9]               // soinfo::tls
+
+    ldr x9, [x19, #KT_MEMSZ]
+    str x9, [x23, #0x00]
+    ldr x9, [x19, #KT_ALIGN]
+    str x9, [x23, #0x08]
+    ldr x9, [x19, #KT_FIRSTBYTE]
+    str x9, [x23, #0x10]
+    ldr x9, [x19, #KT_TEMPLATE]
+    str x9, [x23, #0x18]
+    ldr x9, [x19, #KT_FILESZ]
+    str x9, [x23, #0x20]
+
+    // register_tls_module(fake_soinfo, SIZE_MAX)
+    mov x0, x22
+    mov x1, #-1
+    ldr x16, [x19, #KT_REGISTER]
+    cbz x16, .Lnative_fail
+    blr x16
+
+    ldr x27, [x23, #0x28]            // module_id
+    cbz x27, .Lnative_fail
+    str x27, [x19, #KT_MODULE_ID]
+
+    // Re-read the table: registration may have grown/reallocated it.
+    ldr x16, [x19, #KT_GLOBALS]
+    blr x16
+    cbz x0, .Lnative_fail
+    mov x24, x0
+    ldr x9, [x19, #KT_COUNT_OFF]
+    ldr x10, [x24, x9]
+    str x10, [x19, #KT_COUNT]
+    cmp x27, x10
+    b.hi .Lnative_fail
+    ldr x9, [x19, #KT_TABLE_OFF]
+    ldr x11, [x24, x9]
+    cbz x11, .Lnative_fail
+    str x11, [x19, #KT_TABLE]
+
+    sub x13, x27, #1
+    lsl x13, x13, #6
+    add x13, x11, x13
+    ldr x9, [x19, #KT_TEMPLATE]
+    ldr x14, [x13, #0x18]
+    cmp x14, x9
+    b.ne .Lnative_fail
+    ldr x14, [x13, #0x28]
+    cmn x14, #1
+    b.ne .Lnative_fail
+    ldr x26, [x13, #0x30]            // first_generation
+    cbz x26, .Lnative_fail
+    str x26, [x19, #KT_GENERATION]
+
+    ldr x28, [x19, #KT_FIXUPS]
+    ldr x20, [x19, #KT_NFIX]
+    ldr x25, [x19, #KT_ARGS]
+    ldr x9, [x19, #KT_RESOLVER]
+    cbz x20, .Lnative_ok
+.Lnative_loop:
+    stp x26, x27, [x25]              // {generation, module_id}
+    ldr x10, [x28, #8]               // TLS offset
+    str x10, [x25, #16]
+    ldr x11, [x28]                   // descriptor address
+    stp x9, x25, [x11]               // {resolver, arg}
+    add x28, x28, #16
+    add x25, x25, #24
+    subs x20, x20, #1
+    b.ne .Lnative_loop
+.Lnative_ok:
+    mov x0, #0
+    ldp x19, x20, [sp, #16]
+    ldp x21, x22, [sp, #32]
+    ldp x23, x24, [sp, #48]
+    ldp x25, x26, [sp, #64]
+    ldp x27, x28, [sp, #80]
+    ldp x29, x30, [sp], #96
+    ret
+.Lnative_fail:
+    mov x0, #1
+    ldp x19, x20, [sp, #16]
+    ldp x21, x22, [sp, #32]
+    ldp x23, x24, [sp, #48]
+    ldp x25, x26, [sp, #64]
+    ldp x27, x28, [sp, #80]
+    ldp x29, x30, [sp], #96
     ret
 
 .balign 16

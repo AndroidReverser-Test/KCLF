@@ -2,8 +2,8 @@
 
 [项目首页 / Project](../README.md) · [下载 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
-当前源码版本为 1.6.5。从使用说明开始，再按需要查看实现或测试细节。
-Current source version: 1.6.5. Start with usage, then consult implementation and test details.
+当前源码版本为 1.6.6。从使用说明开始，再按需要查看实现或测试细节。
+Current source version: 1.6.6. Start with usage, then consult implementation and test details.
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |

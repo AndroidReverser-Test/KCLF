@@ -59,7 +59,7 @@ struct pid { int unused; } owner;
 struct kclf_manual_image {
     int state; struct file *backing; struct pid *owner; u64 mm;
     u64 id, map, length; unsigned refs; int original_tid, hdr_kept, nodelete;
-    u8 shared_backing;
+    u8 shared_backing, tls_native;
     char path[KCLF_PATH_MAX];
 } images[KM_IMAGES];
 static int registry_depth, lock_failure, owner_puts;

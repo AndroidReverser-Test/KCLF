@@ -138,6 +138,7 @@ def exercise(target, payload, marker, app=False):
     check(result == f'TLS failed=0 threads=8 tid={target}', 'relocated template, BSS, alignment and eight threads')
     images = ctl('images')
     check('nodelete=tls' in images and 'refs=1' in images, 'TLS image is resident with one reference')
+    check('tls=native' in images, 'TLS module uses bionic dynamic TLS, not a pthread key')
     image_id = re.search(r'\bimage=(\d+)', images).group(1)
     ctl('reap')
     ctl(f'inject,{target},{payload},manual,wake')
@@ -161,10 +162,12 @@ try:
     (evidence / 'dmesg-before.txt').write_text(before, encoding='utf-8')
     log('KPM SHA256=' + hashlib.sha256(args.kpm.read_bytes()).hexdigest())
     adb('shell', 'mkdir', '-p', remote)
-    for name in ['tls-runtime', 'tls-elf', 'tls-host', 'libtls-payload.so']:
+    for name in ['tls-runtime', 'tls-elf', 'tls-host', 'libtls-payload.so',
+                 'libtlsinspect.so', 'tls-inspect-host']:
         adb('push', args.fixtures / name, remote + '/' + name)
     adb('push', args.kpm, remote + '/kclf.kpm')
-    adb('shell', 'chmod', '755', remote + '/tls-runtime', remote + '/tls-elf', remote + '/tls-host')
+    adb('shell', 'chmod', '755', remote + '/tls-runtime', remote + '/tls-elf',
+        remote + '/tls-host', remote + '/tls-inspect-host')
     for name in ['tls-elf', 'tls-runtime']:
         result = adb('shell', remote + '/' + name)
         log(result)
@@ -174,10 +177,41 @@ try:
     probe = ctl('probe')
     if args.expect_poll:
         check('btf=0' in probe and 'nofault=0' in probe, 'fallback test build confirmed')
+    # Native dlopen baseline for the TLS footprint. The same inspector payload
+    # is then loaded through KCLF; both must report one libc-owned block, the
+    # allocator VMA name, and the same pthread-key capacity.
+    adb('shell', f'env KCLF_TLS_DIR={remote} {remote}/tls-inspect-host {remote}/libtlsinspect.so')
+    baseline_file = adb('shell', f'ls -t {remote}/inspect-*.txt | head -1')
+    baseline_report = adb('shell', 'cat', baseline_file)
+    log('baseline footprint:\n' + baseline_report)
+    check('perms=rw-p[anon:bionic_alloc' in baseline_report, 'baseline TLS block uses a bionic allocator VMA')
+    target = start_native()
+    ctl(f'inject,{target},{remote}/libtlsinspect.so,manual,wake')
+    complete('done')
+    check('tls=native' in ctl('images'), 'inspector image reports native dynamic TLS')
+    injected_report = adb('shell', 'cat', remote + '/inspect-' + str(target) + '.txt')
+    log('injected footprint:\n' + injected_report)
+    check('perms=rw-p[anon:bionic_alloc' in injected_report, 'injected TLS block uses the same allocator VMA')
+    check('dtls len=' in injected_report, 'libc dynamic TLS iterator sees the injected module')
+
+    def key_line(report):
+        for line in report.splitlines():
+            if line.startswith('keys='):
+                return line
+        return ''
+
+    check(key_line(injected_report) == key_line(baseline_report),
+          'no pthread key is consumed by the injected TLS module')
+    stop_native()
+    drain()
     target = start_native(exhaust=True)
     ctl(f'inject,{target},{remote}/libtls-payload.so,manual,wake')
-    check('rc=-11' in complete('failed'), 'pthread key exhaustion aborts before constructors')
-    check('no manual images' in ctl('images'), 'key allocation failure rolls back image and TLS runtime')
+    complete('done')
+    check('tls=native' in ctl('images'), 'key exhaustion no longer blocks native TLS')
+    exhausted_result = adb('shell', 'cat', remote + '/result-' + str(target))
+    log(exhausted_result)
+    check(exhausted_result == f'TLS failed=0 threads=8 tid={target}',
+          'payload TLS works with every pthread key already allocated')
     stop_native()
     drain()
     for iteration in range(args.repeat):

@@ -34,7 +34,7 @@
 struct file;
 
 #define KCLF_NAME "kclf"
-#define KCLF_VER "1.6.5"
+#define KCLF_VER "1.6.6"
 
 #define KCLF_MAX_REQ 4
 #define KCLF_MAX_IMAGES 32

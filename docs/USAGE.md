@@ -126,9 +126,11 @@ linker 在加载后调用 `dlclose` 释放本次引用，实际卸载取决于 l
 会把 payload 栈帧留在目标线程栈里，并且不再做 EL0 栈擦除，仅在确需兼容旧行为时使用。
 `force` 仅跳过安全点启发式。**恢复路径会改写 x16/IP0，必须选择 x16 不再使用的协作边界**；
 系统调用白名单无法证明这一点，也无法证明目标未持有锁。
-manual 要求全部依赖已加载且在 payload 存活期间保持加载。payload 本地 ELF TLS 以
-每线程匿名块和私有 pthread key 实现，首次加载后镜像为 `nodelete=tls`；不注册
-bionic soinfo/TLS，也不支持完整 C++/JNI loader 集成。详见[实现与限制](IMPLEMENTATION.md)。
+manual 要求全部依赖已加载且在 payload 存活期间保持加载。payload 本地 ELF TLS 在
+支持的 bionic 上注册到 libc 动态 TLS 表（每线程块、DTV 和解析都由 libc 负责），
+找不到对应内部入口时才回退到每线程匿名块加私有 pthread key；两种路径首次加载后
+镜像都为 `nodelete=tls`。不注册 bionic soinfo，也不支持完整 C++/JNI loader 集成。
+详见[实现与限制](IMPLEMENTATION.md)。
 
 `nodelete=emutls` / `nodelete=tls` / `nodelete=elf` 镜像在目标 mm 存活期间不能 release；必须先让
 目标进程退出，再 `reap` 并确认 `quiesce=idle`。完全不在 dynsym 中的隐藏 emutls
@@ -306,9 +308,11 @@ EL0 stack wipe; use it only for payloads that need the historical behaviour.
 `force` only bypasses safe-point heuristics. **The restore tail overwrites x16/IP0:
 use a cooperative boundary where x16 is dead.** The syscall allowlist cannot prove
 this or the absence of held locks. Manual loading requires every dependency to
-already be loaded and remain resident. Payload-local ELF TLS uses per-thread anonymous
-blocks behind a private pthread key and marks the image `nodelete=tls`; the image is not
-registered with bionic soinfo/TLS. Full C++/JNI loader integration is unsupported.
+already be loaded and remain resident. Payload-local ELF TLS is registered in libc's
+dynamic TLS table when the supported bionic entry points are present, so libc owns the
+per-thread blocks, DTV and resolution; older systems fall back to per-thread anonymous
+blocks behind a private pthread key. Either path marks the image `nodelete=tls`; the
+image is not registered with bionic soinfo. Full C++/JNI loader integration is unsupported.
 See [implementation and limits](IMPLEMENTATION.md).
 
 Images marked `nodelete=emutls`, `nodelete=tls` or `nodelete=elf` cannot be released while their

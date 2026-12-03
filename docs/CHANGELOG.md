@@ -2,6 +2,27 @@
 
 [文档目录 / Documentation](README.md) · [发布产物 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
+## 1.6.6
+
+- payload 本地 ELF TLS 优先注册到 bionic 动态 TLS 表：不再创建 pthread key、TLS 专用
+  匿名状态/模板映射或自定义 TLSDESC resolver。libc 分配每线程块并写入 DTV，线程退出
+  由 `__free_dynamic_tls` 回收，普通 App 看到的 TLS 足迹与 `dlopen` 加载一致。
+  Register payload-local ELF TLS in bionic's dynamic TLS table: no pthread key,
+  TLS-specific anonymous state/template mapping or custom TLSDESC resolver. libc
+  allocates per-thread blocks and DTV entries, and reclaims them at thread exit, so
+  the observable TLS footprint matches a dlopen()ed library.
+- 初始化代码和状态只在请求窗口内映射，完成后解除；descriptor 参数使用目标堆上的
+  单个分配块，布局与 linker 的 `TlsDynamicResolverArg` 一致。
+  Keep initializer/state pages only for the request window; allocate descriptor
+  arguments in one target-heap block with the linker's layout.
+- 仅在找不到或无法校验 bionic 内部入口时回退到旧 EL0 运行时；`images` 输出区分
+  `tls=native` 与 `tls=pthread-key`。设备回归增加原生与 `dlopen` 基线足迹对照，
+  以及耗尽全部 pthread key 后仍可加载 TLS 的检查。
+  Fall back to the legacy EL0 runtime only when the bionic entry points cannot be
+  discovered/validated; `images` reports `tls=native` or `tls=pthread-key`. Device
+  regression compares the native footprint with a dlopen() baseline and loads TLS
+  with every pthread key already allocated.
+
 ## 1.6.5
 
 - 修复 TLS 私有代码页按整页读取短汇编代码块的越界读取；代码复制携带实际长度。

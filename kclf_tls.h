@@ -1,5 +1,16 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Shared offsets for the persistent, per-image EL0 TLS runtime. */
+/* Shared offsets for the per-image EL0 TLS runtime.
+ *
+ * Two modes share the first fields:
+ *  - legacy (KT_MODE == 0): one pthread key owns each module's per-thread
+ *    blocks, allocated with a private mapping and released by the key
+ *    destructor.
+ *  - native (KT_MODE != 0): the module is appended to bionic's dynamic TLS
+ *    module table from EL0, so libc allocates the per-thread blocks and the
+ *    stock TLSDESC resolver handles every access.
+ *
+ * The native fields live after the historical block so the standalone
+ * kclf_tls.S regression can keep exercising the legacy layout unchanged. */
 #ifndef KCLF_TLS_H
 #define KCLF_TLS_H
 
@@ -13,7 +24,34 @@
 #define KT_GETSPECIFIC 56
 #define KT_SETSPECIFIC 64
 #define KT_ABORT 72
-#define KT_SIZE 80
+
+/* Native mode. All values are 64-bit. */
+#define KT_MODE 80           /* 0 = legacy pthread-key runtime, 1 = native */
+#define KT_REGISTER 88       /* linker register_tls_module(soinfo*, SIZE_MAX) */
+#define KT_GLOBALS 96        /* __loader_shared_globals() */
+#define KT_CALLOC 104        /* libc calloc(1, bytes) */
+#define KT_RESOLVER 112      /* linker tlsdesc_resolver_dynamic */
+#define KT_NFIX 120
+#define KT_FIXUPS 128        /* array of {descriptor address, TLS offset} */
+#define KT_FAKE_SI 136       /* output: fake soinfo base (heap) */
+#define KT_FAKE_TLS 144      /* output: fake soinfo_tls (heap) */
+#define KT_MODULE_ID 152     /* output */
+#define KT_GENERATION 160    /* output: TlsModule.first_generation */
+#define KT_ARGS 168          /* output: TlsDynamicResolverArg array */
+#define KT_COUNT_OFF 176     /* offsetof(TlsModules, module_count) */
+#define KT_TABLE_OFF 184     /* offsetof(TlsModules, module_table) */
+#define KT_GEN_OFF 192       /* offsetof(TlsModules, generation) */
+#define KT_COUNT 200         /* output: module_count after registration */
+#define KT_TABLE 208         /* output: module_table after registration */
+#define KT_BLOCK 216         /* output: single heap block base */
+#define KT_SOINFO_OFF 224    /* offsetof(soinfo, tls), validated from linker code */
+#define KT_SIZE 232
+
+/* Layout consumed by the native EL0 initializer, built by the kernel. */
+#define KT_NATIVE_SOINFO_TLS 0x228 /* offsetof(soinfo, tls) in bionic */
+#define KT_NATIVE_FAKE_SI_SIZE 0x300
+#define KT_NATIVE_FAKE_TLS_SIZE 0x40
+#define KT_NATIVE_BLOCK_HEADER (KT_NATIVE_FAKE_SI_SIZE + KT_NATIVE_FAKE_TLS_SIZE)
 
 #ifndef __ASSEMBLER__
 extern const unsigned char kclf_tls_start[], kclf_tls_end[];

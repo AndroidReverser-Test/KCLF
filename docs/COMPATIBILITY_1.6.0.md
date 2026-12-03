@@ -1,5 +1,10 @@
 # KCLF 1.6.0：payload 本地 ELF TLS 审计与验证
 
+> 历史文档：1.6.6 起 TLS 优先注册到 bionic 动态 TLS 表，不再使用下文描述的
+> pthread key/每线程匿名块；该实现只保留为找不到对应 linker 入口时的兼容回退。
+> Historical: since 1.6.6 TLS is registered in bionic's dynamic TLS table when
+> available; the pthread-key/per-thread-mapping design below is only the fallback.
+
 审计及设备测试：2026-11-24–25（Asia/Shanghai）。基线为 main `eb30b39` / v1.5.7，
 此次将工作区未提交的 TLS 实现修复、测试后纳入 main，发布版本为 v1.6.0。
 

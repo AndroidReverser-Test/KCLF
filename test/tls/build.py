@@ -16,6 +16,8 @@ for name, flags, sources in [
     ('tls-elf', ['-DKCLF_ELF_HOST'], ['test/tls/elf.c', 'kclf_elf.c']),
     ('tls-host', [], ['test/tls/host.c']),
     ('libtls-payload.so', ['-shared', '-fPIC', '-fno-emulated-tls', '-Wl,-z,max-page-size=16384'], ['test/tls/payload.c']),
+    ('libtlsinspect.so', ['-shared', '-fPIC', '-fno-emulated-tls', '-Wl,-z,max-page-size=16384'], ['test/tls/inspect.c']),
+    ('tls-inspect-host', [], ['test/tls/inspect-host.c']),
 ]:
     subprocess.run([*common, *flags, *sources, '-o', str(args.out.resolve() / name)], cwd=root, check=True)
 print('Built TLS fixtures:', args.out.resolve())

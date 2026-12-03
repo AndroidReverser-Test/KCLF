@@ -1,19 +1,16 @@
-# KCLF 1.6.5 实现说明 / Implementation
+# KCLF 1.6.6 实现说明 / Implementation
 
 [中文](#中文) · [English](#english) · [编译与使用 / Build and use](USAGE.md)
 
 本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，测试依据见 [1.6.5 审计报告](AUDIT_1.6.5.md)。
-This document describes the current implementation; see the [changelog](CHANGELOG.md) and [audit](AUDIT_1.6.5.md) for release history and evidence.
-
-1.6.5 在模块初始化阶段创建准备线程，避免旧宿主在 RCU 内调用 `ctl0` 时睡眠；
-提交/取消使用 `mmput_async` 释放准备引用。代码页复制显式携带实际字节数，TLS 不再整页
-读取 KPM 代码；失败回滚保留仍存在的映射，代码槽释放遇到锁竞争会保留所有权并重试。
-共享布局回退前重新解析原始快照，文件写入和槽位区间用减法检查边界。
-
-Version 1.6.5 creates the preparation thread during module initialization, keeps ctl0
-submission/cancellation compatible with legacy host RCU, bounds code copies by their
-actual byte count, and retains mapping/slot ownership across failed cleanup. Private
-fallback reparses the source snapshot; file and slot ranges use overflow-safe bounds.
+1.6.6 把 payload 本地 ELF TLS 改为优先注册到 bionic 的动态 TLS 表，普通 App 不再
+能看到 pthread key、TLS 专用匿名映射或自定义 resolver；旧 EL0 运行时只作为
+缺少相应 linker 入口时的兼容回退。
+This document describes the current implementation; see the [changelog](CHANGELOG.md)
+and the [1.6.5 audit](AUDIT_1.6.5.md) for release history and evidence. Version 1.6.6
+registers payload-local ELF TLS in bionic's dynamic TLS table when available, removing
+the pthread key, TLS-specific private mappings and custom resolver from the observable
+footprint; the old EL0 runtime is retained only as a compatibility fallback.
 
 ## 中文
 
@@ -310,24 +307,31 @@ DF_1_NODELETE 镜像拒绝显式 release 和首次 unload，需目标退出才�
 未定义/跨 DSO emutls、没有可见运行时的控制对象仍拒绝。完全移出 dynsym 的隐藏
 emutls 无法自动识别，调用者仍须保证释放前没有线程析构或其他异步使用。
 
-payload 本地 ELF TLS 由框架自带的 EL0 运行时实现（`kclf_tls.S` / `kclf_tls.h`）：
+payload 本地 ELF TLS 优先使用 bionic 自身的动态 TLS 实现，旧系统才回退到框架
+EL0 运行时（`kclf_tls.S` / `kclf_tls.h`）：
 
 - prepare 读取 PT_TLS 的 memsz/filesz/align/vaddr，验证 TLSDESC 目标位于可写段、
   offset 落在 PT_TLS 内，且只接受 payload 自身定义的 `STT_TLS` 符号；外部 TLS 拒绝。
-- 在目标 mm 内建立一段独立的匿名 RW 映射存放状态、descriptor 参数和已重定位模板
-  （经 RELRO 变为只读），另用 `kclf_map_file_code` 把 EL0 运行时代码页作为 payload
-  文件的私有 `r-xp` 映射装入。首次加载时，EL0 在调用任何构造函数前执行
-  `pthread_key_create`，失败则返回错误、不进入 payload 构造函数。
-- 每线程首次访问 TLSDESC 时，resolver 用 `pthread_getspecific` 查块；慢路径先屏蔽
-  信号再复查，避免信号重入看到半初始化块。线程块用匿名 mmap 提供零填充 .tbss，
-  按 PT_TLS 的 align 和首字节偏置定位，并复制已重定位模板。
-- PT_TLS 文件模板必须与可读 PT_LOAD 的文件/虚拟范围一致；模板从重定位后的映射复制，
-  因而指针初值正确。模板中的延迟 IFUNC 在 prepare 阶段拒绝。
-- pthread key 析构函数在该线程退出时 munmap 线程块；代码页、状态和 key 本身保留到
-  目标 mm 退出，因此镜像标记 `nodelete=tls`，首次 unload 和显式 release 拒绝。
+- 原生路径从目标已加载的 `ld-android.so` 文件页缓存中发现
+  `register_tls_module`、`tlsdesc_resolver_dynamic` 和 `__loader_shared_globals`。
+  首次加载的 EL0 初始化在调用任何构造函数前调用 linker 的注册函数，把 PT_TLS
+  元数据加入 libc 的动态 TLS 表；模板直接使用镜像内已完成重定位的 `.tdata`，
+  每线程块、DTV 项和访问解析全部由 libc/linker 负责，不再创建 pthread key、
+  每线程私有映射或自定义 TLSDESC resolver。
+- descriptor 参数存放在目标堆上的单个分配块中，布局与 linker 为普通 dlopen 库
+  分配的 `TlsDynamicResolverArg` 一致；初始化代码页和状态页只在本次请求窗口内
+  存在，完成后立即解除映射，因此驻留镜像没有 TLS 专用的额外映射。
+- 无法确认 bionic 布局或找不到内部入口时回退到旧 EL0 运行时：pthread key、
+  独立状态/模板映射、每线程匿名块和自定义 resolver 都保留给旧系统兼容路径。
+- PT_TLS 文件模板必须与可读 PT_LOAD 的文件/虚拟范围一致；指针初值取自重定位后
+  的映射。模板中的延迟 IFUNC 在 prepare 阶段拒绝。
+- 原生路径下线程退出由 libc 的 `__free_dynamic_tls` 释放块；旧路径由 pthread key
+  析构函数 munmap。两种路径都必须保留镜像到目标 mm 退出，因此标记
+  `nodelete=tls`，首次 unload 和显式 release 拒绝。
 - 只支持 TLSDESC。TLS_DTPMOD/DTPREL/TPREL 等重定位、initial-exec/local-exec、
-  外部 TLS 和 `__cxa_thread_atexit*` 仍拒绝；不向 bionic 注册 TLS/soinfo，
-  dlsym/dladdr 看不到这些 TLS 变量。
+  外部 TLS 和 `__cxa_thread_atexit*` 仍拒绝。原生路径会让模块出现在 libc 动态 TLS
+  表中，但不会插入 soinfo/`dl_iterate_phdr`，也不会让 `dlsym` 找到 payload 的
+  局部 TLS 符号。
 
 用户代码已进入但完成结果不可信时，镜像可能标记 abandoned，
 需要进程退出后 reap；不能假定没有后台线程或回调引用。
@@ -347,10 +351,11 @@ PT_INTERP、PT_GNU_PROPERTY、可执行栈、非可读或 W+X 段、共享/重�
 可执行段 `.bss` 尾部大于文件、不支持的动态 flags/filter/preinit，以及跨 DSO CFI 导入。
 初始化/析构入口必须在 payload 自身可执行段。
 
-manual 不把 payload TLS 注册到 bionic TLS，也不插入 soinfo、debugger 或异常展开登记，
-不自动调用 JNI_OnLoad。TLS 变量只对 payload 自身的 TLSDESC 访问可见；
-不保证 C++ 异常、栈展开、ART/JNI、dlsym/dladdr/dl_iterate_phdr 识别，
-也不复刻全局符号抢占和 namespace。需要这些集成时评估显式 linker 后端。
+manual 的原生 TLS 路径只把 PT_TLS 元数据加入 libc 动态 TLS 表，不插入 soinfo、
+debugger 或异常展开登记，也不自动调用 JNI_OnLoad。payload 的局部 TLS 变量仍只对
+payload 自身的 TLSDESC 访问可见；不保证 C++ 异常、栈展开、ART/JNI、
+dlsym/dladdr/dl_iterate_phdr 识别，也不复刻全局符号抢占和 namespace。
+需要这些集成时评估显式 linker 后端。
 目标凭据、SELinux、seccomp 和 non-dumpable 状态未被自动放宽；
 payload 自己调用 API 的限制仍生效。
 
@@ -359,8 +364,8 @@ payload 自己调用 API 的限制仍生效。
 50 万动态符号、100 万累计重定位、16 MiB APS2、128 初始化和 128 析构、
 64 IFUNC fixup、8 RELRO 范围、16384 个 VMA 遍历步数。
 调用表和 IFUNC 表还必须共同装入一页 ABI，镜像额外 pad/对齐会增加实际预留长度。
-TLS 运行时元数据占用一个 RELRO 范围；PT_TLS 的 memsz/align 和每线程 TLS 块
-同样受 256 MiB 镜像上限约束。
+旧版回退的 TLS 运行时元数据占用一个 RELRO 范围；原生路径的初始化页和状态页在
+请求完成后解除映射。PT_TLS 的 memsz/align 和每线程 TLS 块同样受 256 MiB 镜像上限约束。
 
 卸载顺序：
 
@@ -759,31 +764,39 @@ until the target mm exits. Undefined/cross-DSO emutls and controls without a vis
 runtime remain unsupported. Hidden emutls absent from dynsym cannot be identified;
 the caller must still exclude thread destructors and other asynchronous users before release.
 
-Payload-local ELF TLS is implemented by a framework-owned EL0 runtime
-(`kclf_tls.S` / `kclf_tls.h`):
+Payload-local ELF TLS prefers bionic's own dynamic TLS implementation and keeps a
+framework-owned EL0 runtime (`kclf_tls.S` / `kclf_tls.h`) only as a compatibility
+fallback for systems without the required linker internals:
 
 - prepare reads PT_TLS memsz/filesz/align/vaddr, validates that every TLSDESC target
   is writable and every offset lies inside PT_TLS, and accepts only payload-defined
   `STT_TLS` symbols; external TLS is rejected.
-- A separate anonymous RW target mapping holds the state, descriptor arguments and
-  the relocated template (made read-only by RELRO); the EL0 runtime code page is a
-  private r-xp mapping of the payload file installed by `kclf_map_file_code`. On
-  first load, EL0 calls `pthread_key_create` before any payload constructor;
-  failure aborts the load.
-- On a thread's first TLSDESC access the resolver looks the block up with
-  `pthread_getspecific`. The slow path blocks signals and rechecks, so a nested
-  signal handler cannot observe a half-initialized block. Per-thread blocks are
-  anonymous mmaps supplying zero-filled .tbss, positioned by PT_TLS align and
-  first-byte bias, with the relocated template copied in (16-byte chunks plus a byte tail).
+- The native path discovers `register_tls_module`, `tlsdesc_resolver_dynamic` and
+  `__loader_shared_globals` in the target's loaded `ld-android.so` (file page cache,
+  with bounded symbol/signature fallbacks). EL0 calls the linker's registration
+  function before any payload constructor, adding the PT_TLS metadata to libc's
+  dynamic TLS table. libc then owns the per-thread blocks, DTV entries and access
+  resolution; no pthread key, private per-thread mapping or custom TLSDESC resolver
+  is created. The template is the already-relocated `.tdata` in the image.
+- Descriptor arguments live in one target-heap allocation with the same layout the
+  linker uses for a dlopen()ed library. The initializer and state pages exist only
+  for the request window and are unmapped on completion, so a resident image keeps
+  no TLS-specific extra mapping.
+- When the bionic layout or internal entry points cannot be validated, the old EL0
+  runtime remains available: pthread key, separate state/template mapping, anonymous
+  per-thread blocks and the custom resolver are then used for legacy compatibility.
 - Initialized PT_TLS bytes must match a readable PT_LOAD file/virtual range.
-  Preparation snapshots the relocated bytes, including pointer initializers, and
-  rejects deferred IFUNC writes into the template.
-- The pthread key destructor munmaps that thread's block when it exits; the code page,
-  state and key stay live until the target mm exits. The image is therefore marked
-  `nodelete=tls`, and first-load unload plus explicit release are rejected.
+  Preparation uses the relocated bytes, including pointer initializers, and rejects
+  deferred IFUNC writes into the template.
+- Under the native path libc's `__free_dynamic_tls` releases blocks at thread exit;
+  the legacy path uses the pthread key destructor. Both keep the image alive until
+  the target mm exits, so it is marked `nodelete=tls`, and first-load unload plus
+  explicit release are rejected.
 - Only TLSDESC is supported. TLS_DTPMOD/DTPREL/TPREL relocations,
   initial-exec/local-exec, external TLS and `__cxa_thread_atexit*` remain unsupported.
-  TLS is not registered with bionic TLS/soinfo; dlsym/dladdr cannot see these variables.
+  The native path makes the module visible in libc's dynamic TLS table, but does not
+  insert soinfo/`dl_iterate_phdr` entries or expose the payload's local TLS symbols
+  to `dlsym`.
 
 After entering user code, an untrusted completion may mark an image abandoned;
 reap can discard it after process exit. Background threads/callbacks may still use
@@ -805,10 +818,11 @@ overlapping/shared PT_LOAD pages, an executable segment `.bss` tail larger than 
 file, unsupported dynamic flags/filter/preinit, and cross-DSO CFI imports.
 Initializer/finalizer addresses must lie in the payload's own executable segments.
 
-It does not register payload TLS with bionic, and does not register soinfo, debugger
-or unwind metadata, or automatically call JNI_OnLoad. TLS variables are visible only
-to the payload's own TLSDESC accesses. C++ exceptions, unwinding, ART/JNI,
-dlsym/dladdr/dl_iterate_phdr recognition, global interposition and namespace semantics
+The native TLS path adds the PT_TLS metadata to libc's dynamic TLS table only; it
+does not register soinfo, debugger or unwind metadata, and does not automatically
+call JNI_OnLoad. Payload-local TLS variables remain visible only to the payload's own
+TLSDESC accesses. C++ exceptions, unwinding, ART/JNI, dlsym/dladdr/dl_iterate_phdr
+recognition, global interposition and namespace semantics
 are not guaranteed. Evaluate the explicit linker backend when such integration is needed.
 Target credentials, SELinux, seccomp and non-dumpable policy are not automatically
 relaxed; payload API calls retain those restrictions.

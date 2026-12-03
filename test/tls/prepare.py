@@ -6,7 +6,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'kclf_manual.c').read_text()
-prepare = source[source.index('static int prepare_tls_runtime('):source.index('static int read_hwcap(')]
+prepare = (source[source.index('static int map_tls_init_code('):source.index('static int prepare_tls_native(')] +
+           source[source.index('static int prepare_tls_legacy('):source.index('static int prepare_tls_runtime(')] +
+           source[source.index('static int prepare_tls_runtime('):source.index('static int read_hwcap(')])
 finish = source[source.index('long kclf_manual_finish('):source.index('void kclf_manual_abandon(')]
 defer = source[source.index('static int defer_ifunc('):source.index('static int defer_tlsdesc(')]
 prelude = r'''
@@ -33,7 +35,7 @@ struct pid { int dummy; } owner;
 struct file { int unused; } backing;
 struct kclf_manual_image {
     u64 id, tls_map, tls_length, tls_code, tls_code_len, map, length, tls_code_off, backing_size;
-    struct pid *owner; unsigned refs; int state; struct file *backing; u8 shared_backing;
+    struct pid *owner; unsigned refs; int state; struct file *backing; u8 shared_backing, tls_native;
 };
 struct kclf_req {
     struct kclf_manual_image *image;
@@ -55,6 +57,8 @@ struct km_context {
     unsigned ntls;
     u64 values[2], fixups[64][3];
 };
+/* The host fault-injection suite exercises the compatibility path directly. */
+static int prepare_tls_native(struct km_context *c) { (void)c; return -EOPNOTSUPP; }
 static unsigned char code[64], memory[262144], payload[8192], codepage[65536];
 #define kclf_tls_start code
 #define kclf_tls_end (code + sizeof(code))
@@ -81,6 +85,7 @@ static int copy(void *out, const void *in, int bytes) {
 }
 static int kclf_uwr(u64 at, const void *from, int bytes) { return copy((void *)(uintptr_t)at, from, bytes); }
 static int kclf_urds(u64 at, void *to, int bytes) { return copy(to, (void *)(uintptr_t)at, bytes); }
+static int kclf_urd(u64 at, void *to, int bytes) { return copy(to, (void *)(uintptr_t)at, bytes); }
 static u64 map(int fd, u64 addr, u64 size, int prot, int flags, int offset) {
     assert(!fd && !addr && prot == 3 && flags == 0x22 && !offset && size <= sizeof(memory));
     requested_length = size; return map_error ? (u64)(long)map_error : (uintptr_t)memory;

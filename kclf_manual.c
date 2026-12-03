@@ -30,6 +30,18 @@
 #define KM_NODELETE_ELF 1
 #define KM_NODELETE_EMUTLS 2
 #define KM_NODELETE_TLS 4
+/* Bionic's libc_shared_globals layout for the dynamic TLS table. These offsets
+ * are validated at runtime before registration; an unknown layout only makes
+ * the native path unavailable, never a reason to write to the wrong field. */
+#define KM_TLS_MODULE_COUNT_OFF 0x4c0
+#define KM_TLS_MODULE_TABLE_OFF 0x4d0
+#define KM_TLS_GENERATION_OFF 0x478
+#define KM_TLS_DEFAULT_SOINFO_OFF 0x228
+/* The fake soinfo block is KT_NATIVE_FAKE_SI_SIZE bytes; the tls pointer must
+ * fit inside it with room for the following pointer-sized field. */
+#define KM_TLS_SOINFO_MAX 0x2f0
+#define KM_TLS_SYMTAB_MAX (8UL * 1024 * 1024)
+#define KM_SHT_SYMTAB 2
 #define KM_FREE 0
 #define KM_BUSY 1
 #define KM_LIVE 2
@@ -61,6 +73,7 @@ struct kclf_manual_image {
     struct file *backing; /* owned anonymous-file reference; NULL for ordinary path-backed images */
     u64 backing_size; /* size of the synthesized image file, 0 when not synthesized */
     u8 shared_backing; /* all image VMA/code pages are MAP_SHARED mappings of @backing */
+    u8 tls_native; /* registered in bionic's dynamic TLS table (not pthread-key) */
     char path[KCLF_PATH_MAX];
     u64 fini[KM_CALLS];
     int nodelete;
@@ -108,6 +121,17 @@ struct km_provider {
     char path[KCLF_PATH_MAX]; /* maps pathname: namespace/load-origin evidence */
 };
 struct km_tls_fixup { u64 where, offset; };
+/* ELF section header, used only for the linker's .symtab discovery. */
+struct km_shdr {
+    u32 name, type;
+    u64 flags, addr, offset, size;
+    u32 link, info;
+    u64 addralign, entsize;
+};
+struct km_tls_api {
+    u64 register_fn, resolver_fn, globals_fn;
+    u64 soinfo_off;
+};
 struct km_context {
     struct kclf_req *r;
     struct ke_io io;
@@ -186,6 +210,7 @@ static int provider_view_open(struct km_context *c, const char *path, u64 addres
                               struct ke_io *io, struct ke_object *o);
 static void provider_view_close(struct km_provider_view *v);
 static void provider_fixup(struct km_context *c);
+static int provider_file_read(struct km_provider_view *v, u64 offset, void *p, unsigned long n);
 
 static int provider_nofault_read(void *context, u64 at, void *p, unsigned long n)
 {
@@ -744,7 +769,364 @@ static int defer_tlsdesc(void *context, u64 where, u64 offset)
     return 0;
 }
 
-static int prepare_tls_runtime(struct km_context *c)
+/* --- bionic dynamic TLS discovery ---------------------------------------
+ * A hand-loaded image cannot use bionic's public loader API, but libc's
+ * per-process dynamic TLS table is an ordinary data structure. Registering a
+ * module through the linker's own register_tls_module() makes libc allocate
+ * the per-thread blocks, populate the DTV and use its stock TLSDESC resolver,
+ * i.e. the payload leaves the same TLS footprint as a dlopen()ed library.
+ * Discovery is read-only and bounded; any mismatch makes the native path
+ * unavailable and the legacy pthread-key runtime is used instead. */
+
+static int linker_read_exact(struct km_provider *p, u64 pos, void *buf, unsigned long n)
+{
+    struct km_provider_view *v = &p->view;
+    if (!v->file || pos > v->file_size || n > v->file_size - pos) return -ENOEXEC;
+    return provider_file_read(v, pos, buf, n);
+}
+
+static int linker_vaddr_file(struct km_provider *p, u64 vaddr, u64 *pos)
+{
+    struct km_provider_view *v = &p->view;
+    unsigned i;
+    for (i = 0; i < p->object.phnum; i++) {
+        const struct ke_phdr *ph = &p->object.ph[i];
+        u64 delta;
+        if (ph->type != 1 || !ph->filesz || vaddr < ph->vaddr) continue;
+        delta = vaddr - ph->vaddr;
+        if (delta >= ph->filesz) continue;
+        if (v->file_base > ~0ULL - ph->offset ||
+            v->file_base + ph->offset > ~0ULL - delta) return -ENOEXEC;
+        *pos = v->file_base + ph->offset + delta;
+        return *pos <= v->file_size ? 0 : -ENOEXEC;
+    }
+    return -ENOENT;
+}
+
+static int linker_exec_contains(struct km_provider *p, u64 address)
+{
+    unsigned i;
+    for (i = 0; i < p->object.phnum; i++) {
+        const struct ke_phdr *ph = &p->object.ph[i];
+        u64 start;
+        if (ph->type != 1 || !(ph->flags & 1) || !ph->filesz) continue;
+        start = p->object.bias + ph->vaddr;
+        if (address >= start && address - start < ph->filesz) return 1;
+    }
+    return 0;
+}
+
+static int linker_name_ends(const char *name, u64 size, const char *suffix)
+{
+    u64 n = strlen(suffix);
+    return size >= n && !memcmp(name + size - n, suffix, (size_t)n);
+}
+
+/* Read the linker's .symtab (present on debug/userdebug system images) and
+ * resolve the two internal functions. A stripped linker falls back to the
+ * instruction signatures below. */
+static int linker_symtab_find(struct km_provider *p, struct km_tls_api *api)
+{
+    struct km_provider_view *v = &p->view;
+    struct ke_ehdr eh;
+    struct km_shdr *sh = 0;
+    u8 *sym = 0, *str = 0;
+    u64 shpos, sympos, strpos, nsh, i;
+    int rc = -ENOENT;
+    if (!v->file) return -ENOENT;
+    if (linker_read_exact(p, v->file_base, &eh, sizeof(eh))) return -ENOENT;
+    if (memcmp(eh.ident, "\177ELF\2\1\1", 7) || eh.shentsize != sizeof(*sh) ||
+        !eh.shoff || !eh.shnum || eh.shnum > 4096 || !eh.shentsize)
+        return -ENOENT;
+    nsh = eh.shnum;
+    if (nsh > KM_TLS_SYMTAB_MAX / sizeof(*sh)) return -ENOEXEC;
+    sh = allocate((unsigned long)(nsh * sizeof(*sh)));
+    if (!sh) return -ENOMEM;
+    if (v->file_base > ~0ULL - eh.shoff) { rc = -ENOEXEC; goto out; }
+    shpos = v->file_base + eh.shoff;
+    if (linker_read_exact(p, shpos, sh, (unsigned long)(nsh * sizeof(*sh)))) goto out;
+
+    for (i = 0; i < nsh; i++) {
+        const struct km_shdr *st = &sh[i], *sn;
+        u64 j, count;
+        if (st->type != KM_SHT_SYMTAB || st->link >= nsh) continue;
+        sn = &sh[st->link];
+        if (!st->size || st->size > KM_TLS_SYMTAB_MAX || st->size % sizeof(struct ke_sym) ||
+            !sn->size || sn->size > KM_TLS_SYMTAB_MAX)
+            continue;
+        if (v->file_base > ~0ULL - st->offset || v->file_base > ~0ULL - sn->offset) continue;
+        sympos = v->file_base + st->offset;
+        strpos = v->file_base + sn->offset;
+        sym = allocate(st->size);
+        if (!sym) { rc = -ENOMEM; goto out; }
+        if ((rc = linker_read_exact(p, sympos, sym, (unsigned long)st->size))) { rc = -ENOEXEC; goto out; }
+        str = allocate(sn->size);
+        if (!str) { rc = -ENOMEM; goto out; }
+        if ((rc = linker_read_exact(p, strpos, str, (unsigned long)sn->size))) { rc = -ENOEXEC; goto out; }
+        count = st->size / sizeof(struct ke_sym);
+        for (j = 1; j < count; j++) {
+            const struct ke_sym *s = (const void *)(sym + j * sizeof(*s));
+            const char *name;
+            u64 max;
+            if (!s->name || s->name >= sn->size || (s->info & 15) != 2 || !s->value) continue;
+            name = (const char *)str + s->name;
+            max = sn->size - s->name;
+            if (memchr(name, 0, (size_t)(max > (1 << 20) ? (1 << 20) : max)) == 0) continue;
+            if (!api->register_fn && strstr(name, "register_tls_module")) {
+                api->register_fn = s->value;
+            } else if (!api->resolver_fn && linker_name_ends(name, strlen(name), "tlsdesc_resolver_dynamic")) {
+                api->resolver_fn = s->value;
+            }
+        }
+        kclf_ks.vfree(sym);
+        kclf_ks.vfree(str);
+        sym = str = 0;
+        rc = 0;
+        if (api->register_fn && api->resolver_fn) break;
+    }
+out:
+    if (sym) kclf_ks.vfree(sym);
+    if (str) kclf_ks.vfree(str);
+    if (sh) kclf_ks.vfree(sh);
+    if (api->register_fn && api->resolver_fn) return 0;
+    return rc == -ENOMEM ? rc : -ENOENT;
+}
+
+static u64 linker_extract_soinfo_off(struct km_provider *p, u64 fn_vaddr)
+{
+    struct km_provider_view *v = &p->view;
+    u8 code[0x200];
+    u64 pos, candidate = 0;
+    unsigned i, words;
+    if (!v->file || linker_vaddr_file(p, fn_vaddr, &pos)) return 0;
+    if (linker_read_exact(p, pos, code, sizeof(code))) return 0;
+    words = sizeof(code) / 4;
+    for (i = 0; i + 2 < words; i++) {
+        u32 w = ((const u32 *)code)[i];
+        if ((w & 0xffc00000) == 0xf9400000 && ((w >> 5) & 31) == 19) {
+            u32 imm = ((w >> 10) & 0xfff) << 3;
+            if (imm >= 0x40 && imm <= 0x800) candidate = imm;
+            continue;
+        }
+        if (candidate && (w & 0xffc00000) == 0xf9000000 &&
+            ((w >> 5) & 31) == 9 && ((w >> 10) & 0xfff) == (0x28 >> 3))
+            return candidate;
+    }
+    return 0;
+}
+
+/* Instruction fallback for a stripped linker. The TLSDESC resolver signature is
+ * unique; the registration function is identified by its soinfo->tls load and
+ * module-id store, then walks back to the nearest frame setup. A bare function
+ * prologue is not distinctive (many linker functions share it). */
+static int linker_pattern_scan(struct km_provider *p, struct km_tls_api *api)
+{
+    static const u32 resolver_sig[4] = {
+        0xa9be53f3, 0xa9015bf5, 0xd53bd053, 0xf9400274
+    };
+    unsigned i;
+    u64 found_reg = 0, found_res = 0, found_soinfo = 0;
+    for (i = 0; i < p->object.phnum && !(found_reg && found_res); i++) {
+        const struct ke_phdr *ph = &p->object.ph[i];
+        u8 *buf;
+        u64 j, words;
+        if (ph->type != 1 || !(ph->flags & 1) || !ph->filesz ||
+            ph->filesz > KM_TLS_SYMTAB_MAX)
+            continue;
+        if (p->view.file_base > ~0ULL - ph->offset) return -ENOEXEC;
+        buf = allocate(ph->filesz);
+        if (!buf) return -ENOMEM;
+        if (linker_read_exact(p, p->view.file_base + ph->offset, buf, (unsigned long)ph->filesz)) {
+            kclf_ks.vfree(buf);
+            continue;
+        }
+        words = ph->filesz / 4;
+        for (j = 0; j < words; j++) {
+            u32 w = ((const u32 *)buf)[j];
+            if (!found_res && j + 4 <= words &&
+                !memcmp(&((const u32 *)buf)[j], resolver_sig, sizeof(resolver_sig)))
+                found_res = ph->vaddr + j * 4;
+            /* ldr xRt, [x19, #soinfo->tls] */
+            if (!found_reg && (w & 0xffc00000) == 0xf9400000 && ((w >> 5) & 31) == 19) {
+                u32 rt = w & 31;
+                u32 imm = ((w >> 10) & 0xfff) << 3;
+                u64 k;
+                if (imm < 0x40 || imm > 0x800) continue;
+                /* str xRm, [xRt, #module_id] follows in the same basic block. */
+                for (k = 1; k <= 8 && j + k < words; k++) {
+                    u32 v = ((const u32 *)buf)[j + k];
+                    u64 back;
+                    if ((v & 0xffc00000) != 0xf9000000 || ((v >> 5) & 31) != rt ||
+                        ((v >> 10) & 0xfff) != (0x28 >> 3))
+                        continue;
+                    for (back = 1; back <= 0x100 && j >= back + 1; back++) {
+                        u32 pro = ((const u32 *)buf)[j - back];
+                        if ((pro & 0xffc003ff) == 0xd10003ff &&
+                            ((const u32 *)buf)[j - back + 1] == 0xa9017bfd) {
+                            found_reg = ph->vaddr + (j - back) * 4;
+                            found_soinfo = imm;
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        kclf_ks.vfree(buf);
+    }
+    if (!found_reg || !found_res) return -ENOENT;
+    api->register_fn = found_reg;
+    api->resolver_fn = found_res;
+    api->soinfo_off = found_soinfo;
+    return 0;
+}
+
+static int find_linker_tls_api(struct km_context *c, struct km_tls_api *api)
+{
+    struct km_provider *p = 0;
+    struct ke_sym s;
+    u64 value;
+    unsigned i;
+    int rc;
+    memset(api, 0, sizeof(*api));
+    for (i = 0; i < c->nproviders; i++) {
+        struct km_provider *candidate = &c->providers[i];
+        if (!strcmp(candidate->name, "ld-android.so") ||
+            strstr(candidate->path, "/linker64") ||
+            (strlen(candidate->path) >= 7 && !strcmp(candidate->path + strlen(candidate->path) - 7, "/linker"))) {
+            p = candidate;
+            break;
+        }
+    }
+    if (!p) return -EOPNOTSUPP;
+    rc = ke_lookup(&p->io, &p->object, "__loader_shared_globals", "", 0, &s, &value);
+    if (rc <= 0 || (s.info & 15) != 2 || !value || (value & 3)) return -EOPNOTSUPP;
+    api->globals_fn = value;
+    rc = linker_symtab_find(p, api);
+    if (rc && rc != -ENOENT) return rc;
+    if (!api->register_fn || !api->resolver_fn) {
+        rc = linker_pattern_scan(p, api);
+        if (rc) return rc;
+    }
+    if (!api->register_fn || !api->resolver_fn) return -EOPNOTSUPP;
+    api->register_fn += p->object.bias;
+    api->resolver_fn += p->object.bias;
+    if (!linker_exec_contains(p, api->register_fn) || !linker_exec_contains(p, api->resolver_fn))
+        return -EOPNOTSUPP;
+    if (!api->soinfo_off) api->soinfo_off = linker_extract_soinfo_off(p, api->register_fn - p->object.bias);
+    if (!api->soinfo_off) api->soinfo_off = KM_TLS_DEFAULT_SOINFO_OFF;
+    if (api->soinfo_off < 0x40 || api->soinfo_off > KM_TLS_SOINFO_MAX) return -EOPNOTSUPP;
+    return 0;
+}
+
+/* Map the EL0 initializer page. Native registration never uses the legacy
+ * resolver, but the same page holds kclf_tls_init; it is unmapped once the
+ * request completes so the process keeps no TLS-specific executable page. */
+static int map_tls_init_code(struct km_context *c, u64 *out_code, u64 *out_len)
+{
+    struct kclf_req *r = c->r;
+    struct kclf_manual_image *m = r->image;
+    unsigned long code_size = (unsigned long)(kclf_tls_end - kclf_tls_start);
+    u64 page = kclf_page_size;
+    int rc;
+    *out_code = 0;
+    *out_len = 0;
+    if (!code_size || code_size > page) return -E2BIG;
+    if (m->shared_backing) {
+        if (!m->backing_size || m->tls_code_off >= m->backing_size ||
+            page > m->backing_size - m->tls_code_off)
+            return -ENOEXEC;
+        rc = kclf_write_file(r->code_file, m->tls_code_off, kclf_tls_start, code_size);
+        if (!rc && code_size < page)
+            rc = kclf_zero_file(r->code_file, m->tls_code_off + code_size, page - code_size);
+        if (!rc) rc = (int)kclf_map_shared_code(r->code_file, m->tls_code_off, page, out_code);
+    } else {
+        rc = (int)kclf_map_file_code(r->code_file, r->code_path, kclf_tls_start, code_size, page, out_code);
+    }
+    if (*out_code) *out_len = page;
+    return rc;
+}
+
+static int prepare_tls_native(struct km_context *c)
+{
+    struct kclf_req *r = c->r;
+    struct kclf_manual_image *m = r->image;
+    const struct ke_phdr *tls = &c->object.ph[c->object.tls_index];
+    struct km_tls_api api;
+    struct km_provider *libc;
+    struct ke_sym s;
+    u64 state[KT_SIZE / 8], page = kclf_page_size, len, base, template;
+    u64 calloc_fn, align;
+    unsigned i;
+    int index, rc;
+    if (!c->object.tls) return 0;
+    if ((rc = find_linker_tls_api(c, &api))) return rc;
+    index = select_provider(c, r->path, "libc.so");
+    if (index < 0) return index;
+    libc = &c->providers[index];
+    rc = ke_lookup(&libc->io, &libc->object, "calloc", "", 0, &s, &calloc_fn);
+    if (rc <= 0 || (s.info & 15) != 2 || !calloc_fn || (calloc_fn & 3))
+        return -EOPNOTSUPP;
+    align = tls->align > 1 ? tls->align : 1;
+    template = c->object.bias + tls->vaddr;
+    if (!tls->memsz || tls->filesz > tls->memsz || (align & (align - 1)) ||
+        (tls->filesz && !ke_contains(&c->object, template, tls->filesz, 4)))
+        return -ENOEXEC;
+    /* A PT_TLS with no initialized bytes can sit at the edge of its segment;
+     * libc never reads init_ptr when init_size is zero. Keep a readable image
+     * address rather than a possibly unmapped one. */
+    if (!tls->filesz) template = c->object.bias;
+    if (c->ntls > (KM_FILE_MAX / 16)) return -E2BIG;
+    if (KT_SIZE > ~0ULL - (u64)c->ntls * 16) return -E2BIG;
+    len = (KT_SIZE + (u64)c->ntls * 16 + page - 1) & ~(page - 1);
+    base = kclf_ks.vm_mmap(0, 0, len, KM_PROT_READ | KM_PROT_WRITE,
+                           KM_MAP_PRIVATE | KM_MAP_ANONYMOUS, 0);
+    if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
+    m->tls_map = base;
+    m->tls_length = len;
+    if ((rc = map_tls_init_code(c, &m->tls_code, &m->tls_code_len))) goto fail;
+    memset(state, 0, sizeof(state));
+    state[KT_MODE / 8] = 1;
+    state[KT_REGISTER / 8] = api.register_fn;
+    state[KT_RESOLVER / 8] = api.resolver_fn;
+    state[KT_GLOBALS / 8] = api.globals_fn;
+    state[KT_CALLOC / 8] = calloc_fn;
+    state[KT_SOINFO_OFF / 8] = api.soinfo_off;
+    state[KT_MEMSZ / 8] = tls->memsz;
+    state[KT_FILESZ / 8] = tls->filesz;
+    state[KT_ALIGN / 8] = align;
+    state[KT_FIRSTBYTE / 8] = tls->vaddr & (align - 1);
+    state[KT_TEMPLATE / 8] = template;
+    state[KT_NFIX / 8] = c->ntls;
+    state[KT_FIXUPS / 8] = base + KT_SIZE;
+    state[KT_COUNT_OFF / 8] = KM_TLS_MODULE_COUNT_OFF;
+    state[KT_TABLE_OFF / 8] = KM_TLS_MODULE_TABLE_OFF;
+    state[KT_GEN_OFF / 8] = KM_TLS_GENERATION_OFF;
+    for (i = 0; i < c->ntls; i++) {
+        u64 fixup[2] = {c->tls_fixups[i].where, c->tls_fixups[i].offset};
+        if (kclf_uwr(base + KT_SIZE + (u64)i * 16, fixup, sizeof(fixup))) {
+            rc = -EFAULT;
+            goto fail;
+        }
+    }
+    if (kclf_uwr(base, state, sizeof(state))) { rc = -EFAULT; goto fail; }
+    m->tls_native = 1;
+    r->tls_init = m->tls_code + (u64)(kclf_tls_init - kclf_tls_start);
+    r->tls_arg = base;
+    return 0;
+fail:
+    if (m->tls_code) {
+        kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
+        m->tls_code = m->tls_code_len = 0;
+    }
+    if (m->tls_map) {
+        kclf_ks.vm_munmap(m->tls_map, m->tls_length);
+        m->tls_map = m->tls_length = 0;
+    }
+    return rc;
+}
+
+static int prepare_tls_legacy(struct km_context *c)
 {
     static const char *const names[] = {
         "pthread_key_create", "pthread_getspecific", "pthread_setspecific", "abort"
@@ -755,13 +1137,14 @@ static int prepare_tls_runtime(struct km_context *c)
     struct km_provider *libc;
     u64 state[KT_SIZE / 8];
     u64 page = kclf_page_size, length, base, args, template;
-    unsigned long code_size = (unsigned long)(kclf_tls_end - kclf_tls_start);
     unsigned i;
     int index, rc;
     if (!c->object.tls) return 0;
     memset(state, 0, sizeof(state));
     tls = &c->object.ph[c->object.tls_index];
-    if (!code_size || code_size > page) return -E2BIG;
+    if (KT_SIZE > ~0ULL - (u64)c->ntls * 16 ||
+        KT_SIZE + (u64)c->ntls * 16 > ~0ULL - tls->filesz)
+        return -E2BIG;
     index = select_provider(c, r->path, "libc.so");
     if (index < 0) return index;
     libc = &c->providers[index];
@@ -790,21 +1173,7 @@ static int prepare_tls_runtime(struct km_context *c)
     m->tls_map = base;
     m->tls_length = length;
     if (base >= c->io.limit || length > c->io.limit - base) return -EFAULT;
-    if (m->shared_backing) {
-        /* A shared read-only page has no private copy: write the runtime into
-         * its file slot first, then map it with the final protection. */
-        if (!m->backing_size || m->tls_code_off >= m->backing_size ||
-            page > m->backing_size - m->tls_code_off)
-            return -ENOEXEC;
-        rc = kclf_write_file(r->code_file, m->tls_code_off, kclf_tls_start, code_size);
-        if (!rc && code_size < page)
-            rc = kclf_zero_file(r->code_file, m->tls_code_off + code_size, page - code_size);
-        if (!rc) rc = (int)kclf_map_shared_code(r->code_file, m->tls_code_off, page, &m->tls_code);
-    } else {
-        rc = (int)kclf_map_file_code(r->code_file, r->code_path, kclf_tls_start, code_size, page, &m->tls_code);
-    }
-    if (m->tls_code) m->tls_code_len = page;
-    if (rc) return rc;
+    if ((rc = map_tls_init_code(c, &m->tls_code, &m->tls_code_len))) return rc;
     args = base + KT_SIZE;
     template = args + (u64)c->ntls * 16;
     state[KT_MEMSZ / 8] = tls->memsz;
@@ -832,9 +1201,23 @@ static int prepare_tls_runtime(struct km_context *c)
     if (r->relro_count == KCLF_MAX_RELRO) return -E2BIG;
     r->relro[r->relro_count][0] = base;
     r->relro[r->relro_count++][1] = length;
+    m->tls_native = 0;
     r->tls_init = m->tls_code + (u64)(kclf_tls_init - kclf_tls_start);
     r->tls_arg = base;
     return 0;
+}
+
+static int prepare_tls_runtime(struct km_context *c)
+{
+    int rc;
+    if (!c->object.tls) return 0;
+    /* Prefer the stock bionic implementation. Discovery/validation failures are
+     * compatibility signals; fall back to the legacy runtime. Failures after
+     * the native state mapping was allocated are real load errors. */
+    rc = prepare_tls_native(c);
+    if (rc != -EOPNOTSUPP && rc != -ENOENT && rc != -ENOEXEC && rc != -ENOMEM)
+        return rc;
+    return prepare_tls_legacy(c);
 }
 
 static int read_hwcap(struct km_context *c)
@@ -1912,15 +2295,65 @@ long kclf_manual_finish(struct kclf_req *r)
     long rc;
     if (!m) return 0;
     ok = kclf_state_load(r) == KCLF_DONE && (u64)r->handle == m->id;
+    /* A native TLS module is registered in the process-global bionic table
+     * before constructors. If registration already happened, even a later
+     * initialization failure must keep the template mapping alive: another
+     * thread's next TLS access can copy from it. The EL0 initializer publishes
+     * a nonzero module id only after register_tls_module() returns; a zero id
+     * means it is still safe to drop the image. */
+    if (!ok && m->tls_native && r->image_action == KM_NEW && !(r->flags & KCLF_F_UNLOAD)) {
+        u64 module_id = 1;
+        if (m->tls_map &&
+            !kclf_urd(m->tls_map + KT_MODULE_ID, &module_id, sizeof(module_id)))
+            module_id = module_id != 0;
+        if (module_id) {
+            if (m->tls_code) {
+                (void)kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
+                m->tls_code = m->tls_code_len = 0;
+            }
+            if (m->tls_map) {
+                (void)kclf_ks.vm_munmap(m->tls_map, m->tls_length);
+                m->tls_map = m->tls_length = 0;
+            }
+            kclf_manual_abandon(r);
+            kclf_fail(r, KCLF_FAILED, KCLF_ST_LOADER, r->unload_rc,
+                      "manual: native TLS initialization failed; image retained until process exit rc=%d", r->unload_rc);
+            return 0;
+        }
+    }
     /* An entered initializer with a corrupted completion result cannot be
      * rolled back safely: it may have registered callbacks or spawned threads. */
     if (!ok && r->saved_valid && !r->unload_rc) {
+        if (m->tls_native && m->tls_code) {
+            (void)kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
+            m->tls_code = m->tls_code_len = 0;
+        }
+        if (m->tls_native && m->tls_map) {
+            (void)kclf_ks.vm_munmap(m->tls_map, m->tls_length);
+            m->tls_map = m->tls_length = 0;
+        }
         kclf_manual_abandon(r);
         kclf_fail(r, KCLF_FAILED, KCLF_ST_LOADER, -EPROTO, "manual: invalid completion; image abandoned until process exit");
         return 0;
     }
     drop = (r->image_action == KM_NEW && (!ok || (r->flags & KCLF_F_UNLOAD))) ||
            (ok && r->image_action == KM_DROP);
+    /* Native mode's only TLS-specific pages (initializer code and the state
+     * block) are consumed before constructors. Drop them after the request so
+     * the resident image has no private TLS metadata; the stock libc runtime
+     * owns everything else. */
+    if (m->tls_native && (ok || !r->saved_valid)) {
+        if (m->tls_code) {
+            rc = kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
+            if (rc) return rc;
+            m->tls_code = m->tls_code_len = 0;
+        }
+        if (m->tls_map) {
+            rc = kclf_ks.vm_munmap(m->tls_map, m->tls_length);
+            if (rc) return rc;
+            m->tls_map = m->tls_length = 0;
+        }
+    }
     if (drop && m->tls_code) {
         rc = kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
         if (rc) return rc;
@@ -2035,11 +2468,14 @@ int kclf_manual_status(char *out, int length, unsigned start)
                 nodelete = " nodelete=emutls";
             else if (m->nodelete)
                 nodelete = " nodelete=elf";
-            off += kclf_scnprintf(out + off, length - off, "image=%llu state=%s refs=%u original_tid=%d base=%llx size=%llu hdr=%s path=%s%s backing=%s shared=%s\n",
+            const char *tls_mode = "";
+            if (m->nodelete & KM_NODELETE_TLS)
+                tls_mode = m->tls_native ? " tls=native" : " tls=pthread-key";
+            off += kclf_scnprintf(out + off, length - off, "image=%llu state=%s refs=%u original_tid=%d base=%llx size=%llu hdr=%s path=%s%s%s backing=%s shared=%s\n",
                                  (unsigned long long)m->id, m->state == KM_LIVE ? "live" :
                                  (m->state == KM_BUSY ? "busy" : "abandoned"), m->refs, m->original_tid,
                                  (unsigned long long)m->map, (unsigned long long)m->length,
-                                 m->hdr_kept ? "kept" : "scrubbed", m->path, nodelete,
+                                 m->hdr_kept ? "kept" : "scrubbed", m->path, nodelete, tls_mode,
                                  m->backing ? "memfd" : "file", m->shared_backing ? "yes" : "no");
         }
     }
