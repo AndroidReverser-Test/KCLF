@@ -108,6 +108,30 @@ static size_t file_fixture(struct btf_fixture *f, int bad) {
     memcpy(f->bytes + f->used, f->strings, f->string_used);
     return f->used + f->string_used;
 }
+/* Anonymous GUP enum, with malformed/partial/vendor variants. */
+static size_t gup_fixture(struct btf_fixture *f, unsigned force, int wide, int bad) {
+    struct kclf_btf_header h = { .magic=0xeb9f, .version=1, .hdr_len=24 };
+    unsigned e[6] = {0}, stride = wide ? 3 : 2;
+    memset(f, 0, sizeof(*f)); f->used = sizeof(h); f->string_used = 1;
+    e[0] = bf_string(f, "FOLL_WRITE"); e[1] = 1;
+    e[stride] = bf_string(f, "FOLL_FORCE"); e[stride + 1] = force;
+    if (bad == 1) e[stride + 1] = 0;
+    if (bad == 2) e[stride + 1] = 3;
+    if (bad == 3) e[stride + 1] = 1;
+    if (bad == 6) e[2] = 1; /* enum64 exceeds unsigned int */
+    if (bad == 8) e[stride + 1] = 0x80000000U;
+    bf_type(f, "", wide ? 19 : 6, bad == 7 ? 2 : wide ? 8 : 4,
+            bad == 4 ? 1 : 2, e, (bad == 4 ? 1 : 2) * stride);
+    if (bad == 8) ((struct kclf_btf_type *)(f->bytes + sizeof(h)))->info |= 1U << 31;
+    if (bad == 5) { /* conflicting duplicate declaration */
+        e[stride + 1] = force << 1;
+        bf_type(f, "", wide ? 19 : 6, wide ? 8 : 4, 2, e, 2 * stride);
+    }
+    h.type_len = f->used - sizeof(h); h.str_off = h.type_len; h.str_len = f->string_used;
+    memcpy(f->bytes, &h, sizeof(h));
+    memcpy(f->bytes + f->used, f->strings, f->string_used);
+    return f->used + f->string_used;
+}
 static void reset(unsigned int version) {
     kver = version;
     kclf_mm_off = kclf_vma_start_off = kclf_vma_end_off = kclf_mmap_lock_off = -1;
@@ -126,11 +150,13 @@ static void reset(unsigned int version) {
 }
 int main(int argc, char **argv) {
     const unsigned int versions[] = { VERSION(5,0,0), VERSION(5,4,0), VERSION(5,7,0), VERSION(5,8,0),
-        VERSION(5,10,66), VERSION(5,11,0), VERSION(5,12,0), VERSION(5,13,0), VERSION(5,15,0), VERSION(5,19,0), VERSION(6,1,0), VERSION(6,6,0),
+        VERSION(5,10,66), VERSION(5,11,0), VERSION(5,12,0), VERSION(5,13,0), VERSION(5,15,0), VERSION(5,19,0), VERSION(6,1,0), VERSION(6,2,0), VERSION(6,3,0), VERSION(6,6,0),
         VERSION(6,12,0), VERSION(6,15,0), VERSION(6,16,0), VERSION(6,18,0) };
     for (unsigned int i = 0; i < sizeof(versions) / sizeof(versions[0]); i++) {
         reset(versions[i]);
         assert(!kclf_compat_init());
+        assert(kclf_foll_write == 1 && kclf_foll_force == (kver >= VERSION(6,3,0) ? 8U : 16U));
+        assert(!strcmp(kclf_gup_abi, "version"));
         assert(kclf_tmp_backing == (kver < VERSION(6,17,0)));
         assert(!kclf_btf_ok && !kclf_vma_direct && !kclf_regs_size && kclf_mm_off == -1);
         assert(kclf_wake_supported == (kver >= VERSION(5,8,0)));
@@ -143,6 +169,23 @@ int main(int argc, char **argv) {
         assert(gets == puts_count && gets > 0);
     }
     puts("5.0-6.18 notify/TIF selection: PASS (mock versions, not devices)");
+    struct btf_fixture gup;
+    for (int wide = 0; wide <= 1; wide++) {
+        for (unsigned force = 8; force <= 16; force *= 2) {
+            for (int bad = 0; bad <= 8; bad++) {
+                if ((bad == 6 && !wide) || (bad == 8 && wide)) continue;
+                btf_len = gup_fixture(&gup, force, wide, bad); btf = gup.bytes;
+                reset(force == 8 ? VERSION(5,15,0) : VERSION(6,12,0));
+                if (bad) assert(kclf_compat_init() == -EOPNOTSUPP);
+                else {
+                    assert(!kclf_compat_init() && kclf_foll_write == 1 && kclf_foll_force == force);
+                    assert(!strcmp(kclf_gup_abi, "btf"));
+                }
+            }
+        }
+    }
+    btf = NULL;
+    puts("GUP: 6.2/6.3 boundary, BTF enum/enum64 overrides, partial/invalid/conflicting evidence: PASS");
     reset(VERSION(6,1,0)); kclf_ks.kernel_write = NULL;
     assert(!kclf_compat_init() && !kclf_tmp_backing);
     reset(VERSION(5,4,0)); kclf_ks.shmem_file_setup = NULL;

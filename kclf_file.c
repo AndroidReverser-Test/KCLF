@@ -2,10 +2,8 @@
 /* Target-credential anonymous-file staging for readable /data/local/tmp
  * payloads.  No inode layout, filesystem mutation, fd installation or LSM
  * override.  Every image is created as one ordinary shmem file whose name is a
- * random "memfd:<128-bit hex>" string: that is the standard namespace
- * memfd_create() uses for anonymous files, and a random suffix cannot be tied
- * to the payload, its source path or this framework.  Fixed names of system
- * singletons (jit-cache, jit-zygote-cache) are deliberately never imitated. */
+ * random "memfd:<9..19 lowercase ASCII letters>" string in the anonymous-file namespace
+ * used by memfd_create(). The name does not encode the payload or its path. */
 #include "kclf_internal.h"
 #include <kputils.h>
 #include <linux/string.h>
@@ -24,24 +22,18 @@ int kclf_tmp_path(const char *path)
     return path && !strncmp(path, "/data/local/tmp/", 16) && path[16];
 }
 
-/* memfd_create() names an anonymous file "memfd:<name>".  A 128-bit random
- * suffix keeps the maps line inside the standard anonymous-file namespace
- * without any fixed token, and every load - including a repeated load of the
- * same payload - gets a different name.  There is no fallback to a payload
- * basename, a source path, "kclf" or a system singleton name. */
-static void stage_name(char *name, int length)
+/* Six prefix bytes, at most 19 lowercase letters, and the terminating NUL. The length
+ * and each letter use independent draws from KernelPatch's random source;
+ * this is a display name, not a unique identifier or a security token. */
+static void stage_name(char name[26])
 {
-    u64 a = get_random_u64();
-    u64 b = get_random_u64();
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyz";
+    unsigned int count = 9 + get_random_u64() % 11;
+    unsigned int i;
 
-    if (!a && !b) {
-        /* An all-zero draw is the only unusable RNG result; mix the monotonic
-         * clock and a stack address instead of inventing a stable name. */
-        a = kclf_now();
-        b = (u64)(unsigned long)name ^ (kclf_now() << 17);
-        if (!a && !b) b = 1;
-    }
-    kclf_scnprintf(name, length, "memfd:%016llx%016llx", (unsigned long long)a, (unsigned long long)b);
+    memcpy(name, "memfd:", 6);
+    for (i = 0; i < count; i++) name[6 + i] = letters[get_random_u64() % (sizeof(letters) - 1)];
+    name[6 + count] = 0;
 }
 
 /* Offset write through kernel_write.  A short or mispositioned write is an
@@ -92,7 +84,7 @@ int kclf_zero_file(struct file *file, u64 offset, u64 size)
 int kclf_stage_tmp_file(const char *path, const void *data, unsigned long size, struct file **out)
 {
     struct file *file;
-    char name[KCLF_PATH_MAX];
+    char name[26];
     int rc;
 
     if (!out) return -EINVAL;
@@ -100,7 +92,7 @@ int kclf_stage_tmp_file(const char *path, const void *data, unsigned long size, 
     if (!kclf_tmp_path(path) || !data || !size || size > KCLF_STAGE_MAX) return -EINVAL;
     if (!kclf_tmp_backing || !kclf_ks.shmem_file_setup || !kclf_ks.kernel_write || !kclf_ks.fput)
         return -EOPNOTSUPP;
-    stage_name(name, sizeof(name));
+    stage_name(name);
     /* Use the ordinary API, not shmem_kernel_file_setup/S_PRIVATE. The file
      * is created under the target credentials and vm_mmap still checks LSM. */
     file = kclf_ks.shmem_file_setup(name, (loff_t)size, 0);
@@ -148,7 +140,7 @@ int kclf_stage_tmp_image(const char *path, const void *data, unsigned long size,
                          const struct kclf_stage_plan *plan, struct file **out)
 {
     struct file *file;
-    char name[KCLF_PATH_MAX];
+    char name[26];
     u64 page = (u64)kclf_page_size;
     u64 after;
     unsigned i;
@@ -174,7 +166,7 @@ int kclf_stage_tmp_image(const char *path, const void *data, unsigned long size,
     if (plan->header_len && (plan->header_off >= plan->file_size ||
                              plan->header_len > plan->file_size - plan->header_off))
         return -EINVAL;
-    stage_name(name, sizeof(name));
+    stage_name(name);
     file = kclf_ks.shmem_file_setup(name, (loff_t)plan->file_size, 0);
     if (!file || (unsigned long)file >= (unsigned long)-4095)
         return file ? (int)(long)file : -ENOMEM;

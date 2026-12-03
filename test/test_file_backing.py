@@ -77,8 +77,10 @@ static unsigned long quantum, refused_offset;
 static char last_name[64];
 static struct file staged, original;
 static u64 rng = 0x9e3779b97f4a7c15ULL;
-static u64 kclf_now(void) { return 0x5eed0000ULL; }
+static int fixed_rng;
+static u64 fixed_draw;
 static u64 get_random_u64(void) {
+    if (fixed_rng) return fixed_draw;
     rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
     return rng;
 }
@@ -167,10 +169,11 @@ static void reset(void) {
     quantum = 65536; kclf_tmp_backing = 1;
     kclf_ks = (typeof(kclf_ks)){ create, write_file, put, open_file, map_file, unmap, put_pid };
 }
-static int hex_name(const char *name) {
-    unsigned i;
-    if (strncmp(name, "memfd:", 6) || strlen(name) != 38) return 0;
-    for (i = 6; i < 38; i++) if (!isxdigit((unsigned char)name[i])) return 0;
+static int letter_name(const char *name) {
+    size_t i, n = strlen(name);
+    if (strncmp(name, "memfd:", 6) || n < 15 || n > 25) return 0;
+    for (i = 6; i < n; i++)
+        if (!(name[i] >= 'a' && name[i] <= 'z')) return 0;
     return 1;
 }
 static int all_zero(const unsigned char *p, unsigned long n) {
@@ -220,6 +223,22 @@ int main(void) {
     assert(kclf_zero_file(&staged, INT64_MAX - 4096, 8192) == -EINVAL && !writes);
     assert(kclf_zero_file(&staged, UINT64_MAX, 2) == -EINVAL && !writes);
 
+    /* Exercise every allowed length and letter, plus exact-buffer canaries. */
+    fixed_rng = 1;
+    for (fixed_draw = 0; fixed_draw < 11 * 26; fixed_draw++) {
+        char guarded[28];
+        memset(guarded, '#', sizeof(guarded));
+        stage_name(guarded + 1);
+        assert(guarded[0] == '#' && guarded[27] == '#');
+        assert(letter_name(guarded + 1));
+        assert(strlen(guarded + 1) == 6 + 9 + fixed_draw % 11);
+    }
+    fixed_draw = UINT64_MAX;
+    char boundary[26];
+    stage_name(boundary);
+    assert(letter_name(boundary));
+    fixed_rng = 0;
+
     /* --- random anonymous-file name and whole-snapshot staging --- */
     reset(); kclf_tmp_backing = 0;
     assert(kclf_stage_tmp_file(path, data, sizeof(data), &f) == -EOPNOTSUPP && !f && !creates);
@@ -246,7 +265,7 @@ int main(void) {
         reset(); quantum = chunk;
         assert(!kclf_stage_tmp_file(path, data, sizeof(data), &f));
         assert(f == &staged && f->refs == 1 && !puts_count && max_write == 65536);
-        assert(hex_name(last_name) && hex_name(f->name));
+        assert(letter_name(last_name) && letter_name(f->name));
         assert(!strstr(f->name, "payload") && !strstr(f->name, "kclf") && !strstr(f->name, "tmp"));
         strcpy(first, f->name);
         assert(!memcmp(data, f->data, sizeof(data)));
@@ -262,7 +281,7 @@ int main(void) {
     /* --- plan validation and segment staging --- */
     build_plan_a();
     reset(); assert(!kclf_stage_tmp_image(path, data, 16384, &plan_a, &f));
-    assert(f == &staged && f->refs == 1 && f->size == plan_a.file_size && hex_name(last_name));
+    assert(f == &staged && f->refs == 1 && f->size == plan_a.file_size && letter_name(last_name));
     /* PT_LOAD file content, including the leading page prefix. */
     assert(!memcmp(f->data + 4096 + 64, data + 64, 300 - 64));
     /* ELF/program headers are dropped in the file before the mapping exists. */
@@ -435,7 +454,7 @@ int main(void) {
     assert(used > 400 && used < (int)sizeof(report) && strstr(report, "backing=memfd shared=yes\n"));
     assert(!strstr(report, "next="));
     memset(images, 0, sizeof(images));
-    puts("staging name: memfd: + 128-bit hex, never the payload basename/path/framework token: PASS");
+    puts("staging name: memfd: + 9..19 lowercase ASCII letters, all lengths/letters, NUL and bounds: PASS");
     puts("whole-snapshot staging: exact bounded copy, short writes, faults, policy denial, references: PASS");
     puts("image staging: segment layout, header scrub, materialized writable tail, holes, limits, rollback: PASS");
     puts("code pages: private COW and shared read+execute mappings, faults, offsets, 4K/16K/64K: PASS");

@@ -57,7 +57,8 @@ struct kclf_req {
     struct callback_head work_cleanup;
 };
 static int protects, fail_protect, finishes, fail_finish, queued, fail_queue, abandoned;
-static int copies, short_copy;
+static int copies, short_copy, remote_copies;
+static unsigned kclf_foll_write = 1, kclf_foll_force = 16, expected_flags = 1;
 static u64 mm_identity = 0x55, last_start;
 static long raw_syscall3(int nr, long start, long len, long prot) {
     assert(nr == __NR_mprotect && len == 4096 && prot == KCLF_PROT_READ);
@@ -94,19 +95,22 @@ static void kclf_manual_params(struct kclf_req *r, u8 *p) {
     *(u64 *)(p + KCLF_P_HANDLE) = r->image_id;
 }
 static int copy_user(void *task, unsigned long at, void *buf, int len, unsigned flags) {
-    assert(task == current && at == 0x1000 && buf && flags == 1);
+    assert(task == current && at == 0x1000 && buf && flags == expected_flags);
     copies++;
     return short_copy ? len - 1 : len;
 }
-static struct {
-    int (*access_process_vm)(void *, unsigned long, void *, int, unsigned);
-} kclf_ks = {copy_user};
-/* Preparation-worker io context is unused in this fixture. */
-static void *kclf_io_worker __attribute__((unused));
-static struct mm_struct *kclf_io_mm __attribute__((unused));
-static int kclf_remote_vm(u64 addr, void *buf, int len, unsigned gup_flags) {
-    return kclf_ks.access_process_vm(current, addr, buf, len, gup_flags);
+struct mm_struct { int unused; } target_mm;
+static void *kclf_io_worker;
+static struct mm_struct *kclf_io_mm;
+static int remote_user(struct mm_struct *mm, unsigned long at, void *buf, int len, unsigned flags) {
+    assert(mm == &target_mm && kclf_io_worker == current);
+    remote_copies++;
+    return copy_user(current, at, buf, len, flags);
 }
+static struct {
+    int (*access_remote_vm)(struct mm_struct *, unsigned long, void *, int, unsigned);
+    int (*access_process_vm)(void *, unsigned long, void *, int, unsigned);
+} kclf_ks = {remote_user, copy_user};
 '''
 
 MAIN = r'''
@@ -187,6 +191,27 @@ int main(void) {
     kclf_user_tbi = 0;
     assert(kclf_uwr(0xab00000000001000ULL, &word, 8) == -EFAULT && copies == 2);
     puts("user write range/tag/short-copy errors consistently return -EFAULT: PASS");
+    short_copy = 0;
+    kclf_user_tbi = 1;
+    for (int worker = 0; worker <= 1; worker++) {
+        kclf_io_worker = worker ? current : NULL;
+        kclf_io_mm = worker ? &target_mm : NULL;
+        for (kclf_foll_write = 1; kclf_foll_write <= 4; kclf_foll_write *= 4) {
+            expected_flags = kclf_foll_write;
+            assert(!kclf_uwr(0x1000, &word, 8));
+            for (kclf_foll_force = 8; kclf_foll_force <= 16; kclf_foll_force *= 2) {
+                expected_flags = kclf_foll_write | kclf_foll_force;
+                assert(!kclf_uwr_force(0xab00000000001000ULL, &word, 8));
+                short_copy = 1;
+                assert(kclf_uwr_force(0x1000, &word, 8) == -EFAULT);
+                short_copy = 0;
+                int before = copies;
+                assert(kclf_uwr_force(kclf_user_limit - 4, &word, 8) == -EFAULT && copies == before);
+            }
+        }
+    }
+    assert(remote_copies == 10);
+    puts("runtime GUP flags reach target/worker calls: ordinary/forced writes, old/new/vendor bits: PASS");
     return 0;
 }
 '''
@@ -198,8 +223,10 @@ enums = header[header.index("enum kclf_state"):header.index("struct kclf_manual_
 control = (MODULE / "kclf.c").read_text()
 execution = (MODULE / "kclf_exec.c").read_text()
 parts = [function(execution, signature) for signature in (
+    "static int kclf_remote_vm(u64 addr, void *buf, int len, unsigned int gup_flags)",
     "static int kclf_user_range(u64 addr, u64 len)",
     "int kclf_uwr(u64 addr, const void *buf, int len)",
+    "int kclf_uwr_force(u64 addr, const void *buf, int len)",
     "static void kclf_init_params(struct kclf_req *r, u8 pbuf[KCLF_P_SIZE])",
     "long kclf_apply_relro(struct kclf_req *r)",
 )]

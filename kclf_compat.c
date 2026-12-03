@@ -21,6 +21,8 @@ int kclf_wake_supported;
 int kclf_tmp_backing;
 u64 kclf_trace_mask, kclf_vector_mask;
 const char *kclf_wake_abi = "version";
+unsigned int kclf_foll_write, kclf_foll_force;
+const char *kclf_gup_abi = "version";
 
 struct mm_struct *kclf_task_mm(struct task_struct *task)
 {
@@ -81,6 +83,12 @@ int kclf_compat_init(void)
 
     /* Supported ABI family, not a promise for every vendor configuration. */
     if (kver < VERSION(5, 0, 0) || kver >= VERSION(7, 0, 0)) return -EOPNOTSUPP;
+    kclf_wake_abi = "version";
+    /* FOLL_TOUCH was removed and the flags repacked in upstream 6.3.
+     * 0x10 means NOWAIT there, not FORCE. BTF overrides this baseline below. */
+    kclf_foll_write = 1;
+    kclf_foll_force = kver >= VERSION(6, 3, 0) ? 8 : 16;
+    kclf_gup_abi = "version";
     /* Upstream 5.8 already has the integer TWA_SIGNAL ABI. Older bool
      * implementations only understand RESUME=1. Do not pass 2 to those. */
     kclf_wake_supported = kver >= VERSION(5, 8, 0);
@@ -94,9 +102,12 @@ int kclf_compat_init(void)
     kclf_vector_mask = (1ULL << 23) | (1ULL << 27);
     if (start && end) {
         const struct kclf_btf_type *t;
-        int signal_abi;
+        int signal_abi, gup_abi;
         if (end <= start || end - start > 64 * 1024 * 1024 || kclf_btf_open(&b, (const void *)start, end - start))
             return -EOPNOTSUPP;
+        gup_abi = kclf_btf_gup_flags(&b, &kclf_foll_write, &kclf_foll_force);
+        if (gup_abi < 0) return -EOPNOTSUPP;
+        if (gup_abi) kclf_gup_abi = "btf";
         signal_abi = kclf_btf_signal_abi(&b);
         if (signal_abi == -2) return -EOPNOTSUPP;
         if (signal_abi >= 0) {

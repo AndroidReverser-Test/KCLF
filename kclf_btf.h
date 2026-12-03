@@ -209,6 +209,51 @@ static inline int kclf_btf_points_to(const struct kclf_btf *b, const struct kclf
     return t && ((t->info >> 24) & 31) == 4 && !strcmp(kclf_btf_name(b, t->name), name);
 }
 
+/* GUP flags became an anonymous enum in upstream 6.3, which also renumbered
+ * FOLL_FORCE. Read enum values when available so vendor backports override
+ * the version baseline. 1 = verified pair, 0 = absent, -1 = incompatible or
+ * partial evidence. Never combine one observed value with a guessed one. */
+static inline int kclf_btf_gup_flags(const struct kclf_btf *b, uint32_t *write, uint32_t *force)
+{
+    size_t off = 0, size;
+    uint32_t values[2] = {0, 0};
+    unsigned int found = 0;
+
+    while (off < b->type_len) {
+        const struct kclf_btf_type *t = (const void *)(b->types + off);
+        unsigned int kind, i;
+        const uint32_t *entries;
+        size = kclf_btf_record(t, b->type_len - off);
+        if (!size) return -1;
+        kind = (t->info >> 24) & 31;
+        entries = (const void *)(t + 1);
+        if (kind == 6 || kind == 19) {
+            unsigned int stride = kind == 6 ? 2 : 3;
+            for (i = 0; i < (t->info & 0xffff); i++) {
+                const char *name = kclf_btf_name(b, entries[i * stride]);
+                unsigned int slot;
+                uint32_t value;
+                if (!strcmp(name, "FOLL_WRITE")) slot = 0;
+                else if (!strcmp(name, "FOLL_FORCE")) slot = 1;
+                else continue;
+                value = entries[i * stride + 1];
+                if ((t->size != 4 && !(kind == 19 && t->size == 8)) ||
+                    (kind == 6 && (t->info >> 31) && (value >> 31)) ||
+                    (kind == 19 && entries[i * stride + 2]) || !value || (value & (value - 1)) ||
+                    ((found & (1U << slot)) && values[slot] != value)) return -1;
+                values[slot] = value;
+                found |= 1U << slot;
+            }
+        }
+        off += size;
+    }
+    if (!found) return 0;
+    if (found != 3 || values[0] == values[1]) return -1;
+    *write = values[0];
+    *force = values[1];
+    return 1;
+}
+
 /* Optional tmpfs APIs. 1: both verified, 0: missing prototypes (use the known
  * version baseline), -1: a present prototype is incompatible. In particular,
  * a struct-valued flags argument must never be called as unsigned long. */

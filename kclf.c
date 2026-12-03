@@ -227,6 +227,12 @@ int kclf_sym_lookup_all(void)
     kclf_ks.kthread_stop = (typeof(kclf_ks.kthread_stop))kclf_lookup("kthread_stop");
     kclf_ks.kthread_use_mm = (typeof(kclf_ks.kthread_use_mm))kclf_lookup("kthread_use_mm");
     kclf_ks.kthread_unuse_mm = (typeof(kclf_ks.kthread_unuse_mm))kclf_lookup("kthread_unuse_mm");
+    /* Before 5.8 these same one-argument interfaces were named use_mm and
+     * unuse_mm. Select the pair together, including on vendor backports. */
+    if (!kclf_ks.kthread_use_mm && !kclf_ks.kthread_unuse_mm) {
+        kclf_ks.kthread_use_mm = (typeof(kclf_ks.kthread_use_mm))kclf_lookup("use_mm");
+        kclf_ks.kthread_unuse_mm = (typeof(kclf_ks.kthread_unuse_mm))kclf_lookup("unuse_mm");
+    }
     kclf_ks.mmput = (typeof(kclf_ks.mmput))kclf_lookup("mmput");
     kclf_ks.get_task_cred = (typeof(kclf_ks.get_task_cred))kclf_lookup("get_task_cred");
     kclf_ks.override_creds = (typeof(kclf_ks.override_creds))kclf_lookup("override_creds");

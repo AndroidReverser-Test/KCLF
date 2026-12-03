@@ -29,7 +29,8 @@ static const char *absent[4];
 static unsigned long kclf_lookup(const char *name) {
     for (int i = 0; i < 4; i++) if (absent[i] && !strcmp(absent[i], name)) return 0;
     /* Unique dummy address; none of these mock function pointers is invoked. */
-    return !strcmp(name, "vmalloc_noprof") ? 2 : !strcmp(name, "probe_user_read") ? 3 : 1;
+    return !strcmp(name, "vmalloc_noprof") ? 2 : !strcmp(name, "probe_user_read") ? 3 :
+           !strcmp(name, "use_mm") ? 4 : !strcmp(name, "unuse_mm") ? 5 : 1;
 }
 '''
 CANCEL_PRELUDE = r'''
@@ -82,6 +83,16 @@ int main(void) {
     puts("exact-name find_vma_prev fallback resolved; both missing leaves procfs available: PASS");
     memset(absent, 0, sizeof(absent)); absent[0] = "shmem_file_setup"; absent[1] = "kernel_write";
     assert(!kclf_sym_lookup_all() && !kclf_ks.shmem_file_setup && !kclf_ks.kernel_write);
+    memset(absent, 0, sizeof(absent));
+    absent[0] = "kthread_use_mm"; absent[1] = "kthread_unuse_mm";
+    assert(!kclf_sym_lookup_all() && (uintptr_t)kclf_ks.kthread_use_mm == 4 &&
+           (uintptr_t)kclf_ks.kthread_unuse_mm == 5);
+    absent[2] = "use_mm"; absent[3] = "unuse_mm";
+    assert(!kclf_sym_lookup_all() && !kclf_ks.kthread_use_mm && !kclf_ks.kthread_unuse_mm);
+    memset(absent, 0, sizeof(absent)); absent[0] = "kthread_use_mm";
+    assert(!kclf_sym_lookup_all() && !kclf_ks.kthread_use_mm &&
+           (uintptr_t)kclf_ks.kthread_unuse_mm == 1); /* never mix old/new pairs */
+    puts("use_mm/unuse_mm pair, missing APIs, no mixed-generation worker pair: PASS");
     puts("optional tmpfs APIs absent: ordinary loading remains available: PASS");
     puts("vmalloc_noprof/probe_user_read aliases; required allocators; optional nofault; ambiguous cancel deferral: PASS");
     kclf_rcu_read_lock = mock_lock; kclf_rcu_read_unlock = mock_unlock;

@@ -1,0 +1,525 @@
+{
+  "version": "1.6.7",
+  "validation_date": "2026-12-03",
+  "index_date": "2026-12-04",
+  "timezone": "Asia/Shanghai",
+  "baseline_commit": "6552cd66eb7ef7d358c0199d6df8a0d5a1c7dffb",
+  "device": {
+    "model": "Google Pixel 6",
+    "android": "16",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "arch": "aarch64",
+    "page_size": 4096,
+    "selinux": "Enforcing"
+  },
+  "build": {
+    "passed": true,
+    "target": "aarch64",
+    "compiler": "GCC",
+    "warnings_as_errors": true,
+    "clean_build": true,
+    "normalized_source_rebuild_sha256": "d67936aa5851f0793f44b0f8746c1ee0d35b218947718fd5a953d816bc303cd2",
+    "fallback_defines": [
+      "KCLF_TEST_NO_BTF",
+      "KCLF_TEST_NO_NOFAULT"
+    ]
+  },
+  "host": {
+    "passed": true,
+    "sanitizers": [
+      "AddressSanitizer",
+      "UndefinedBehaviorSanitizer"
+    ],
+    "suites": [
+      "test_helpers.py",
+      "test_maps.py",
+      "test_manual_elf.py",
+      "test_manual_symbols.py",
+      "test_provider.py",
+      "test_provider_file.py",
+      "test_provider_table.py",
+      "test_symbols.py",
+      "test_compat.py",
+      "test_file_backing.py",
+      "test_stage_plan.py",
+      "test_code_lifetime.py",
+      "test_mapping_rollback.py",
+      "test_completion.py",
+      "test_runtime.py",
+      "test_worker.py",
+      "tls/prepare.py",
+      "test_btf",
+      "test_codegen",
+      "tls/elf",
+      "test_app_self_check"
+    ],
+    "suite_count": 21,
+    "saved_device_btf_fixture_passed": true
+  },
+  "device_assertions": 886,
+  "device_runs": [
+    {
+      "name": "manual-tmp",
+      "passed": true,
+      "assertions": 214,
+      "repeat": 3,
+      "backend": "manual",
+      "tmp_source": true,
+      "non_dumpable": false,
+      "test_no_btf": false,
+      "test_no_nofault": false,
+      "expect_poll": false,
+      "kpm_sha256": "d67936aa5851f0793f44b0f8746c1ee0d35b218947718fd5a953d816bc303cd2",
+      "apk_sha256": "dc373d8836010f509fd0eb15db2d27f23b1ff36cd32cf40c2f231e03c8cc1d9f",
+      "evidence": "build/kclf-app-51eed296d223",
+      "observed_generated_name": "memfd:wfahuhexktatqt",
+      "name_check": "Independent case-sensitive Python re.fullmatch([a-z]{9,19}); first tmp run preceded the PowerShell -cmatch update.",
+      "files": [
+        {
+          "path": "build/kclf-app-51eed296d223/app-status.txt",
+          "bytes": 1069,
+          "sha256": "fcf939b177892df34287d0e41bade3b8dcd1ab1bbefc7fa0ba03a6bf8f094828"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/crash-after.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/crash-before.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/dmesg-after.txt",
+          "bytes": 1094218,
+          "sha256": "c6c892c364e91087bf2637035884704f83e0a2c89b1e6c90209ffce753e90a23"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/dmesg-before.txt",
+          "bytes": 1095920,
+          "sha256": "a694a2194d8fab56a4344ade616870626f5b46cf94d421c31ca05683c6fb182d"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/fp-log.txt",
+          "bytes": 165,
+          "sha256": "faf2900e23b770fee68560f14049d919b4cd7b48d2438e179529ead3e474a5ba"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/maps-after.txt",
+          "bytes": 263236,
+          "sha256": "f5787d9002158e9913aed820fc535c19a58be61749d052128730cbe0381cf9bd"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/maps-running.txt",
+          "bytes": 263971,
+          "sha256": "b1ed5f129069fe879c10d41af065a0e9e6f18a1cad73c19fbc5bb9fd7db9168f"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/results.txt",
+          "bytes": 37591,
+          "sha256": "8451e581c90feaac8e236c9e1f484d05348131edc2d7dbcfcf340ea33e61349e"
+        },
+        {
+          "path": "build/kclf-app-51eed296d223/threads.txt",
+          "bytes": 779,
+          "sha256": "862431126fbccdda280205d426dd09d693bdfb3dd2cbb5e3bb63583b29c2b284"
+        }
+      ]
+    },
+    {
+      "name": "manual-private-nondumpable",
+      "passed": true,
+      "assertions": 190,
+      "repeat": 3,
+      "backend": "manual",
+      "tmp_source": false,
+      "non_dumpable": true,
+      "test_no_btf": false,
+      "test_no_nofault": false,
+      "expect_poll": false,
+      "kpm_sha256": "d67936aa5851f0793f44b0f8746c1ee0d35b218947718fd5a953d816bc303cd2",
+      "apk_sha256": "dc373d8836010f509fd0eb15db2d27f23b1ff36cd32cf40c2f231e03c8cc1d9f",
+      "evidence": "build/kclf-app-d72f514771ef",
+      "files": [
+        {
+          "path": "build/kclf-app-d72f514771ef/app-status.txt",
+          "bytes": 1069,
+          "sha256": "67a58ef95ea7d9b309dc87eecd3cd644daed63ba6bf410b57a7bb8aea8605e62"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/crash-after.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/crash-before.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/dmesg-after.txt",
+          "bytes": 1091691,
+          "sha256": "de88b78f92422c8cc0a28a82f978796671a6df15fd1782e4050b3fe9aa80172f"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/dmesg-before.txt",
+          "bytes": 1093619,
+          "sha256": "95f974a176be29ce8a10cb35d6e4ae826bcaf6f0c22eae581a88dbc1143a188e"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/fp-log.txt",
+          "bytes": 165,
+          "sha256": "faf2900e23b770fee68560f14049d919b4cd7b48d2438e179529ead3e474a5ba"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/maps-after.txt",
+          "bytes": 263146,
+          "sha256": "85263d2350ddac04f954b43e2b8315396216aa72be49b8d6e436219a417d5bd4"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/maps-running.txt",
+          "bytes": 264185,
+          "sha256": "c60efce410f18964d5c6eb8352494102e6c6dc4ac7c2babe43312efe237087fa"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/results.txt",
+          "bytes": 36513,
+          "sha256": "45e98d3abc37841171d6435a7ee8508ff4f47829ff440c42dc619c17a2101c9a"
+        },
+        {
+          "path": "build/kclf-app-d72f514771ef/threads.txt",
+          "bytes": 800,
+          "sha256": "ef2931bf0cbb20b604e4afa9a4a0c2582233b576f6dd6e4aa8a931713d3b0fa6"
+        }
+      ]
+    },
+    {
+      "name": "linker",
+      "passed": true,
+      "assertions": 175,
+      "repeat": 3,
+      "backend": "linker",
+      "tmp_source": false,
+      "non_dumpable": false,
+      "test_no_btf": false,
+      "test_no_nofault": false,
+      "expect_poll": false,
+      "kpm_sha256": "d67936aa5851f0793f44b0f8746c1ee0d35b218947718fd5a953d816bc303cd2",
+      "apk_sha256": "dc373d8836010f509fd0eb15db2d27f23b1ff36cd32cf40c2f231e03c8cc1d9f",
+      "evidence": "build/kclf-app-1d487ed84a8b",
+      "files": [
+        {
+          "path": "build/kclf-app-1d487ed84a8b/app-status.txt",
+          "bytes": 1069,
+          "sha256": "c0cbf9ed5a2c3783fffd46e8f1602c778a04174fa2209a33e6ce1d3314906be3"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/crash-after.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/crash-before.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/dmesg-after.txt",
+          "bytes": 1089470,
+          "sha256": "bc1248d13529f16697db13cccf871736d9574161f91b3a3bcdf2d42ddb63a60c"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/dmesg-before.txt",
+          "bytes": 1091512,
+          "sha256": "e24f1a9a1639bf0d97cc0579292a560d7562e10df11f67008eb322e5a61af223"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/fp-log.txt",
+          "bytes": 138,
+          "sha256": "dc17672d67a465fd8547a40f8c3a8fb5e0b91170c642ba36342e446f89cf3973"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/maps-after.txt",
+          "bytes": 263586,
+          "sha256": "6b3a7124fdeab028dfedf259837a970e0a061e95fc13448bb138f4ca80d1bf18"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/maps-running.txt",
+          "bytes": 264628,
+          "sha256": "8dad6ff3e5587b66efedd1f9fc8b2b08b54c23e05ae77e8ef3722973ff824381"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/results.txt",
+          "bytes": 32083,
+          "sha256": "40cca4708bb78f5abc15e4ba47ed6edce7e16567b43351c9f142dfa3d256bdd0"
+        },
+        {
+          "path": "build/kclf-app-1d487ed84a8b/threads.txt",
+          "bytes": 800,
+          "sha256": "e3d0a4fd72fe8527e639031c67f1f1b71bd5afa3a5166e5cfb83c1fe4bf7cf7a"
+        }
+      ]
+    },
+    {
+      "name": "manual-tmp-no-btf-no-nofault",
+      "passed": true,
+      "assertions": 230,
+      "repeat": 3,
+      "backend": "manual",
+      "tmp_source": true,
+      "non_dumpable": false,
+      "test_no_btf": true,
+      "test_no_nofault": true,
+      "expect_poll": true,
+      "kpm_sha256": "cab61c4d81aecacb11eea477fb52dfe8dc3cb7f115ad95692401529e1ba5a154",
+      "apk_sha256": "dc373d8836010f509fd0eb15db2d27f23b1ff36cd32cf40c2f231e03c8cc1d9f",
+      "evidence": "build/kclf-app-3a62877c3b9d",
+      "observed_generated_name": "memfd:sfelabqnulctqhulgty",
+      "name_check": "Case-sensitive PowerShell -cmatch and independent Python fullmatch.",
+      "files": [
+        {
+          "path": "build/kclf-app-3a62877c3b9d/app-status.txt",
+          "bytes": 1069,
+          "sha256": "34968ccc5d0cd5c2e59ff3299c8e11be04f648314099275d80a15612dcda7eb4"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/crash-after.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/crash-before.txt",
+          "bytes": 20903,
+          "sha256": "da6b4eea793572d7e7b2ed8f8aee9936725ed69f54d492c4e961f55d8900fe52"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/dmesg-after.txt",
+          "bytes": 1087536,
+          "sha256": "400d1b9b24bc7083712e25154068f279eea4ab28575823204228ba61f45973f2"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/dmesg-before.txt",
+          "bytes": 1089485,
+          "sha256": "d179b367350d37fe19457894776967b872bd581072a014b91f0c774f12d64542"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/fp-log.txt",
+          "bytes": 192,
+          "sha256": "4a445fdc0d99c92e5ee2376106da0274f4a393c8407a871339d6774a32b51b5e"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/maps-after.txt",
+          "bytes": 263326,
+          "sha256": "77c9c4a7dc2ac5e84bc7a9a37d1f2698cd7499e381bb20a3c03acc1a5806a86d"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/maps-running.txt",
+          "bytes": 264081,
+          "sha256": "823acd77a705ba4a2cd0384ca42cbd634938d56bd5538af35aee34a0d04b42f8"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/results.txt",
+          "bytes": 41845,
+          "sha256": "18391011ecb4e0c0502746bdad933adf16fe174cd082b82240ef0a68309307ae"
+        },
+        {
+          "path": "build/kclf-app-3a62877c3b9d/threads.txt",
+          "bytes": 779,
+          "sha256": "e5d97ebbe7e365f8c85c96999a3ade7d222c8a0920ee0e21b024b17a43290dde"
+        }
+      ]
+    },
+    {
+      "name": "tls-native-and-app",
+      "passed": true,
+      "assertions": 77,
+      "repeat": 2,
+      "kpm_sha256": "d67936aa5851f0793f44b0f8746c1ee0d35b218947718fd5a953d816bc303cd2",
+      "evidence": "build/kclf-tls-68d53d5d3114",
+      "files": [
+        {
+          "path": "build/kclf-tls-68d53d5d3114/dmesg-after.txt",
+          "bytes": 1101295,
+          "sha256": "f5432f0d19baa39039e9377ccd3228a997a7586103f8e2d79bdef9f986d773f4"
+        },
+        {
+          "path": "build/kclf-tls-68d53d5d3114/dmesg-before.txt",
+          "bytes": 1102188,
+          "sha256": "a0d06efadc539918c824375e8323721e27da1db93661c6f2916b20c87ba3b246"
+        },
+        {
+          "path": "build/kclf-tls-68d53d5d3114/results.json",
+          "bytes": 3373,
+          "sha256": "7fb352cbcdbf1ac39babb8d2675cc05f412e006b2031c00a391b96b215a136cd"
+        },
+        {
+          "path": "build/kclf-tls-68d53d5d3114/transcript.txt",
+          "bytes": 17894,
+          "sha256": "9e25e56957826a66c2b20536a4d443ff7f0442466353ecc8d691befdbe667730"
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "kclf.kpm",
+      "bytes": 204168,
+      "sha256": "d67936aa5851f0793f44b0f8746c1ee0d35b218947718fd5a953d816bc303cd2"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/fallback-src/kclf.kpm",
+      "bytes": 192104,
+      "sha256": "cab61c4d81aecacb11eea477fb52dfe8dc3cb7f115ad95692401529e1ba5a154"
+    },
+    {
+      "path": "build/kclf-apptest/app.apk",
+      "bytes": 25365,
+      "sha256": "dc373d8836010f509fd0eb15db2d27f23b1ff36cd32cf40c2f231e03c8cc1d9f"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/device.btf",
+      "bytes": 5636966,
+      "sha256": "ef6ffa2e5d2f10ad1438a89a77d42747e80c7b78367c1d191140c5e623ff4970"
+    }
+  ],
+  "logs": [
+    {
+      "path": "build/compat-1.6.7-20261203/build-final.log",
+      "bytes": 4138,
+      "sha256": "d398eb4fadf20f2b3fbd11e8f884b9fdeaaf17cb4026625abf1296408e35e015"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/build-normalized.log",
+      "bytes": 2825,
+      "sha256": "6b8649fa36cbeabe947986eef05ea3fdccb8d0866ab8269fab3c068d51e914f9"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/build-fallback.log",
+      "bytes": 5179,
+      "sha256": "6b6cd3cbb09331109d5fbf88b518a450da4eb0eb6f63243544c720fd9ab55313"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/host-tests-final.log",
+      "bytes": 8576,
+      "sha256": "91f20084a9f1a1159b3a9ecf3aa53137441005d8b32446de1531bd18181ec5e4"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/btf-compat.log",
+      "bytes": 862,
+      "sha256": "5504f67da37e8d85969dfd20d075975761fd52a028399bc68fb76bc34adf1006"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/device-tmp.log",
+      "bytes": 37776,
+      "sha256": "a1da7176053fb32de5898f2bec67e7a47e6e2ef3840aab47d233cc41c17afae8"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/device-private.log",
+      "bytes": 36690,
+      "sha256": "d4764e19de2ed3a90f437ff807e51e6c50abcc4fac6f5927d2adccbf9114cd00"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/device-linker.log",
+      "bytes": 32247,
+      "sha256": "c76f04409ebbf289e09ad03f85b7710b1f0c9c35d8b99b6bf2964e571065971a"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/device-fallback.log",
+      "bytes": 42046,
+      "sha256": "a7c03d7ac23bd77511dab6fdb6b7c4970e2a83ccbbcaae66c3268d7e9ae5006f"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/device-tls.log",
+      "bytes": 17990,
+      "sha256": "75095b9933969b0223fa28af446146b7ae0048828202ffcca52607afe4fd7648"
+    },
+    {
+      "path": "build/compat-1.6.7-20261203/self-check-replay.log",
+      "bytes": 156,
+      "sha256": "23e8693bd310bcc630ebaffa7604cdbf30834aa24ac3436a4f1077ef50f425a0"
+    }
+  ],
+  "source_hash_scope": "Changed implementation, tests and self-check example files; excludes documentation. Hashes are raw working-tree bytes with LF newlines.",
+  "sources": [
+    {
+      "path": "examples/app-self-check/self_check.hpp",
+      "bytes": 13248,
+      "sha256": "a613c7aa5855b4af4e0439c15f65daf84749f3ba2649875f2200ca728711796d"
+    },
+    {
+      "path": "kclf.c",
+      "bytes": 75646,
+      "sha256": "a5b45dfa373ff6a2c9375c3e970ec7ce4b9cac6c2fa383f4a3bc2e21ec7ff61d"
+    },
+    {
+      "path": "kclf_btf.h",
+      "bytes": 13115,
+      "sha256": "a6e48cde244e548a1c43067a47736ad0dd04ddfef0b2fbcc906f5ac8be091995"
+    },
+    {
+      "path": "kclf_compat.c",
+      "bytes": 9034,
+      "sha256": "8f317e00316f50ebe270ab351a7ddfcbc3efa08a3de9143964a36b5b0c2bc38c"
+    },
+    {
+      "path": "kclf_exec.c",
+      "bytes": 67884,
+      "sha256": "a46f0d09355590bbffd1a938ff3a0da665fa8f98196444bed6a0a613f7275e68"
+    },
+    {
+      "path": "kclf_file.c",
+      "bytes": 8498,
+      "sha256": "08c0d92f10c0b570478d0ed50bf770fb79a168bcdeef40dce92a2f6d0fdb761e"
+    },
+    {
+      "path": "kclf_internal.h",
+      "bytes": 22779,
+      "sha256": "41ec0a923c53468858c0892108627b3eea508c84e4754c556206331e971ab029"
+    },
+    {
+      "path": "test/app/device-test.ps1",
+      "bytes": 32974,
+      "sha256": "34adde1557fe62c90d7156da1fbeb73e192f773b893633b5431125be975c9334"
+    },
+    {
+      "path": "test/test_app_self_check.cpp",
+      "bytes": 5893,
+      "sha256": "b3939bd794c150603fdc758ba28e7a0e8e38898bd3ccf5a0353caa95433f3e25"
+    },
+    {
+      "path": "test/test_compat.py",
+      "bytes": 16188,
+      "sha256": "b095bedefbfaee77db033386fb93a82f86c116698431983d5f848bdf47bd2392"
+    },
+    {
+      "path": "test/test_file_backing.py",
+      "bytes": 24454,
+      "sha256": "769644e4e3cf12abff3655846a028d47175ec97bd4cc815755a3b111094bee9c"
+    },
+    {
+      "path": "test/test_runtime.py",
+      "bytes": 11190,
+      "sha256": "73e84cab14a4ad9b0692194e2b5c2c6f2e26b0ea2d436cce9117d9d341ed3c63"
+    },
+    {
+      "path": "test/test_symbols.py",
+      "bytes": 6551,
+      "sha256": "124352bfbf01c913bbba95e90ec0d6562190a65b6ea02aabcc655dbaa508a6ba"
+    },
+    {
+      "path": "test/test_worker.py",
+      "bytes": 15629,
+      "sha256": "8b40da535ba6931283483be75aafbb758adf8933d0629922974e636c846dceec"
+    }
+  ],
+  "limitations": [
+    "Only the listed Linux 6.1 device validated this build. Version-labelled host fixtures do not certify Linux 5.x or other 6.x devices.",
+    "16 KiB and 64 KiB coverage is host-only.",
+    "The no-BTF/no-nofault run disables capabilities on the same Linux 6.1 device; it is not a second kernel version.",
+    "Generated names are display metadata, not unique identifiers or security tokens.",
+    "Self-check replay identifies one shared image during execution and zero after cleanup; it lacks a simultaneous loader snapshot.",
+    "Raw device evidence stays local under build/. Credentials and signing materials are not included.",
+    "All test KCLF instances were drained and unloaded. The test app was stopped; its APK was retained."
+  ]
+}

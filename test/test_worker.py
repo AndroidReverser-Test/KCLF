@@ -119,7 +119,7 @@ static struct task_struct *create(int (*fn)(void *), void *data, int node, const
     return create_fail ? (void *)(long)-ENOMEM : &worker_task;
 }
 static int wake(struct task_struct *p) { assert(p == &worker_task); return 1; }
-static int should_stop(void) { return stop_calls++ >= stop_after; }
+static bool should_stop(void) { return stop_calls++ >= stop_after; }
 static int stop(struct task_struct *p) { assert(p == &worker_task); return 0; }
 static void sleep_ms(unsigned ms) { assert(ms == 5 || ms == 20); }
 static u64 kclf_now(void) { return 1; }

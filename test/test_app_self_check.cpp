@@ -70,7 +70,7 @@ static void exercise_ranges() {
 }
 
 static void exercise_patterns() {
-    const std::string path = "/memfd:0123456789abcdef0123456789abcdef (deleted)";
+    const std::string path = "/memfd:abcdefghi (deleted)";
     const std::string ro = "1000-2000 r--s 00002000 00:01 42 ";
     const std::string rx = "3000-5000 r-xs 00006000 00:01 42 ";
     const std::string rw = "5000-6000 rw-s 0000f000 00:01 42 ";
@@ -83,6 +83,12 @@ static void exercise_patterns() {
     auto good = check(ro, rx, rw, path);
     assert(matches(good) == 1 && good.outside == 1 && good.images.groups[0].code_address == 0x3000);
     assert(matches(check(ro, rx, rw, "/memfd:jit-cache (deleted)")) == 0);
+    assert(matches(check(ro, rx, rw, "/memfd:0123456789abcdef (deleted)")) == 0);
+    assert(matches(check(ro, rx, rw, "/memfd:Abcdefghi (deleted)")) == 0);
+    assert(matches(check(ro, rx, rw, "/memfd:abcdefghijklmnopqrs (deleted)")) == 1);
+    assert(matches(check(ro, rx, rw, "/memfd:abcdefgh (deleted)")) == 0);
+    assert(matches(check(ro, rx, rw, "/memfd:abcdefghijklmnopqrst (deleted)")) == 0);
+    assert(matches(check(ro, rx, rw, "/memfd:0123456789abcdef0123456789abcdef (deleted)")) == 1);
     assert(matches(check(ro, rx, rw, "/kclf:old.so (deleted)")) == 0);
     assert(matches(check(ro, rx, rw, path, sc::Scope::private_exec)) == 0);
     assert(matches(check(ro, rx, "5000-6000 rw-s 00006000 00:01 42 ", path)) == 0);

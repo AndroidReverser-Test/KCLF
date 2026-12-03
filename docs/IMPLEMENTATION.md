@@ -1,13 +1,13 @@
-# KCLF 1.6.6 实现说明 / Implementation
+# KCLF 1.6.7 实现说明 / Implementation
 
 [中文](#中文) · [English](#english) · [编译与使用 / Build and use](USAGE.md)
 
-本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，测试依据见 [1.6.5 审计报告](AUDIT_1.6.5.md)。
+本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，本轮测试依据见 [1.6.7 兼容性报告](COMPATIBILITY_1.6.7.md)。
 1.6.6 把 payload 本地 ELF TLS 改为优先注册到 bionic 的动态 TLS 表，普通 App 不再
 能看到 pthread key、TLS 专用匿名映射或自定义 resolver；旧 EL0 运行时只作为
 缺少相应 linker 入口时的兼容回退。
 This document describes the current implementation; see the [changelog](CHANGELOG.md)
-and the [1.6.5 audit](AUDIT_1.6.5.md) for release history and evidence. Version 1.6.6
+and the [1.6.7 compatibility report](COMPATIBILITY_1.6.7.md) for current evidence. Version 1.6.6
 registers payload-local ELF TLS in bionic's dynamic TLS table when available, removing
 the pthread key, TLS-specific private mappings and custom resolver from the observable
 footprint; the old EL0 runtime is retained only as a compatibility fallback.
@@ -41,7 +41,13 @@ KCLF 是 KernelPatch 加载的可重定位 KPM（`ld -r`），不是常规 Linux
 `kclf_init` 从 ARM64 翻译配置识别页大小，检查 KernelPatch 已知的内核栈布局，
 通过 `kallsyms_lookup_name` 精确解析 task_work、PID、VFS、mm、GUP 等入口。
 必需符号缺失时拒绝初始化；可选符号缺失时仅在已实现的回退条件下继续。
-代码接受的内核版本族为 `5.0 <= version < 7.0`，不是对所有设备的兼容认证。
+代码只接受 Linux 5.x 和 6.x（`5.0 <= version < 7.0`），不是对所有设备的兼容认证。
+
+1.6.7 优先从 BTF 枚举取得 `FOLL_WRITE` / `FOLL_FORCE`，缺失时按上游基线
+选择：5.x–6.2 的 FORCE 为 `0x10`，6.3+ 为 `0x08`。枚举不完整或冲突时拒绝初始化。
+`probe` 的 `gup_write` / `gup_force` 为十六进制，`gup_abi=btf|version` 标明来源。
+准备 worker 优先解析 `kthread_use_mm` / `kthread_unuse_mm`；两者均缺失时尝试
+旧的 `use_mm` / `unuse_mm`，仍须全部 worker 能力齐全才启用。
 
 有 BTF 时检查 `task_struct.mm`、VMA 范围、mmap 锁和 `pt_regs` 的大小及关键偏移；
 并验证 `task_work_add` 通知参数与同名不同 ABI 的 `task_work_cancel`。
@@ -154,7 +160,7 @@ ABI 页与私有页没有固定相邻关系。
 1. 用目标凭据打开文件，以有界快照读取，限制 64 MiB。快照避免反复解析变化的文件，
    不是文件系统原子快照；加载期间不要修改文件。文件句柄保留到所有映射建立完成。
    对 `/data/local/tmp/` 路径，在可选 ABI 可用时按 ELF 程序头合成一个普通
-   `shmem_file_setup` 文件：随机 `memfd:<128-bit hex>` 名称、每段独立页对齐区间、
+   `shmem_file_setup` 文件：随机 `memfd:<9..19 lowercase ASCII letters>` 名称、每段独立页对齐区间、
    段间 0..7 页随机间隔、ELF 头写入时清零、可写 `.bss` 尾部写零页，TLS runtime 与
    每请求跳板各占末尾一页（见[映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)）。
    目标凭据与 SELinux 检查保持有效；镜像持有文件引用，供后续 TLS/跳板及 release
@@ -163,7 +169,7 @@ ABI 页与私有页没有固定相邻关系。
    及对齐余量。tmp 路径的每个 PT_LOAD 用 `MAP_SHARED` 从合成文件自己的 `dst_off`
    映射进预留区间，**一次就使用该段的最终权限**（`r--s` / `rw-s` / `r-xs`）；
    普通路径仍用 `MAP_PRIVATE` 和 `r-xp`，文件未覆盖的 .bss 尾部补匿名 RW 页。
-   每段在 `/proc/<pid>/maps` 中带原模块路径、随机 `/memfd:<32 hex> (deleted)` 或
+   每段在 `/proc/<pid>/maps` 中带原模块路径、随机 `/memfd:<9..19 lowercase ASCII letters> (deleted)` 或
    回退布局名称，段间空洞保持 PROT_NONE。合成镜像的 ELF 头已在文件里清零，
    加载后改由快照视图（VA→快照偏移）重新校验，不依赖目标页可读。
 3. 默认擦除内存 ELF 头；程序头在满足首个页及前缀范围限制时一并清除。
@@ -434,8 +440,14 @@ kclf_init derives the page size from ARM64 translation configuration, checks the
 KernelPatch-discovered kernel stack layout, and resolves exact kernel symbol
 names for task_work, PID, VFS, mm and GUP services using kallsyms_lookup_name.
 Missing required symbols fail initialization; optional services have specific
-fallbacks. The accepted version family is `5.0 <= version < 7.0`, which is not a
+fallbacks. The accepted version family is Linux 5.x and 6.x (`5.0 <= version < 7.0`), which is not a
 certification of every device.
+
+Version 1.6.7 selects FOLL_WRITE/FOLL_FORCE from BTF enums when present. Without
+those enums, FORCE is 0x10 on 5.x–6.2 and 0x08 on 6.3+. Incomplete or conflicting
+values reject initialization. `probe` reports hexadecimal `gup_write`/`gup_force`
+and `gup_abi=btf|version`. If both modern worker mm accessors are missing, the
+resolver tries the pre-5.8 use_mm/unuse_mm pair; all worker prerequisites still apply.
 
 When BTF is present, the module validates task_struct.mm, VMA bounds, mmap lock,
 and pt_regs size and key offsets. It also checks task_work_add notification ABI
@@ -569,7 +581,7 @@ For a new image:
    mappings are installed.
    When optional APIs/ABI are available, `/data/local/tmp/` payload snapshots are
    synthesized into an ordinary `shmem_file_setup` file under target credentials:
-   random `memfd:<128-bit hex>` name, one page-aligned range per PT_LOAD with
+   random `memfd:<9..19 lowercase ASCII letters>` name, one page-aligned range per PT_LOAD with
    0..7 random gap pages, ELF headers dropped while writing, writable `.bss` tails
    materialized as zero pages, and one trailing page each for the TLS runtime and
    per-request trampolines (see [mapping camouflage](MAPPING_CAMOUFLAGE_DESIGN.md)).
@@ -582,7 +594,7 @@ For a new image:
    A tmp path maps each segment MAP_SHARED from its own `dst_off` in the synthesized
    file (`r--s`, `rw-s`, `r-xs`); an ordinary path keeps MAP_PRIVATE with `r-xp`
    and anonymous RW pages for the BSS tail the file does not cover. Each segment
-   carries the original pathname, a random `/memfd:<32 hex> (deleted)` name, or the
+   carries the original pathname, a random `/memfd:<9..19 lowercase ASCII letters> (deleted)` name, or the
    fallback layout name in /proc/<pid>/maps, and the gaps between segments stay
    PROT_NONE. Because the synthesized image dropped its ELF header before mapping,
    the loaded image is re-validated through a snapshot view (virtual address back to

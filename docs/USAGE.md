@@ -83,7 +83,7 @@ adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$T
   本示例使用安装后的 native library 目录。
 - 默认 `manual` 会自动为 `/data/local/tmp/` 下可读的 SO 合成目标凭据下的匿名文件，
   PT_LOAD、TLS 代码与跳板统一使用这个文件，无需手动复制到 App 目录或修改标签。
-  文件名为随机 `memfd:<32 位十六进制>`，各段以 `MAP_SHARED` 和最终权限
+  文件名为随机 `memfd:<9..19 个小写 ASCII 字母>`，各段以 `MAP_SHARED` 和最终权限
   （`r--s`/`r-xs`/`rw-s`）映射。`probe` 显示 `tmp_load=shmem`、`sme=shared` 时可用，
   `images` 显示 `backing=memfd shared=yes`；共享映射失败时默认回退私有布局并显示
   `shared=no`。源文件仍需可读，映射仍经 SELinux 检查。缺少接口/兼容 ABI 时保持原文件
@@ -255,7 +255,7 @@ injecting another SO.
   directory.
 - Default `manual` loading synthesizes readable `/data/local/tmp/` payloads into a
   target-credential anonymous file shared by PT_LOAD, TLS code and trampolines. The
-  file is named `memfd:<32 hex>` and every segment is mapped `MAP_SHARED` with its
+  file is named `memfd:<9..19 lowercase ASCII letters>` and every segment is mapped `MAP_SHARED` with its
   final protection (`r--s`/`r-xs`/`rw-s`). No disk copy or relabeling is needed.
   Check `tmp_load=shmem` and `sme=shared` in `probe`, and `backing=memfd shared=yes`
   in `images`; a denied shared mapping falls back to the private layout

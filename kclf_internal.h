@@ -34,7 +34,7 @@
 struct file;
 
 #define KCLF_NAME "kclf"
-#define KCLF_VER "1.6.6"
+#define KCLF_VER "1.6.7"
 
 #define KCLF_MAX_REQ 4
 #define KCLF_MAX_IMAGES 32
@@ -102,7 +102,7 @@ struct kclf_manual_image;
  *
  * A payload whose source file lives under /data/local/tmp is snapshotted once
  * and re-emitted as one anonymous shmem file whose name is a random
- * "memfd:<128-bit hex>" (never a payload basename, a source path, "kclf" or a
+ * "memfd:<9..19 lowercase ASCII letters>" (never a payload basename, a source path, "kclf" or a
  * system singleton name such as jit-cache).  Every PT_LOAD gets its own
  * page-aligned range in that file, so the image is mapped MAP_SHARED with its
  * final permissions (r--s / r-xs / rw-s) instead of a private COW copy.  The
@@ -336,7 +336,7 @@ struct kclf_syms
      * borrowed thread's scheduling/page-fault accounting stays untouched. */
     struct task_struct *(*kthread_create_on_node)(int (*fn)(void *), void *data, int node, const char *name, ...);
     int (*wake_up_process)(struct task_struct *task);
-    int (*kthread_should_stop)(void);
+    bool (*kthread_should_stop)(void);
     int (*kthread_stop)(struct task_struct *task);
     void (*kthread_use_mm)(struct mm_struct *mm);
     void (*kthread_unuse_mm)(struct mm_struct *mm);
@@ -457,6 +457,8 @@ extern int kclf_wake_supported;
 extern int kclf_tmp_backing;
 extern u64 kclf_trace_mask, kclf_vector_mask;
 extern const char *kclf_wake_abi;
+extern unsigned int kclf_foll_write, kclf_foll_force;
+extern const char *kclf_gup_abi;
 unsigned long kclf_lookup(const char *name);
 int kclf_compat_init(void);
 void kclf_mmap_read_lock(struct mm_struct *mm);

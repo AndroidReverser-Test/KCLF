@@ -146,7 +146,7 @@ function Inject-App([int]$TargetId, [int]$ThreadId, [string]$Flags, [string]$Pay
         $ExecPattern = if ($TmpSource) { ' r-xs ' } else { ' r-xp ' }
         Check ($ConstructorMaps.Count -eq 1 -and $ConstructorMaps[0] -match $ExecPattern) 'retained constructor is mapped executable with the expected protection'
         if ($TmpSource) {
-            Check ($ConstructorMaps[0] -match '/memfd:[0-9a-f]{32} \(deleted\)$') 'retained constructor page is a shared anonymous-file mapping'
+            Check ($ConstructorMaps[0] -cmatch '/memfd:[a-z]{9,19} \(deleted\)$') 'retained constructor page is a shared anonymous-file mapping'
             Check ($Maps -notmatch $PayloadName) 'payload basename never reaches the target maps'
         }
         if ($Backend -eq 'manual') {
@@ -448,11 +448,11 @@ try {
     Check ($CodeSize -eq $PageSize) 'trampoline page is exactly one page'
     $HoldName = [regex]::Escape(($HoldLibrary -split '/')[-1])
     if ($TmpSource) {
-        $TrampolinePattern = '^' + $CodeHex + '-' + $CodeEndHex + ' r-xs \S+ \S+ [1-9]\d*\s+/memfd:[0-9a-f]{32} \(deleted\)$'
+        $TrampolinePattern = '^' + $CodeHex + '-' + $CodeEndHex + ' r-xs \S+ \S+ [1-9]\d*\s+/memfd:[a-z]{9,19} \(deleted\)$'
     } else {
         $TrampolinePattern = '^' + $CodeHex + '-' + $CodeEndHex + ' r-xp \S+ \S+ [1-9]\d*\s+.*' + $HoldName + '$'
     }
-    Check (@($Maps -split "`n" | Where-Object { $_ -match $TrampolinePattern }).Count -eq 1) `
+    Check (@($Maps -split "`n" | Where-Object { $_ -cmatch $TrampolinePattern }).Count -eq 1) `
         'trampoline page is RX, file-backed and carries the expected backing name'
     if ($TmpSource) {
         Check ($Maps -notmatch '/kclf:') 'staged backing has no framework-specific pathname'
@@ -460,7 +460,7 @@ try {
         Check ($Maps -notmatch '/data/local/tmp/') 'no payload source path reaches the target maps'
         # Every payload VMA must be a MAP_SHARED mapping of the same random
         # anonymous file, with the final permissions: r--s / r-xs / rw-s.
-        $SmeLines = @($Maps -split "`n" | Where-Object { $_ -match '/memfd:[0-9a-f]{32} \(deleted\)$' })
+        $SmeLines = @($Maps -split "`n" | Where-Object { $_ -cmatch '/memfd:[a-z]{9,19} \(deleted\)$' })
         $SmeInodes = @($SmeLines | ForEach-Object { ($_ -split '\s+')[4] } | Sort-Object -Unique)
         Check ($SmeLines.Count -ge 3 -and $SmeInodes.Count -eq 1) 'all payload VMAs share one random anonymous-file inode'
         Check (@($SmeLines | Where-Object { $_ -match ' r--s ' }).Count -ge 1) 'payload read-only segment is r--s'

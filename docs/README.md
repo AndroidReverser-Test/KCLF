@@ -2,8 +2,8 @@
 
 [项目首页 / Project](../README.md) · [下载 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
-当前源码版本为 1.6.6。从使用说明开始，再按需要查看实现或测试细节。
-Current source version: 1.6.6. Start with usage, then consult implementation and test details.
+当前源码版本为 1.6.7。从使用说明开始，再按需要查看实现或测试细节。
+Current source version: 1.6.7. Start with usage, then consult implementation and test details.
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
@@ -13,6 +13,8 @@ Current source version: 1.6.6. Start with usage, then consult implementation and
 | [TLS 测试 / TLS testing](TLS_TESTING.md) | 主机与设备回归步骤 / Host and device regression instructions |
 | [HybridCLR 加载失败修复 / Loading fix](HYBRIDCLR_LOADING_FIX.md) | Android 5.15 non-dumpable VMA 回退与 SO 路径权限 / VMA fallback and payload access |
 | [tmp 路径自动加载 / Automatic tmp loading](TMP_SO_LOADING.md) | tmpfs 后备文件、接口兼容性、设备验证 / Retained backing, ABI checks and device evidence |
+| [1.6.7 兼容性 / Compatibility](COMPATIBILITY_1.6.7.md) | 小写 memfd 名称、Linux 5.x/6.x ABI 修复和实测范围 / Naming, ABI fixes and validation |
+| [1.6.7 证据索引 / Evidence](EVIDENCE_1.6.7.json) | 本轮产物、源码和本地测试日志的 SHA-256 / Current artifact, source and local test-log hashes |
 | [1.6.5 审计 / Audit](AUDIT_1.6.5.md) | 修复、规范检查、RCU 兼容与实测范围 / Fixes, code quality, RCU compatibility and validation scope |
 | [1.6.5 证据索引 / Evidence](EVIDENCE_1.6.5.json) | 产物和本地测试日志的 SHA-256 / Artifact and local test-log hashes |
 | [App 自检示例 / App self-check example](APP_SELF_CHECK.md) | 进程内映射观测及局限 / Process-local mapping observation and limits |

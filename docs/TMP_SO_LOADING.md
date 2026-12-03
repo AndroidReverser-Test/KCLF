@@ -1,7 +1,8 @@
 # /data/local/tmp SO 自动加载
 
+1.6.7 的名称格式和 Linux 5.x/6.x 分析见 [当前兼容性报告](COMPATIBILITY_1.6.7.md)。
 1.6.5 的最终构建、Linux 5.15 实机回归和清理/边界修复见
-[当前审计报告](AUDIT_1.6.5.md)。下文保留共享布局设计和各阶段验证记录。
+[历史审计报告](AUDIT_1.6.5.md)。下文保留共享布局设计和各阶段验证记录。
 
 ## 用法
 
@@ -25,7 +26,7 @@ adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf images
 64 MiB 的快照后，按 ELF 程序头合成一个内存文件（见
 [映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)）：
 
-- 文件名是随机 `memfd:<128-bit hex>`，不含 payload 名、源路径或框架标记；
+- 文件名是 `memfd:` + 随机 9–19 个小写 ASCII 字母（`a-z`），不编码 payload 名或源路径；
 - 每个 PT_LOAD 在文件中有独立的页对齐区间，段间插入 0..7 页随机间隔；
 - ELF 头/程序头在写入时清零（`keepelf` 保留）；
 - 可写段的 `.bss` 尾部写零页，只读段保持空洞；
@@ -44,7 +45,7 @@ VMAs 持有各自的引用；重复加载和 release 直接借用已有文件，
 `fput` 在镜像表锁外执行；忙碌或仍存活的镜像不被 reap。
 
 所有代码映射保持 RX，未引入 RWX。`/proc/<pid>/maps` 中名称为
-`/memfd:<32 位十六进制> (deleted)`，带非零 inode；名称使用匿名共享内存的标准
+`/memfd:<9..19 个小写 ASCII 字母> (deleted)`，带非零 inode；名称使用匿名共享内存的标准
 `memfd:` 命名空间，不加入框架前缀，也不制造根目录裸文件路径。
 `deleted` 表示该内存文件没有目录项，不表示文件引用失效。
 原有普通路径继续使用源文件后备映射。

@@ -183,9 +183,9 @@ int kclf_uwr(u64 addr, const void *buf, int len)
 {
     if (kclf_user_tbi) addr &= 0x00ffffffffffffffULL;
     if (len < 0 || !kclf_user_range(addr, (u64)len)) return -EFAULT;
-    /* FOLL_WRITE=1 is stable on the supported kernels. GUP handles PAN,
-     * cold pages and the mmap lock; never use a raw arch uaccess symbol. */
-    return kclf_remote_vm(addr, (void *)buf, len, 1) == len ? 0 : -EFAULT;
+    /* GUP handles PAN, cold pages and the mmap lock. Its flags are selected
+     * against the running kernel, including BTF-visible vendor changes. */
+    return kclf_remote_vm(addr, (void *)buf, len, kclf_foll_write) == len ? 0 : -EFAULT;
 }
 
 /* Write through a mapping that is readable but not writable from EL0.  GUP
@@ -194,13 +194,13 @@ int kclf_uwr(u64 addr, const void *buf, int len)
  * .text.  It is needed here because SELinux requires execmod for the
  * mmap(PROT_READ|PROT_WRITE) -> mprotect(PROT_READ|PROT_EXEC) transition, and
  * app domains do not have it: a file-backed executable page must be mapped
- * read+execute from the start, then filled through its private copy.  FOLL
- * values are stable across the supported kernels (v6.1: WRITE=0x01, FORCE=0x10). */
+ * read+execute from the start, then filled through its private copy.
+ * FOLL_FORCE changed from 0x10 to 0x08 in 6.3; use the runtime flags. */
 int kclf_uwr_force(u64 addr, const void *buf, int len)
 {
     if (kclf_user_tbi) addr &= 0x00ffffffffffffffULL;
     if (len < 0 || !kclf_user_range(addr, (u64)len)) return -EFAULT;
-    return kclf_remote_vm(addr, (void *)buf, len, 0x11) == len ? 0 : -EFAULT;
+    return kclf_remote_vm(addr, (void *)buf, len, kclf_foll_write | kclf_foll_force) == len ? 0 : -EFAULT;
 }
 
 /* Fault a target range in without writing to it.  Called from whichever
@@ -1729,6 +1729,8 @@ int kclf_exec_probe(char *out, int outlen)
     off += kclf_scnprintf(out + off, outlen - off, "wake_abi=%s trace_mask=%llx vector_mask=%llx nofault=%d poll_io=gup\n",
                           kclf_wake_abi, (unsigned long long)kclf_trace_mask, (unsigned long long)kclf_vector_mask,
                           !!kclf_ks.copy_from_user_nofault);
+    off += kclf_scnprintf(out + off, outlen - off, "gup_write=%x gup_force=%x gup_abi=%s\n",
+                          kclf_foll_write, kclf_foll_force, kclf_gup_abi);
     if (kclf_ks.cpu_get_elf_hwcap)
         off += kclf_scnprintf(out + off, outlen - off, "hwcap=%llx hwcap2=%llx source=kernel\n",
                               (unsigned long long)kclf_ks.cpu_get_elf_hwcap(),

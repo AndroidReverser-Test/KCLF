@@ -41,9 +41,8 @@ struct Mapping {
 // Names and permissions are borrowed for the callback. Only commit a complete sample.
 using Visitor = void (*)(const Mapping&, void*);
 
-// Matches the pre-SME staging name only: current builds use a random
-// "/memfd:<32 hex> (deleted)" file per image, so this predicate is a negative
-// control, not a detector for the current mapping envelope.
+// Matches the legacy KCLF prefix only. Current builds use a random
+// "/memfd:<9..19 lowercase ASCII letters> (deleted)" file per image.
 inline bool is_kclf_staging_name(std::string_view path) {
     constexpr std::string_view prefix = "/kclf:", suffix = " (deleted)";
     if (path.size() <= prefix.size() + suffix.size() ||
@@ -52,7 +51,20 @@ inline bool is_kclf_staging_name(std::string_view path) {
     return path.find('/', prefix.size()) == std::string_view::npos;
 }
 
-// Exact rendering of the current staging name in the device captures.
+// Exact rendering of the current staging name in device captures.
+inline bool is_letter_memfd(std::string_view path) {
+    constexpr std::string_view prefix = "/memfd:", suffix = " (deleted)";
+    if (path.size() < prefix.size() + 9 + suffix.size() ||
+        path.size() > prefix.size() + 19 + suffix.size() ||
+        path.substr(0, prefix.size()) != prefix || path.substr(path.size() - suffix.size()) != suffix)
+        return false;
+    for (char ch : path.substr(prefix.size(), path.size() - prefix.size() - suffix.size())) {
+        if (!(ch >= 'a' && ch <= 'z')) return false;
+    }
+    return true;
+}
+
+// Historical 1.6.5/1.6.6 names remain useful when replaying archived maps.
 inline bool is_hex_memfd(std::string_view path) {
     constexpr std::string_view prefix = "/memfd:", suffix = " (deleted)";
     if (path.size() != prefix.size() + 32 + suffix.size() ||
@@ -93,7 +105,7 @@ struct SharedImages {
     bool overflow = false;
 
     void observe(const Mapping& m) {
-        if (!is_hex_memfd(m.path) || !m.inode || !m.whole_vma) return;
+        if ((!is_letter_memfd(m.path) && !is_hex_memfd(m.path)) || !m.inode || !m.whole_vma) return;
         const bool code = m.perms == "r-xs";
         if (code && m.loader_name) return;
         if (!code && m.perms != "r--s" && m.perms != "rw-s") return;

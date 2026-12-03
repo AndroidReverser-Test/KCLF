@@ -2,6 +2,24 @@
 
 [文档目录 / Documentation](README.md) · [发布产物 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
+## 1.6.7
+
+- 新建 shmem 文件统一命名为 `memfd:` 后接随机 9–19 个小写 ASCII 字母
+  （`a-z`）；共享分段和私有回退使用同一个生成函数，已有镜像复用名称。
+  Name new shmem backing files with `memfd:` plus 9–19 random lowercase ASCII letters.
+- 修复 Linux 6.3 起 GUP 标志重排导致的私有 COW 写入失败。优先从 BTF 的
+  enum/enum64 读取 `FOLL_WRITE` / `FOLL_FORCE`，缺少枚举时使用 5.x–6.2 / 6.3+
+  基线；拒绝不完整、冲突或非法值。`probe` 显示所选标志和来源。
+  Select GUP flags from BTF or the running kernel version instead of hard-coding 0x11.
+- 补充 5.8 以前 `use_mm` / `unuse_mm` 成对符号回退；修正
+  `kthread_should_stop` 返回类型为 `bool`。兼容范围仍仅限 Linux 5.x / 6.x。
+  Resolve the pre-5.8 mm accessor pair and use the exact worker-stop return type.
+- 补充命名边界、厂商 BTF 回移、目标/worker 写入和旧接口回归；App 自检示例
+  同时识别新名称与历史十六进制名称。设备脚本使用区分大小写的匹配。
+  Extend host/device checks and preserve historical self-check archive support.
+
+兼容性分析、验证范围和产物记录见 [1.6.7 兼容性报告](COMPATIBILITY_1.6.7.md)。
+
 ## 1.6.6
 
 - payload 本地 ELF TLS 优先注册到 bionic 动态 TLS 表：不再创建 pthread key、TLS 专用
