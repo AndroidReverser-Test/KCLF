@@ -25,8 +25,12 @@ manual 镜像、临时参数/栈、跳板及框架 TLS 映射使用此后端；l
 MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。普通 hint
 冲突时保留原始参数、改 hint 后调用原始选址函数；带有效 `MAP_TYPE` 的固定映射
 在 `get_unmapped_area()` 阶段完全不检查，先让 `do_mmap()` 完成自己的
-`NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同），只有在
-`mmap_region()` 即将创建 VMA 时才按已安装 PTE 的 extent 拒绝，返回 `EEXIST`。
+`NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同）。在
+`mmap_region()` 入口按已安装 PTE 的 extent 拒绝前，guard 先复现该函数在
+`do_mas_munmap()` 之前的失败：写封印共享映射的 `EPERM`、`may_expand_vm()`
+的 `ENOMEM`，以及无普通 VMA 的 memfd `F_SEAL_FUTURE_WRITE` `EPERM`；其余
+冲突返回 `EEXIST`。这样普通 App 的固定范围探针在 ghost 和空洞上得到相同
+错误码，见[早期失败去除](VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)。
 无效 `MAP_TYPE` 的非固定请求交给 `do_mmap()` 返回与普通空洞相同的 `EINVAL`；
 无效 `MAP_TYPE` 的固定请求在选址阶段按已安装 span 检查，并按内核优先级返回
 与空洞一致的 `EEXIST`（`MAP_FIXED_NOREPLACE` 且与 VMA 相交）或 `EINVAL`，让

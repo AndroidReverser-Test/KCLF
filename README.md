@@ -11,10 +11,13 @@ manual+ghost 的 MM guards 另外加固了选址可观测面：无效 `MAP_TYPE`
 `get_unmapped_area()` 阶段不检查，先让 `do_mmap()` 完成类型/权限/文件校验，
 只在 `mmap_region()` 创建 VMA 前拒绝已安装页；无效类型的固定请求仍按已安装页
 检查，并按内核优先级返回与空洞一致的 `EEXIST`/`EINVAL`，避免 `mremap` 原地
-扩展读取隐藏页。只写 fd、共享写只读 fd 等“无痕”固定探针在空洞和 ghost 页上
-得到相同错误码。见
-[第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)与
-[第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md)。
+扩展读取隐藏页。第三轮进一步在 `EEXIST` 前复现写封印 `EPERM`、
+`may_expand_vm()` 的 `ENOMEM` 和无普通 VMA 的 memfd
+`F_SEAL_FUTURE_WRITE` `EPERM`，普通 App 的写封印范围查询和 RLIMIT 探针
+不再能区分 ghost；真机模式 1/2/5 均为 `no_signal_in_range`。见
+[第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)、
+[第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md)与
+[第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)。
 
 KCLF 通过内核 `task_work` 借用目标线程，在 EL0 执行 SO 的构造与析构函数。
 默认 `manual` 后端映射并重定位 ELF；可显式选择 `linker` 后端调用目标 bionic loader。
@@ -73,7 +76,7 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 | --- | --- |
 | 构建、命令、测试 App / Build, commands, test app | [USAGE](docs/USAGE.md) |
 | VMA-less 映射（默认后端）/ VMA-less mapping | [VMA_LESS_MAPPING](docs/VMA_LESS_MAPPING.md) |
-| 选址特征去除 / Address feature removal | [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) · [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md) |
+| 选址特征去除 / Address feature removal | [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) · [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md) · [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md) |
 | 架构、实现和限制 / Architecture and limits | [IMPLEMENTATION](docs/IMPLEMENTATION.md) |
 | ELF TLS 回归 / ELF TLS regression | [TLS_TESTING](docs/TLS_TESTING.md) |
 | 1.6.7 兼容性与验证 / Compatibility and validation | [COMPATIBILITY](docs/COMPATIBILITY_1.6.7.md) |

@@ -1,0 +1,755 @@
+{
+  "date": "2026-12-05",
+  "framework_commit": "30ed81746ae2d65c5693ab42a19f090dd281e8f6",
+  "kpm_sha256": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+  "address_supplied_to_detector": false,
+  "runs": [
+    {
+      "run": "autonomous-2eac8b5678b4",
+      "result_path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/results.json",
+      "result_sha256": "b5602c75d1834e06a916e11c2efea369eea99fe3219d3e16d45ff0ee029c91d1",
+      "method": "Sealed O_RDWR memfd, shared RW fixed/noreplace interval errors. Lab fixed mode gated by exact tested release and owned-page calibration.",
+      "device": {
+        "model": "Pixel 6",
+        "android": "16",
+        "api": "36",
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "selinux": "Enforcing"
+      },
+      "sha256_inputs": {
+        "kclf.kpm": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+        "libpayload.so": "64c49bed5613a5b557a42696fec7ef1656f5a9b68bfcd671718fe1e9fca5bd4d",
+        "libhold.so": "93b75b58af8b565757f4216c7b8af73cad93cf3b924fde0c27ca379ed840751c",
+        "test.apk": "13ba95e687a1d068bcd3ec717c65e1100c4852861e90985b844e2c9cc9ed7ddf",
+        "measure.c": "ca417c382c776fc3cac87c449da0aac1adf6dcbe417a1a85344373b14a9b9784"
+      },
+      "positive_rounds": 84,
+      "clear_rounds": 149,
+      "incomplete_rounds": 0,
+      "ordinary_conflict_controls": 40,
+      "calibrations": 49,
+      "calibration_wall_us": {
+        "n": 49,
+        "median": 17112.874,
+        "p95": 38429.158,
+        "max": 123396.566
+      },
+      "cleanup": {
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "kernel_alerts": [],
+      "modes": {
+        "1": {
+          "positive": {
+            "wall_us": {
+              "n": 45,
+              "median": 19714.518,
+              "p95": 41029.663,
+              "max": 48095.744
+            },
+            "cpu_us": {
+              "n": 45,
+              "median": 13419.194,
+              "p95": 32560.218,
+              "max": 35059.287
+            },
+            "calls": {
+              "n": 45,
+              "median": 29,
+              "p95": 31,
+              "max": 31
+            },
+            "max_single_syscall_us": 401.327
+          },
+          "clear": {
+            "wall_us": {
+              "n": 91,
+              "median": 84841.228,
+              "p95": 125410.929,
+              "max": 132948.242
+            },
+            "cpu_us": {
+              "n": 91,
+              "median": 21416.145,
+              "p95": 48167.925,
+              "max": 51678.272
+            },
+            "calls": {
+              "n": 91,
+              "median": 371,
+              "p95": 374,
+              "max": 375
+            },
+            "max_single_syscall_us": 2873.576
+          }
+        },
+        "2": {
+          "positive": {
+            "wall_us": {
+              "n": 39,
+              "median": 26353.963,
+              "p95": 52623.535,
+              "max": 59537.15
+            },
+            "cpu_us": {
+              "n": 39,
+              "median": 16588.746,
+              "p95": 38340.94,
+              "max": 38985.069
+            },
+            "calls": {
+              "n": 39,
+              "median": 46,
+              "p95": 46,
+              "max": 46
+            },
+            "max_single_syscall_us": 1100.83
+          },
+          "clear": {
+            "wall_us": {
+              "n": 58,
+              "median": 19854.879,
+              "p95": 46897.217,
+              "max": 52393.677
+            },
+            "cpu_us": {
+              "n": 58,
+              "median": 15639.4225,
+              "p95": 35589.191,
+              "max": 38725.22
+            },
+            "calls": {
+              "n": 58,
+              "median": 1.0,
+              "p95": 1,
+              "max": 1
+            },
+            "max_single_syscall_us": 540.528
+          }
+        }
+      },
+      "sample_files": [
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-1.json",
+          "sha256": "7d764b4f0e13b0825bfb136059df75c2487328907c7749a1156721e9db65af0a"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-2.json",
+          "sha256": "40f2686cc4e273a4f054dcb02d5100e93d96b3a00aeef3182b33e8f922b1f937"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-3.json",
+          "sha256": "1e9a3d0dff85ed49b152ceba19af02d6b12a38108ab9d52a1bea4ab1b09827f8"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-4.json",
+          "sha256": "ae3ba3f8eb818e421b5d782b1aef99e86ed39ba88c80a3296464fc9ce69f885a"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-5.json",
+          "sha256": "ff27e3eaac665ad52568b331e1d0ba9bd9d3ca84d7d2cf8ad12dc8613b3412c6"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-6.json",
+          "sha256": "2074a31bd17a29a6dd3e5dc3d1350684fd1b18ff4824120187bb4c8b03bcded2"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-7.json",
+          "sha256": "c58cd171e40895e11e571d39db0bf2cbf769c617590229d8c976b6e93e640d6c"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-8.json",
+          "sha256": "59d388467f35e936bcd0c116ade03a43eec89139bd4838e92c919300358e837c"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-9.json",
+          "sha256": "1dc71c4117bf87c513040b2457f6cf737fc0c409fcef0375269ef7d0255d15f3"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-10.json",
+          "sha256": "d83c8606d1a580bb32b00a9315386482cdf5c9314c276e195c16ba2308caf837"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-11.json",
+          "sha256": "0cc3f08975128df3aa23808012a203ff8f04e5eeea1edb32a13b6d11cd68da63"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-12.json",
+          "sha256": "240c16c59658c7a8cb2b502b6cf429ea121f8cd6b69a26fd69dfc024ccc81a3c"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-13.json",
+          "sha256": "17462ab478863c0c1dae796e3befbf5ca6ad5c08366f170fa894aed304e001d4"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-14.json",
+          "sha256": "1c09a2d1e78e13b1e80de87951552604e878b022f15daae1db216294c7f9e8e3"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-15.json",
+          "sha256": "8725d3c40502381a21dda377e500032810c6e55810b7d42e625c781d7d5e6d33"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-16.json",
+          "sha256": "abb98237ee06e41f9e8a84087f48d692f3f515cded10221e1fef79c06864f58f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-17.json",
+          "sha256": "33f21f258e775c25ca6166dbf923175f256840ea0d27c179a366f4a1e162cfa4"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-18.json",
+          "sha256": "826b02a2c76183c25801783247cffbf49d46affbc15b3ddbb677f57d5de1a02f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-19.json",
+          "sha256": "f90ba213dc4808d762addf657b5998e536bcdf3288f55f3cc06013e134fa1106"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-20.json",
+          "sha256": "244cb104ee638edf9725ef9831a919acf81ddf0e8aec5295f573298ad852f3c7"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-21.json",
+          "sha256": "039c3c89afc215eff996c025bfb057b57f6c6de303a93cc9251442ff5ca7be5a"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-22.json",
+          "sha256": "6d45983c9515d378e6f4e5c1c1043b98399ff4699d3821b3565c14e9f99583f8"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-23.json",
+          "sha256": "961d67cc4eda079d910d6762b5f1d39862b120c9298bb4893698a3a6b5f6020e"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-24.json",
+          "sha256": "5b7c4fe1dcde60d39a8b8df79048c46f5609571b35302ce3ec0dcf4f18596ea7"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-25.json",
+          "sha256": "910aaa694bc20f78ab4907914bac2777e2a3486560d6bcdd5cfdfca5e30bf4d3"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-26.json",
+          "sha256": "b300dfe2ef01a13fcd8a084116c73a2e5d34ecc18fd8a13d113f1b42ce62b72a"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-27.json",
+          "sha256": "69dd5dae4d560c25c7103c9b11e8ecad0c233211deb246eea3c80a5f639b5cec"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-28.json",
+          "sha256": "4fd4a38db0e69897bcfa849270889918a5fbad933105ad058c30fb68cea0455c"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-29.json",
+          "sha256": "f214d46627ed046b389685bab16b9056868b7e63d3d24a0e0834feeeac7a4a6f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-30.json",
+          "sha256": "2b4a36dd4154bb4222ffba4e96f0fa02f88441b91355f2d483bd7d39bc6bc110"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-31.json",
+          "sha256": "299610d361f534b579dbbf90b896cba012eec91902ae04b974e3d52918545da0"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-32.json",
+          "sha256": "d3372ea00579c3f5230a0c7688319878f7b31fd3ba5e55c8a0155ad3ff361058"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-33.json",
+          "sha256": "e93524cc8ae0648ddbbb51d30380cd0b7a9a333e869f5f0c35abd68b62661693"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-34.json",
+          "sha256": "1045c97df85d8fe8b02337f3abdb49f8920c77ad9ca552373b0d7a300b7a01d8"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-35.json",
+          "sha256": "f4aea47f4ec89a3873cd14f0da129b550d82da462bc9f8cd10a56e590f4cf6f5"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-36.json",
+          "sha256": "383c098d79e29c52e9604ad6a47c42db0713d14c54db7b1109c68b116ddfb031"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-37.json",
+          "sha256": "f612881a30164239dfca96424476db95e850ef77e7cefc3491a1794786c78463"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-38.json",
+          "sha256": "dae260cc037a6ecd5da7bd9a786cadc9df09ced641075a02889f0052a1bd1782"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-39.json",
+          "sha256": "d0fc0588ad06295193013aaf5d6dc4890319e1e7c76caae1d70867653fa47f9c"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-40.json",
+          "sha256": "2366fc1a670717755a668ff02ec20ed427f7d11b190d91f4627a7496e6fa26fb"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-41.json",
+          "sha256": "1c6ff09bae676c93a17dee499da520e607cd18cd1d7fe27101531ccee2a10ff4"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-42.json",
+          "sha256": "ba33e5b5e452399088b9efb29c605d88d1d11fff394895cfabff315580c60349"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-43.json",
+          "sha256": "d703e81bbc7ef610db5f55d6e9d730c361a7df4b45c0cfe857c1be5781c07d36"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-44.json",
+          "sha256": "0c0ab8771bac06cb62249dce2d978f9d42ca52312103717e40490f6166b61993"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-45.json",
+          "sha256": "d5ad91b5cb8c92d81fc3399ab91a481da99034b3ee01fe5fbdf2e9e6b01436f7"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-46.json",
+          "sha256": "a1f68ffad9f8c2516cbc474112745459021b9eebc83002622b361da904d5b4a4"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-47.json",
+          "sha256": "b3c555fb003eea1f6c837277b985fb49fbd7b11c55ebca71f4e546eb96a2d1fe"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-48.json",
+          "sha256": "2d0450b3ea17242e539569d4b4be0cf28fd036ccb113ec0ab8ad830b9ae915d5"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-2eac8b5678b4/sample-49.json",
+          "sha256": "9e8fad6a226ccbeb720dd0e695d33eac8318ffafe1c1cb541b4b0bbae499b348"
+        }
+      ],
+      "max_ui_tick_gap_ms": 18.381917
+    },
+    {
+      "run": "autonomous-4b93a1949475",
+      "result_path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/results.json",
+      "result_sha256": "4218a98fc0cd2c67df5704791e364021d078d0101c34c1ca6e884277ad8038ae",
+      "method": "Sealed memfd full 39-bit user VA fixed query, one syscall for existence, optional bisection. Exact source order verified for device commit; calibration on owned disposable pages.",
+      "device": {
+        "model": "Pixel 6",
+        "android": "16",
+        "api": "36",
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "selinux": "Enforcing"
+      },
+      "sha256_inputs": {
+        "kclf.kpm": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+        "libpayload.so": "64c49bed5613a5b557a42696fec7ef1656f5a9b68bfcd671718fe1e9fca5bd4d",
+        "libhold.so": "93b75b58af8b565757f4216c7b8af73cad93cf3b924fde0c27ca379ed840751c",
+        "test.apk": "fc98842a90a6f97523c13cc7f8f7fe708018378679a2644d5c8b5c5c615aa82d",
+        "measure.c": "328f9049cab7cdecdcce2de619e330e86bd0d9731ff9d47a34b365346af5438e"
+      },
+      "positive_rounds": 222,
+      "clear_rounds": 169,
+      "incomplete_rounds": 0,
+      "ordinary_conflict_controls": 40,
+      "calibrations": 50,
+      "calibration_wall_us": {
+        "n": 50,
+        "median": 12977.0915,
+        "p95": 28201.09,
+        "max": 32537.638
+      },
+      "cleanup": {
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "kernel_alerts": [],
+      "modes": {
+        "3": {
+          "positive": {
+            "wall_us": {
+              "n": 39,
+              "median": 7901.449,
+              "p95": 10683.391,
+              "max": 13105.713
+            },
+            "cpu_us": {
+              "n": 39,
+              "median": 763.752,
+              "p95": 1890.177,
+              "max": 2046.75
+            },
+            "calls": {
+              "n": 39,
+              "median": 49,
+              "p95": 49,
+              "max": 49
+            },
+            "max_single_syscall_us": 597.412
+          },
+          "clear": {
+            "wall_us": {
+              "n": 67,
+              "median": 50.944,
+              "p95": 159.872,
+              "max": 854.248
+            },
+            "cpu_us": {
+              "n": 67,
+              "median": 27.669,
+              "p95": 100.992,
+              "max": 382.324
+            },
+            "calls": {
+              "n": 67,
+              "median": 1,
+              "p95": 1,
+              "max": 1
+            },
+            "max_single_syscall_us": 764.892
+          }
+        },
+        "5": {
+          "positive": {
+            "wall_us": {
+              "n": 183,
+              "median": 88.135,
+              "p95": 308.024,
+              "max": 1036.458
+            },
+            "cpu_us": {
+              "n": 183,
+              "median": 45.085,
+              "p95": 187.052,
+              "max": 420.613
+            },
+            "calls": {
+              "n": 183,
+              "median": 1,
+              "p95": 1,
+              "max": 1
+            },
+            "max_single_syscall_us": 996.338
+          },
+          "clear": {
+            "wall_us": {
+              "n": 102,
+              "median": 52.491,
+              "p95": 227.376,
+              "max": 956.136
+            },
+            "cpu_us": {
+              "n": 102,
+              "median": 28.096,
+              "p95": 75.358,
+              "max": 189.046
+            },
+            "calls": {
+              "n": 102,
+              "median": 1.0,
+              "p95": 1,
+              "max": 1
+            },
+            "max_single_syscall_us": 436.32
+          }
+        }
+      },
+      "sample_files": [
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-1.json",
+          "sha256": "c2c827189592d0fa2965590a97dbe941873be5c7e2ca2c806f948ef06ac769fb"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-2.json",
+          "sha256": "d70d7cf8cb7ebed68c04ad2e8c2b90f574768912fa3099fdee4b7ac5f1ee4fd6"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-3.json",
+          "sha256": "5edecb544afb8b264ab5cfb62cd85ef938b90b3442775c2c5f3f4cbd0d9494e1"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-4.json",
+          "sha256": "dad8e3d8cb2a35819f8566434bbc437ac004921e7520b48284dfa0ea78d15df3"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-5.json",
+          "sha256": "aee60da077645c859815d4e1d633c813b4019d5beb29859bdf35fa6a659afead"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-6.json",
+          "sha256": "729564eba7978982cabf9faae01867b3a5c04bea7734c7b2acdce8177e41ba22"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-7.json",
+          "sha256": "bc63480946ae5d2f9dcb986442548168746f23d2b9dc5e6fdf8b8592684b720f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-8.json",
+          "sha256": "d47df1564c249809efe92445fab86840f00065ba706e51681085dc9000d2da65"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-9.json",
+          "sha256": "67e59c24ee0b80abb609e27f426031b3c325d377f350196848f5ac90fb2645ba"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-10.json",
+          "sha256": "ce29377ef1def4d0c38fcfaeda95bbd126699d505602ecedec6eef7f00e5467d"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-11.json",
+          "sha256": "cc7282a75d189ac64d15420c4927f596dc96b62903d022a71910621b8df8dca7"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-12.json",
+          "sha256": "4ca99329dc43e236c11ccf9c90e671273a1702754f48088f88dc4dc519b0b240"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-13.json",
+          "sha256": "69306b140784e28e01f26db5e892255ee7bc1b0970db91b6273275b8267dee83"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-14.json",
+          "sha256": "c883694bf4cafcc62c6f883baee33b0363f869da164274ed642161a193096252"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-15.json",
+          "sha256": "09d31bbbb987d44a98cbbaf1c1ef0770a6c6401816594256fc2c6c52c265bbdc"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-16.json",
+          "sha256": "8278905e027eb050de9a4b54953ebc8b55cce0aa069b6cea359cfbd627796d52"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-17.json",
+          "sha256": "fe36f2a15c54d8a4cd1aad46cd4db274164924e95f2c8f7dddd44adce7309049"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-18.json",
+          "sha256": "55d4144bf808c41b515796b6eff1ce79bdd8d485236cbb391a2e8180c2239578"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-19.json",
+          "sha256": "24b08887b2d545753cf4bad9ee001d29688c8b21ceebe8ba8d563be6ee650ddc"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-20.json",
+          "sha256": "308b91a83bcf1fba06064c585f9d91045b58965e3acf9856c2fe447365555542"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-21.json",
+          "sha256": "19b51e870c14d66a43c0d58d54c92358d9d8b0dcd6238300d305851c06069b96"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-22.json",
+          "sha256": "306d086d99f4bb561e14b48b6f38e66099ce3208c82e96d384b0f70650c392be"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-23.json",
+          "sha256": "311d9ddb72caeb02eaf05956b907a4c2689d2baa71cf7ce052ed408ca6411d42"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-24.json",
+          "sha256": "a20b88db8a13913975f213968f3f1b70e8f6a1271d3737e81dbc2585142076b0"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-25.json",
+          "sha256": "434f65fe671256d7de31e64b949539f84d1935697e5cb3458500fe7e6e4f5c6f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-26.json",
+          "sha256": "204c2c9a930d36b20f1e969527f58cb018a9d94286c2a0eb947cb2ddebb1529f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-27.json",
+          "sha256": "89b7eb0201990856a82a2ab95c79687b2d02604873c0c8a7add12201300b2eb6"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-28.json",
+          "sha256": "6ef7e76fba8253b6d8e6e38d62f2ecf2e5d27e36c59795dc8f3f4e373486fb63"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-29.json",
+          "sha256": "7875e2f440760bbcafbda04bfa863ca4fa3f85019c2b8c6446371779beae770a"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-30.json",
+          "sha256": "314588532095e800ba8ab711d311abc3489818031ac67687e97a71ec334f38e9"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-31.json",
+          "sha256": "00801500bbfb6b88589221dc8f8b7d40fc6953845c44251096633b9c4f6d367f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-32.json",
+          "sha256": "32f43a6727d650cd2e3a676cfbe664afc960b5b1bc550fb8320b63e233404d8f"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-33.json",
+          "sha256": "fccaed92c33dc8b83a0ff93f52446c71014ac79c90685b9be5c90ee61be72bf0"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-34.json",
+          "sha256": "042bf9e0206fd35eb293d135bb048e26fc2df9f4a945b87fa910ca05f672b7b0"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-35.json",
+          "sha256": "78e52d4ea1abb387e30682e02f6f01ea2fdf0d112c8213ab77efe884893f55c5"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-36.json",
+          "sha256": "2a4ce576f58d182cf6a70c6698b1d635542191211eee0bdb16f3a40f56d4005c"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-37.json",
+          "sha256": "ad0bce9b916336f3af463e6eb299d7150357208d86a16fe2c57c8ac371f68e02"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-38.json",
+          "sha256": "bc6c0a6340d820fff2793c53ae58023451bf1198fe794a5c5537a28d1b74dc96"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-39.json",
+          "sha256": "885ebd2ef52e87c915b6109d36e4be7e6c70bf0cce98290383e5d81e54961833"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-40.json",
+          "sha256": "e468ba3b0ad1d537d50f97202623ec67bb6a2ccf7cf981685f314474ae4af300"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-41.json",
+          "sha256": "3c6e14987e1efb2ecab246d8114c07df9935773fdfe4e0baf7a97e492fe5dbd5"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-42.json",
+          "sha256": "9a6d161d4217c479174354a9f4134a37b6b287e7d7c3881fba0f5466b5f61606"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-43.json",
+          "sha256": "af73700fff41acbf273dee3e79c752413f7fda2ea9e92f1bb10c1dd810ff6331"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-44.json",
+          "sha256": "3a741ba7c64b8001c529e74554c2c5bdb0e94d34ad4ffc7688c937e3749b7e4e"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-45.json",
+          "sha256": "bc294ff739f5da727e68cbe27f503ed28c790d933ecc83cb78312164f04792e5"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-46.json",
+          "sha256": "f3b234111ca69f2b09422879902502aec1722e21f2cf05790cba8d8945cc3825"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-47.json",
+          "sha256": "fe0369e4840b59d67aae8ea5b997bd5931413fc1b483174160e74e0a9bfd32e8"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-48.json",
+          "sha256": "f19b9c9faeb410e3c5637573c77716f7fec328702562cdf22b81b52117b38f54"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-49.json",
+          "sha256": "b07cd0f84706dee1e8354d3ae26b545e0b099740111937325fd833067fb01c2a"
+        },
+        {
+          "path": "build/app-self-check-autonomous-20261205/autonomous-4b93a1949475/sample-50.json",
+          "sha256": "203560a6176c25de47b1cffd08edecab3ce51385903f81116c157bd1730d795d"
+        }
+      ],
+      "max_ui_tick_gap_ms": 17.964925,
+      "idle_ui": {
+        "ticks": 176,
+        "max_tick_gap_ns": 17939535
+      }
+    }
+  ],
+  "source_files": [
+    {
+      "local_path": "build/app-self-check-autonomous-20261205/device-mmap.c",
+      "url": "https://android.googlesource.com/kernel/common/+/66e758f7d0c0/mm/mmap.c",
+      "sha256": "6a95843185cf43e8ff0a9b8985de7cab4ce648a6d6afe328751d2064e8a91d06"
+    },
+    {
+      "local_path": "build/app-self-check-autonomous-20261205/device-fs.h",
+      "url": "https://android.googlesource.com/kernel/common/+/66e758f7d0c0/include/linux/fs.h",
+      "sha256": "64b09f3ad3ce5b8e146458079905c9b11e2aeab68ba5bd0fe5e458370156b389"
+    },
+    {
+      "local_path": "build/app-self-check-autonomous-20261205/device-memfd.c",
+      "url": "https://android.googlesource.com/kernel/common/+/66e758f7d0c0/mm/memfd.c",
+      "sha256": "578310078bd13f9b26b23e26b48f682dd9b608b7aaac6f97b7d8bffa26b0a4cd"
+    },
+    {
+      "local_path": "build/app-self-check-autonomous-20261205/linux-v6.1-mmap.c",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.1/mm/mmap.c",
+      "sha256": "8850e9523219605b1b78668420c49f79ac04e1d117ca00f510734dab15f82d63"
+    }
+  ],
+  "fixture_files": [
+    {
+      "path": "build/app-self-check-autonomous-20261205/measure.c",
+      "sha256": "328f9049cab7cdecdcce2de619e330e86bd0d9731ff9d47a34b365346af5438e"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/payload.c",
+      "sha256": "2b797ca630c23da23b9a80e2dc25b1bb8c1b49f963abf66305cf576a9f14d51b"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/MainActivity.java",
+      "sha256": "0dabec730f9f2a3f6be7b3c8d29c3ff9611112bed311292583bdd921851d7624"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/CheckReceiver.java",
+      "sha256": "4ff34ee61c9bd0184b6e580e65984918fc11ae4c7d90832cb576c98f8485efc3"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/AndroidManifest.xml",
+      "sha256": "67f589783e8f6cba2207567a2d2925ce43b96da9db898215d76e0104212359b4"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/build.py",
+      "sha256": "05930d4f3e4a25919690e6af0d5053bb0ae5484ca4722376c2b0445de5825f29"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/device_test.py",
+      "sha256": "b0fd23e9fe22fd8339965add0e22340ff03a300153c514d15df8f468240be368"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/profile_test.py",
+      "sha256": "c53e374a0796146c73cebdbf163e3466212dcffa8297cfc1c6673ab269aa3666"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/calibrate.py",
+      "sha256": "60dd90f0cbfa8463cb7f02a897c87782638082a90312e5bba4e275177956c111"
+    },
+    {
+      "path": "build/app-self-check-autonomous-20261205/summarize.py",
+      "sha256": "b98652689cde41ae758bdaee1ef703de56ae1bbffc57ac0f03b01e038e0382b9"
+    }
+  ],
+  "limitations": [
+    "Current binary and exact Pixel 6 kernel only; not all 6.1 or Android kernels.",
+    "Source-order contract and owned canaries required before any arbitrary MAP_FIXED probe.",
+    "Observes the current guard, not universal PTE inventory or proof of malicious code.",
+    "Short payloads were deliberately sampled while resident; no unsynchronized capture-rate claim.",
+    "Dedicated UI timer and mmap churn, not a production workload A/B or a zero-impact proof.",
+    "The clear rounds are correlated controlled observations, not a measured fleet false-positive rate."
+  ],
+  "totals": {
+    "loads": 20,
+    "positive_rounds": 306,
+    "clear_rounds": 318,
+    "ordinary_conflict_controls": 80,
+    "calibrations": 99
+  }
+}

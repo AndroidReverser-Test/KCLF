@@ -4,6 +4,13 @@
 
 ## 未发布 / Unreleased
 
+- 去除 manual+ghost 的 `mmap_region()` 早期失败特征（第三轮）：guard 在返回
+  `EEXIST` 前按内核顺序复现写封印 `EPERM`、`may_expand_vm()` 的 `ENOMEM`
+  （含 `count_vma_pages_range()` 回退）和无普通 VMA 的 memfd
+  `F_SEAL_FUTURE_WRITE` `EPERM`。普通 App 的写封印 memfd 单次范围查询和
+  RLIMIT 探针在 ghost 页上与空洞返回相同错误，真机模式 1/2/5 均为
+  `no_signal_in_range`。已知地址匿名固定映射的 `EEXIST` 仍是固有残余；未新增
+  VMA/fd/线程/syscall。见[早期失败去除](VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)。
 - 去除 manual+ghost 的选址特征（第一轮）：无效 `MAP_TYPE` 的非固定请求不再
   触发 ghost 冲突，由 `do_mmap()` 返回普通空洞的 `EINVAL`；
   `MAP_FIXED`/`MAP_FIXED_NOREPLACE` 只与已安装 PTE 的 extent 冲突，随机 pad

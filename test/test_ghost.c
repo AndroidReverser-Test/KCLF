@@ -11,7 +11,10 @@ static int nalloc, alloc_step, alloc_fail, apply_step, apply_fail, apply_calls;
 static int flushes, dirty_tlb, hooks, hook_calls, hook_fail, old_cb, old_tlb, clean_tables;
 static int area_calls;
 static unsigned long area_flags;
+static int host_expand_fail;
 static u64 last_flush_pages;
+struct host_address_space { int writable; };
+struct host_file { struct host_address_space *mapping; };
 static unsigned char *btf_data;
 static size_t btf_size;
 static unsigned char init_bytes[8192] __attribute__((aligned(65536)));
@@ -115,6 +118,8 @@ static struct vm_area_struct *host_vma_prev(struct mm_struct *m, unsigned long v
 }
 static struct vm_area_struct *kclf_find_vma(struct mm_struct *m, u64 va)
 { struct vm_area_struct *prev; return host_vma_prev(m, va, &prev); }
+static int host_may_expand(struct mm_struct *m, unsigned long flags, unsigned long npages)
+{ (void)flags; (void)npages; assert(m == host_current); return !host_expand_fail; }
 static int host_register(void *n, struct mm_struct *m) { (void)n; assert(m->users); m->count++; return 0; }
 static void host_unregister(void *n, struct mm_struct *m)
 { assert(!ghost_lock); ghost_mm_release(n, m); assert(m->count > 1); m->count--; }
@@ -202,6 +207,8 @@ static void setup(struct mm_struct *m, int page, int old)
     ghost_mm_users_off = offsetof(struct mm_struct, users);
     ghost_vma_mm_off = offsetof(struct vm_area_struct, mm);
     ghost_notifier_ops_off = ghost_tlb_mm_off = 0; ghost_tlb_size = 128;
+    ghost_file_mapping_off = ghost_mapping_writable_off = 0;
+    ghost_may_expand_vm = host_may_expand; host_expand_fail = 0;
     ghost_notifier_register = host_register; ghost_notifier_unregister = host_unregister;
     ghost_vmalloc_to_pfn = host_pfn; ghost_free_pgd = host_free_pgd;
     ghost_tlb_gather = host_gather; ghost_tlb_finish = host_finish;
@@ -366,6 +373,48 @@ static void exercise(int page, int old)
     /* Address selection must not observe the reservation: the kernel's own
      * do_mmap() checks run first and may still reject this request. */
     assert(a.ret==g->vaddr && !area_calls);
+    /* The admission hook must reproduce the failures mmap_region() performs
+     * before do_mas_munmap(): a write-sealed shared mapping is EPERM and an
+     * exhausted RLIMIT_AS/RLIMIT_DATA is ENOMEM, exactly as on a hole.  These
+     * pins are what an address-free fixed request otherwise turns into EEXIST. */
+    {
+        hook_fargs6_t m6;
+        struct host_address_space as={.writable=-1};
+        struct host_file f={.mapping=&as};
+        m6=(hook_fargs6_t){.arg0=(u64)&f,.arg1=g->vaddr,.arg2=page,.arg3=GHOST_VM_SHARED};
+        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-EPERM);
+        as.writable=0;
+        m6=(hook_fargs6_t){.arg0=(u64)&f,.arg1=g->vaddr,.arg2=page,.arg3=GHOST_VM_SHARED};
+        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-EEXIST);
+        host_expand_fail=1;
+        m6=(hook_fargs6_t){.arg1=g->vaddr,.arg2=page};
+        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-ENOMEM);
+        host_expand_fail=0;
+        m6=(hook_fargs6_t){.arg1=g->vaddr,.arg2=page};
+        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-EEXIST);
+        /* The fallback subtracts only the VMA pages that intersect the
+         * request, matching count_vma_pages_range(). */
+        m.vma[0]=(struct vm_area_struct){g->vaddr+2*page,g->vaddr+6*page,&m}; m.nvma=1;
+        assert(ghost_vma_pages(&m,g->vaddr,g->vaddr+4*page)==2);
+        m.nvma=0;
+    }
+    {
+        /* shmem_inode_info has seals before vfs_inode in the validated
+         * layout; the helper must subtract the embedded inode offset. */
+        int fake_fops;
+        struct host_shmem { u32 seals; u32 pad; char inode[8]; } sh;
+        struct host_shmem_file { void *op; void *inode; } fh;
+        memset(&sh,0,sizeof(sh));
+        sh.seals=GHOST_F_SEAL_FUTURE_WRITE;
+        fh=(typeof(fh)){.op=&fake_fops,.inode=sh.inode};
+        ghost_shmem_fops=&fake_fops;
+        ghost_file_op_off=0; ghost_file_inode_off=8;
+        ghost_shmem_seals_off=0; ghost_shmem_inode_off=8;
+        assert(ghost_shmem_future_write(&fh,GHOST_VM_SHARED|GHOST_VM_WRITE));
+        assert(!ghost_shmem_future_write(&fh,GHOST_VM_SHARED));
+        assert(!ghost_shmem_future_write(&fh,GHOST_VM_WRITE));
+        ghost_shmem_fops=0;
+    }
     a=(hook_fargs5_t){.arg1=g->vaddr,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
     /* Uninstalled padding and segment holes carry no PTE and must not collide

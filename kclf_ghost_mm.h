@@ -5,10 +5,27 @@
  * get_unmapped_area/stack/brk guards keep kernel VMA ownership disjoint, and
  * free_pgd_range excludes live ghost windows from page-table reclamation.
  * Fixed mmap requests are not touched during address selection: they must
- * reach do_mmap()'s own permission/type checks unchanged and are stopped only
- * at mmap_region(), right before a VMA would be created. */
+ * reach do_mmap()'s own permission/type checks unchanged.  The guard at
+ * mmap_region() reproduces the remaining failures that the kernel performs
+ * before it would unmap/create a VMA (write seal, may_expand_vm, and the
+ * stable memfd future-write seal), then refuses replacement of an installed
+ * leaf. */
 static int ghost_mm_users_off, ghost_vma_mm_off;
 static int ghost_notifier_ops_off, ghost_tlb_mm_off, ghost_tlb_size, ghost_tlb_old;
+/* mmap_region() rejects a shared writable mapping of a write-sealed file with
+ * EPERM before it unmaps or creates anything.  The final admission guard runs
+ * earlier, at the entry of that function, so it must reproduce the same early
+ * answer for a reservation: otherwise a sealed memfd turns the unmodified
+ * generic failure into a ghost-specific EEXIST and gives address-free
+ * detection.  The same applies to may_expand_vm(), which the kernel evaluates
+ * after the seal check and still before do_mas_munmap().  Both helpers only
+ * act on a conflicting range; requests that do not intersect a reservation
+ * never observe them. */
+static int ghost_file_mapping_off = -1, ghost_mapping_writable_off = -1;
+static int ghost_file_op_off = -1, ghost_file_inode_off = -1;
+static int ghost_shmem_seals_off = -1, ghost_shmem_inode_off = -1;
+static void *ghost_shmem_fops;
+static int (*ghost_may_expand_vm)(struct mm_struct *, unsigned long, unsigned long);
 static u64 ghost_notifier_ops[32];
 static void *ghost_area_hook, *ghost_stack_hook, *ghost_brk_hook, *ghost_free_hook;
 static void *ghost_mmap_hook, *ghost_mmap_inner_hook, *ghost_copy_hook;
@@ -78,6 +95,11 @@ static int ghost_mm_present(struct mm_struct *mm)
 #define GHOST_MAP_SHARED_VALIDATE 0x3UL
 #define GHOST_MAP_FIXED 0x10UL
 #define GHOST_MAP_FIXED_NOREPLACE 0x100000UL
+/* Linux vm_flags and seal values used by the checks between mmap_region()
+ * entry and VMA insertion. */
+#define GHOST_VM_WRITE 0x2UL
+#define GHOST_VM_SHARED 0x8UL
+#define GHOST_F_SEAL_FUTURE_WRITE 0x0010U
 static int ghost_mmap_type_ok(u64 flags)
 {
     u64 type = flags & GHOST_MAP_TYPE_MASK;
@@ -132,6 +154,85 @@ static int ghost_vma_overlap(struct mm_struct *mm, u64 start, u64 end)
     struct vm_area_struct *prev = 0;
     struct vm_area_struct *v = kclf_ks.find_vma_prev(mm, start, &prev);
     return v && kclf_vma_start(v) < end;
+}
+/* mmap_region() starts with:
+ *
+ *   if (file && (vm_flags & VM_SHARED))
+ *           error = mapping_map_writable(file->f_mapping);
+ *
+ * A write-sealed memfd (or any mapping with a denied writable count) therefore
+ * returns EPERM before __mmap_region() is reached.  Reproduce that predicate
+ * from the validated BTF layout so a conflicting ghost range gets the same
+ * EPERM instead of the guard's EEXIST.  Only the sign is needed: an ordinary
+ * hole reaches the same check and returns EPERM.
+ *
+ * i_mmap_writable is an atomic_t updated without the mmap lock.  This is a
+ * read-only observation: a racing F_ADD_SEALS may change the value after the
+ * read, but the guard then only answers EPERM where the kernel could have
+ * answered EPERM too; it never releases an installed leaf. */
+static int ghost_mapping_sealed(void *file, u64 vm_flags)
+{
+    struct address_space *mapping;
+    int writable;
+    if (!file || !(vm_flags & GHOST_VM_SHARED) || ghost_file_mapping_off < 0 ||
+        ghost_mapping_writable_off < 0) return 0;
+    mapping = *(void **)((char *)file + ghost_file_mapping_off);
+    if (!mapping) return 0;
+    writable = __atomic_load_n((int *)((char *)mapping + ghost_mapping_writable_off), __ATOMIC_RELAXED);
+    return writable < 0;
+}
+/* F_SEAL_FUTURE_WRITE is checked later, inside shmem_mmap().  Reproduce its
+ * EPERM for a range without ordinary VMAs: the file handler failure path
+ * unmaps/frees page tables over the failed range and must not be allowed to
+ * touch an unlinked ghost leaf.  Memfd files use shmem_file_operations; other
+ * file types stay on the EEXIST path. */
+static int ghost_shmem_future_write(void *file, u64 vm_flags)
+{
+    void *inode, *info;
+    u32 seals;
+    if (!file || !(vm_flags & GHOST_VM_SHARED) || !(vm_flags & GHOST_VM_WRITE) ||
+        !ghost_shmem_fops || ghost_file_op_off < 0 || ghost_file_inode_off < 0 ||
+        ghost_shmem_seals_off < 0 || ghost_shmem_inode_off <= 0) return 0;
+    if (*(void **)((char *)file + ghost_file_op_off) != ghost_shmem_fops) return 0;
+    inode = *(void **)((char *)file + ghost_file_inode_off);
+    if (!inode) return 0;
+    info = (char *)inode - ghost_shmem_inode_off;
+    seals = __atomic_load_n((u32 *)((char *)info + ghost_shmem_seals_off), __ATOMIC_RELAXED);
+    return !!(seals & GHOST_F_SEAL_FUTURE_WRITE);
+}
+/* The kernel's may_expand_vm() fallback subtracts pages that MAP_FIXED would
+ * unmap.  count_vma_pages_range() is not a resolvable symbol, so walk the same
+ * VMA set under the mmap write lock. */
+static unsigned long ghost_vma_pages(struct mm_struct *mm, u64 start, u64 end)
+{
+    struct vm_area_struct *prev = 0, *v;
+    unsigned long pages = 0, steps = 0;
+    v = kclf_ks.find_vma_prev(mm, start, &prev);
+    while (v) {
+        u64 vs = kclf_vma_start(v), ve = kclf_vma_end(v);
+        if (vs >= end || ++steps > (1UL << 20)) break;
+        if (ve > start) {
+            u64 first = vs > start ? vs : start;
+            u64 last = ve < end ? ve : end;
+            pages += (last - first) >> ghost_shift;
+        }
+        if (ve >= end) break;
+        v = kclf_ks.find_vma_prev(mm, ve, &prev);
+    }
+    return pages;
+}
+/* may_expand_vm() is evaluated after the seal check and before the first
+ * address-space modification.  Calling the kernel helper keeps its RLIMIT_AS /
+ * RLIMIT_DATA and ignore_rlimit_data policy exact, including the MAP_FIXED
+ * fallback that subtracts pages covered by old VMAs. */
+static int ghost_may_expand_fails(struct mm_struct *mm, u64 start, u64 end, u64 vm_flags)
+{
+    unsigned long npages, charged;
+    if (!ghost_may_expand_vm) return 0;
+    npages = (unsigned long)((end - start) >> ghost_shift);
+    if (ghost_may_expand_vm(mm, vm_flags, npages)) return 0;
+    charged = npages - ghost_vma_pages(mm, start, end);
+    return !ghost_may_expand_vm(mm, vm_flags, charged);
 }
 /* Address selection must stay invisible for every fixed request do_mmap() can
  * still reject.  The architecture/file selector runs before the kernel's own
@@ -236,21 +337,67 @@ static void ghost_brk_before(hook_fargs5_t *a, void *unused)
  * file-permission checks and file-operation checks, and is now about to
  * unmap/create a VMA.  Refuse before anything is modified, so an installed
  * leaf is never replaced and an uninstalled page inside the window remains a
- * normal hole.  EEXIST matches what the kernel reports when a
- * MAP_FIXED_NOREPLACE request collides with a real VMA; the reservation has no
- * VMA, so only the installed leaves and this late check can produce it.  It
- * also keeps every request that do_mmap() rejects earlier (EINVAL, EACCES,
- * EOPNOTSUPP, ENODEV) free of ghost-specific errors, because this hook is
- * never reached for them.  Covers a file driver's private get_unmapped_area
- * callback as well. */
+ * normal hole.
+ *
+ * mmap_region() itself can still reject the request before modifying anything:
+ * a shared writable mapping of a write-sealed file gets EPERM from
+ * mapping_map_writable(), and may_expand_vm() can return ENOMEM for
+ * RLIMIT_AS/RLIMIT_DATA.  Both are observable on any ordinary hole, so the
+ * guard must reproduce them instead of answering EEXIST.  Otherwise an
+ * ordinary App can issue one fixed request over a wide address range and use
+ * the differing errno to locate the reservation without knowing any payload
+ * address.  These checks only run for a conflicting range and are exact for a
+ * hole: the seal predicate is the same one the kernel evaluates, and
+ * may_expand_vm() is called with the same count_vma_pages_range() fallback
+ * that MAP_FIXED uses.
+ *
+ * The future-write seal is evaluated after do_mas_munmap() inside shmem_mmap().
+ * For a range without ordinary VMAs that intervening unmap is a no-op, so the
+ * same EPERM can be reproduced before the guard.  Letting the kernel run to
+ * shmem_mmap() is not an option even though it is guaranteed to fail: the VMA
+ * error path calls unmap_region()/free_pgtables() over the failed range and
+ * can zap the reservation's unlinked PTEs.  A range that also contains an
+ * ordinary VMA keeps EEXIST, because proceeding would unmap it before the file
+ * handler fails.
+ *
+ * Anything else the kernel evaluates after do_mas_munmap() (security
+ * accounting, vm_area_alloc, call_mmap for other file types) cannot be
+ * reproduced safely here.  Those remain documented post-mutation residuals;
+ * the documented address-free check targets the generic pre-mutation seal
+ * path. */
 static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
 {
-    u64 start = a->arg1, len = a->arg2;
+    struct mm_struct *mm;
+    u64 start = a->arg1, len = a->arg2, vm_flags = a->arg3;
     int rc;
     (void)unused;
     if (!len || start > ~0UL - len) return;
-    rc = ghost_conflict(kclf_task_mm(current), start, start + len, 0, 0);
-    if (rc) { a->skip_origin = 1; a->ret = (u64)(long)-EEXIST; }
+    mm = kclf_task_mm(current);
+    rc = ghost_conflict(mm, start, start + len, 0, 0);
+    if (!rc) return;
+    a->skip_origin = 1;
+    if (ghost_mapping_sealed((void *)a->arg0, vm_flags)) {
+        a->ret = (u64)(long)-EPERM;
+        return;
+    }
+    if (mm && ghost_may_expand_fails(mm, start, start + len, vm_flags)) {
+        a->ret = (u64)(long)-ENOMEM;
+        return;
+    }
+    /* The future-write seal is evaluated after do_mas_munmap() inside
+     * shmem_mmap().  Do not let the kernel run for a ghost range even though
+     * shmem_mmap() is guaranteed to fail: the VMA error path calls
+     * unmap_region()/free_pgtables() over the failed range, which can zap the
+     * reservation's unlinked PTEs.  Reproduce EPERM here when there is no
+     * ordinary VMA (then nothing in the kernel path would have had a lasting
+     * side effect); a range that also contains a VMA keeps EEXIST because
+     * proceeding would unmap it before the file handler fails. */
+    if (mm && !ghost_vma_overlap(mm, start, start + len) &&
+        ghost_shmem_future_write((void *)a->arg0, vm_flags)) {
+        a->ret = (u64)(long)-EPERM;
+        return;
+    }
+    a->ret = (u64)(long)-EEXIST;
 }
 static void ghost_copy_before(hook_fargs5_t *a, void *unused)
 {
@@ -471,9 +618,15 @@ int kclf_ghost_init(void)
     const char *pfn[] = {"*"};
     const char *region[] = {"file", "u", "u", "u", "u", "list_head"};
     const char *copy[] = {"&vm_area_struct", "u", "u", "u", "&b"};
+    const char *expand[] = {"mm_struct", "u", "u"};
     int release_off;
     u64 tcr = 0;
     kclf_ghost_ok = 0;
+    ghost_file_mapping_off = ghost_mapping_writable_off = -1;
+    ghost_file_op_off = ghost_file_inode_off = -1;
+    ghost_shmem_seals_off = ghost_shmem_inode_off = -1;
+    ghost_shmem_fops = 0;
+    ghost_may_expand_vm = 0;
     if (!kclf_btf_ok || !begin || end <= begin || end - begin > 64 * 1024 * 1024 ||
         kclf_btf_open(&b, (void *)begin, end - begin)) return -EOPNOTSUPP;
     if (kclf_page_size != 4096 && kclf_page_size != 16384 && kclf_page_size != 65536) return -EOPNOTSUPP;
@@ -497,6 +650,22 @@ int kclf_ghost_init(void)
     release_off = kclf_btf_member_range(&b, "mmu_notifier_ops", "release", 8, 8);
     if (ghost_mm_users_off < 0 || ghost_vma_mm_off < 0 ||
         ghost_notifier_ops_off < 0 || ghost_tlb_mm_off < 0 || release_off < 0) return -EOPNOTSUPP;
+    /* Optional early-rejection reconstruction.  A kernel without these BTF
+     * fields keeps the old guard behavior instead of failing VMA-less mode. */
+    ghost_file_mapping_off = kclf_btf_member_range(&b, "file", "f_mapping", 8, 8);
+    ghost_mapping_writable_off = kclf_btf_member_range(&b, "address_space", "i_mmap_writable", 4, 4);
+    if (ghost_file_mapping_off < 0 || ghost_mapping_writable_off < 0)
+        ghost_file_mapping_off = ghost_mapping_writable_off = -1;
+    ghost_file_op_off = kclf_btf_member_range(&b, "file", "f_op", 8, 8);
+    ghost_file_inode_off = kclf_btf_member_range(&b, "file", "f_inode", 8, 8);
+    ghost_shmem_seals_off = kclf_btf_member_range(&b, "shmem_inode_info", "seals", 4, 4);
+    ghost_shmem_inode_off = kclf_btf_member_range(&b, "shmem_inode_info", "vfs_inode", 8, 8);
+    ghost_shmem_fops = (void *)kclf_lookup("shmem_file_operations");
+    if (ghost_file_op_off < 0 || ghost_file_inode_off < 0 || ghost_shmem_seals_off < 0 ||
+        ghost_shmem_inode_off <= 0 || !ghost_shmem_fops) ghost_shmem_fops = 0;
+    ghost_may_expand_vm = (void *)kclf_lookup("may_expand_vm");
+    if (ghost_may_expand_vm && !ghost_btf_func(&b, "may_expand_vm", "b", 3, expand))
+        ghost_may_expand_vm = 0;
     t = kclf_btf_find(&b, "mmu_notifier", 0);
     if (!t || t->size > sizeof(ghosts[0].notifier)) return -EOPNOTSUPP;
     t = kclf_btf_find(&b, "mmu_notifier_ops", 0);
@@ -589,8 +758,10 @@ int kclf_ghost_init(void)
     ghost_reaper_stop = 0;
     kclf_ks.wake_up_process(ghost_reaper);
     kclf_ghost_ok = 1;
-    logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x\n", ghost_shift,
-          ghost_cb_old ? "old" : "new", ghost_tlb_old ? "old" : "new", ghost_notifier_ops_off, ghost_hooks);
+    logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x seal=%d expand=%d future=%d\n",
+          ghost_shift, ghost_cb_old ? "old" : "new", ghost_tlb_old ? "old" : "new",
+          ghost_notifier_ops_off, ghost_hooks, ghost_mapping_writable_off >= 0,
+          ghost_may_expand_vm != 0, ghost_shmem_fops != 0);
     return 0;
 fail:
     ghost_unhook();

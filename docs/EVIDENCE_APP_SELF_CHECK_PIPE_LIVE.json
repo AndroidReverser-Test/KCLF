@@ -1,0 +1,411 @@
+{
+  "as_of": "2026-12-05",
+  "source_commit": "30ed81746ae2d65c5693ab42a19f090dd281e8f6",
+  "kclf_version": "1.7.1",
+  "kpm_sha256": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+  "device": {
+    "model": "Pixel 6",
+    "android": "16",
+    "api": "36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "selinux": "Enforcing"
+  },
+  "page_bytes": 4096,
+  "full_live": {
+    "artifact_dir": "build/app-self-check-pipe-live-20261205/pipe-live-f86d7bed72dd",
+    "harness_completed": true,
+    "module_loaded_before_injection": true,
+    "ghost_enabled": true,
+    "app_package": "org.codex.vmapipelive",
+    "requested_permissions": [],
+    "positive_address_source": "Actual ADR PC and data address supplied by the injected lab payload; controller forwards them as test input.",
+    "summary": {
+      "resident_loads": 6,
+      "transient_loads": 3,
+      "exit_with_live_image": 1,
+      "positive_samples": 59,
+      "positive_text_and_data_checks": 118,
+      "positive_full_round_wall_us": {
+        "count": 59,
+        "median": 25597.616,
+        "p95_nearest_rank": 41587.931,
+        "max": 43882.894
+      },
+      "ordinary_single_mincore_wall_us": {
+        "count": 30,
+        "median": 46.4885,
+        "p95_nearest_rank": 328.491,
+        "max": 760.498
+      },
+      "ordinary_full_round_wall_us": {
+        "count": 30,
+        "median": 35175.2725,
+        "p95_nearest_rank": 53071.573,
+        "max": 62018.961
+      },
+      "quick_only_ui": {
+        "ticks": 176,
+        "max_tick_gap_ns": 17551066
+      },
+      "full_normal_ui": {
+        "ticks": 238,
+        "max_tick_gap_ns": 17931153
+      },
+      "ordinary_interleaving_repeated_false_signature": true,
+      "address_discovery_tested": false,
+      "business_workload_AB_tested": false
+    },
+    "cases": [
+      {
+        "case": "quiet-1",
+        "kind": "resident",
+        "pid": 24024,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 8,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 0,
+        "ui_ticks_during": 54,
+        "ui_max_gap_ms": 17.150879,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "quiet-2",
+        "kind": "resident",
+        "pid": 24155,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 8,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 0,
+        "ui_ticks_during": 55,
+        "ui_max_gap_ms": 17.40743,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "quiet-3",
+        "kind": "resident",
+        "pid": 24274,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 8,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 0,
+        "ui_ticks_during": 54,
+        "ui_max_gap_ms": 17.531982,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "churn-1",
+        "kind": "resident",
+        "pid": 24396,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 8,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 341,
+        "ui_ticks_during": 57,
+        "ui_max_gap_ms": 17.125814,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "churn-2",
+        "kind": "resident",
+        "pid": 24516,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 8,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 342,
+        "ui_ticks_during": 58,
+        "ui_max_gap_ms": 17.793498,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "churn-3",
+        "kind": "resident",
+        "pid": 24635,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 8,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 341,
+        "ui_ticks_during": 58,
+        "ui_max_gap_ms": 16.981811,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "short-1",
+        "kind": "transient",
+        "pid": 24754,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 3,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 0,
+        "ui_ticks_during": 29,
+        "ui_max_gap_ms": 17.203247,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "short-2",
+        "kind": "transient",
+        "pid": 24873,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 3,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 0,
+        "ui_ticks_during": 28,
+        "ui_max_gap_ms": 17.036458,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      },
+      {
+        "case": "short-3",
+        "kind": "transient",
+        "pid": 24995,
+        "uid": 10313,
+        "seccomp": 2,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "positive_rounds": 3,
+        "post_release_rounds": 4,
+        "ordinary_churn_cycles_during": 184,
+        "ui_ticks_during": 30,
+        "ui_max_gap_ms": 17.233195,
+        "empty_ghost_after": true,
+        "sample_times_in_marked_lifetime": true
+      }
+    ],
+    "positive_signature": {
+      "maps_coverage_before_after": [
+        0,
+        0
+      ],
+      "mincore_errno_before_after": [
+        12,
+        12
+      ],
+      "pipe_bytes": 1,
+      "write_only_fd_errno": 13,
+      "dladdr": 0,
+      "neighbors_equal": true
+    },
+    "released_rounds": 36,
+    "released_code_data_checks": 72,
+    "released_signature": {
+      "maps_coverage_before_after": [
+        0,
+        0
+      ],
+      "mincore_errno_before_after": [
+        12,
+        12
+      ],
+      "pipe_errno": 14
+    },
+    "ordinary_control_rounds_counted": 81,
+    "ordinary_control_rounds_counted_source": "without_kpm, kpm_without_injection, full_normal, before each of nine residency/short trials, and restart after resident-process exit",
+    "ordinary_control_candidates": 0,
+    "ordinary_control_observations_inside_positive_samples": 295,
+    "ordinary_candidates_inside_positive_samples": 0,
+    "normal_bionic_unload": [
+      {
+        "phase": "loaded",
+        "complete": 1,
+        "covered": [
+          1,
+          1
+        ],
+        "mincore": 0,
+        "copy": 1,
+        "dladdr": 1
+      },
+      {
+        "phase": "closed",
+        "complete": 1,
+        "covered": [
+          0,
+          0
+        ],
+        "mincore": 12,
+        "copy": -14,
+        "dladdr": 0
+      },
+      {
+        "phase": "later",
+        "complete": 1,
+        "covered": [
+          0,
+          0
+        ],
+        "mincore": 12,
+        "copy": -14,
+        "dladdr": 0
+      }
+    ],
+    "process_exit_backing_reclaimed": true,
+    "controlled_rw_interleaving": {
+      "rounds": 3,
+      "matched_rounds": 3,
+      "repeated_same_page": true
+    },
+    "cleanup": {
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "new_kernel_alerts": []
+  },
+  "ordinary_executable_interleaving": {
+    "artifact_dir": "build/app-self-check-pipe-race-20261205/pipe-live-59df931278d7",
+    "harness_completed": true,
+    "summary": {
+      "fresh_processes": 6,
+      "no_kpm_processes": 3,
+      "kpm_loaded_processes": 3,
+      "controlled_samples": 18,
+      "false_signature_samples": 18,
+      "repeated_same_page_processes": 6,
+      "executed_pc_in_candidate_page": true,
+      "ghost_images_loaded": 0,
+      "ordinary_race_reproduction": true
+    },
+    "method": "A legitimate temporary anonymous RX function executes ADR to produce its current PC, then the private pipe reads one byte at that PC. The mapping is created between maps/mincore and the read, and is destroyed before the second mincore/maps.",
+    "timing_order": [
+      "maps shows hole",
+      "mincore returns ENOMEM",
+      "create a legitimate RW mapping in the fixture-owned gap",
+      "write a three-instruction function and change to RX",
+      "execute function and capture actual PC using ADR",
+      "private pipe copies one byte from the captured PC",
+      "unmap only the fixture-created mapping",
+      "mincore returns ENOMEM",
+      "maps again shows the same hole"
+    ],
+    "same_page_repetitions_per_process": 3,
+    "processes": [
+      {
+        "pid": 25565,
+        "uid": 10314,
+        "kpm_loaded": false,
+        "ghost_backing_zero": true,
+        "repeated_candidate_mask": 16,
+        "complete_rounds": 3,
+        "fresh_pc_in_page_each_round": true
+      },
+      {
+        "pid": 25649,
+        "uid": 10314,
+        "kpm_loaded": false,
+        "ghost_backing_zero": true,
+        "repeated_candidate_mask": 16,
+        "complete_rounds": 3,
+        "fresh_pc_in_page_each_round": true
+      },
+      {
+        "pid": 25722,
+        "uid": 10314,
+        "kpm_loaded": false,
+        "ghost_backing_zero": true,
+        "repeated_candidate_mask": 16,
+        "complete_rounds": 3,
+        "fresh_pc_in_page_each_round": true
+      },
+      {
+        "pid": 25803,
+        "uid": 10314,
+        "kpm_loaded": true,
+        "ghost_backing_zero": true,
+        "repeated_candidate_mask": 16,
+        "complete_rounds": 3,
+        "fresh_pc_in_page_each_round": true
+      },
+      {
+        "pid": 25881,
+        "uid": 10314,
+        "kpm_loaded": true,
+        "ghost_backing_zero": true,
+        "repeated_candidate_mask": 16,
+        "complete_rounds": 3,
+        "fresh_pc_in_page_each_round": true
+      },
+      {
+        "pid": 25957,
+        "uid": 10314,
+        "kpm_loaded": true,
+        "ghost_backing_zero": true,
+        "repeated_candidate_mask": 16,
+        "complete_rounds": 3,
+        "fresh_pc_in_page_each_round": true
+      }
+    ],
+    "scope": "Deterministic legal interleaving reproduces a possible concurrency false positive. Counts describe the control, not a population false-positive rate.",
+    "cleanup": {
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "new_kernel_alerts": []
+  },
+  "conclusion": {
+    "known_ghost_page_confirmation_reproduced": true,
+    "maps_mincore_pipe_repetition_is_specific_to_ghost": false,
+    "adding_a_recent_executed_pc_eliminates_mapping_races": false,
+    "automated_address_discovery_tested": false,
+    "business_workload_performance_acceptance_tested": false,
+    "fit_for_standalone_high_accuracy_alerting": false
+  },
+  "source_and_evidence_sha256": {
+    "build/app-self-check-pipe-live-20261205/pipe-live-f86d7bed72dd/results.json": "28a999c52ecade6a3a41287a34a5c0865c13cf901a101bb8b8d3b8c11874acca",
+    "build/app-self-check-pipe-race-20261205/pipe-live-59df931278d7/results.json": "b83f46619b4d4fc5c3f519df969815a77c67b4a5987b85d8bde9a76264010123",
+    "build/app-self-check-pipe-live-20261205/measure.c": "8b3dc20b6092f2801400b125730005d66feaad8cbe6f25493e982985692e662f",
+    "build/app-self-check-pipe-live-20261205/payload.c": "2439efd59ed3d095c3dab0a811a2b27c73b22b4aabebbbe6662f19d8a66644c4",
+    "build/app-self-check-pipe-live-20261205/ordinary.c": "3ad7512874e4366ecb37eeb9e527e756c2d6ded2b4a25ba137ba58327dd5a69d",
+    "build/app-self-check-pipe-live-20261205/MainActivity.java": "a387606604bbcce4fd738b41dc57276436b803edf5a68872e3929f26472beb86",
+    "build/app-self-check-pipe-live-20261205/CheckReceiver.java": "b942aaf343891e216a0d7b7a40961f8f1b04f043859001560296512c5a78d302",
+    "build/app-self-check-pipe-live-20261205/AndroidManifest.xml": "37b90ff51d174269a3634a54c82c74217e29a73791de8585a1e17c0ff9f6f0de",
+    "build/app-self-check-pipe-live-20261205/build.py": "82c664dc477ec28c826f3908491ebd5cb47548528f4f5bf3260b01827466f62e",
+    "build/app-self-check-pipe-live-20261205/device_test.py": "8d247cc8101c8f0279250445a11f1181136d5d06f6ec93d50c8c882ca200be20",
+    "build/app-self-check-pipe-live-20261205/test.apk": "1cdaa2a5319b7927ec347cbd6fa45dc986d14817f7af389bb30a97f80c22af96",
+    "build/app-self-check-pipe-race-20261205/measure.c": "4205ba56af8be8cd85fadc82b1655aaca7a1776f13b86b4f9c739f0c43113acd",
+    "build/app-self-check-pipe-race-20261205/payload.c": "2439efd59ed3d095c3dab0a811a2b27c73b22b4aabebbbe6662f19d8a66644c4",
+    "build/app-self-check-pipe-race-20261205/ordinary.c": "3ad7512874e4366ecb37eeb9e527e756c2d6ded2b4a25ba137ba58327dd5a69d",
+    "build/app-self-check-pipe-race-20261205/MainActivity.java": "a387606604bbcce4fd738b41dc57276436b803edf5a68872e3929f26472beb86",
+    "build/app-self-check-pipe-race-20261205/CheckReceiver.java": "b942aaf343891e216a0d7b7a40961f8f1b04f043859001560296512c5a78d302",
+    "build/app-self-check-pipe-race-20261205/AndroidManifest.xml": "37b90ff51d174269a3634a54c82c74217e29a73791de8585a1e17c0ff9f6f0de",
+    "build/app-self-check-pipe-race-20261205/build.py": "82c664dc477ec28c826f3908491ebd5cb47548528f4f5bf3260b01827466f62e",
+    "build/app-self-check-pipe-race-20261205/device_test.py": "d0a93e65e90131e1d8587ae18f3df2f39f1b682942987ab3b8d95a110d6f7675",
+    "build/app-self-check-pipe-race-20261205/test.apk": "68e961b29a3d57138a1a1874783e2ceb8aa4a24db08bdac1a8a62e8ebf88160a"
+  }
+}

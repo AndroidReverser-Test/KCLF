@@ -5,6 +5,14 @@
 映射方式。上一轮的无效类型/未安装页加固见
 [VMA-less 选址特征去除](VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)。
 
+**后续检测复核（同日）：** 下文列出的旧探针失效结果仍成立，但“残余仅限普通空洞上会成功的请求”需要收窄。当前 Pixel 内核在 `mmap_region` 内、解除映射之前检查写封印；`F_SEAL_WRITE` memfd 的共享可写固定请求在正常范围返回 EPERM，在现有 ghost guard 处返回 EEXIST。该路径已完成不输入载荷地址的 App 真机验证；它有严格的内核顺序条件，不能在未知内核上直接使用 MAP_FIXED。[完整分析与 20 次新加载测试](VMA_LESS_APP_SELF_CHECK_AUTONOMOUS.md)
+
+**第三轮注记（2026-12-05）：** 写封印 `EPERM`、`may_expand_vm()` 的
+`ENOMEM` 和无普通 VMA 的 memfd `F_SEAL_FUTURE_WRITE` `EPERM` 已由 guard
+在返回 `EEXIST` 前复现。真机模式 1/2/5 在 ghost 驻留时均为
+`no_signal_in_range`，356 个空洞全部 `EPERM`。已知地址匿名固定映射的
+`EEXIST` 仍是固有残余。见[早期失败去除](VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)。
+
 ## 结论
 
 [加固版 App 自检](VMA_LESS_APP_SELF_CHECK_AFTER_REMOVAL.md) 用**只写文件描述符**

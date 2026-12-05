@@ -1,0 +1,301 @@
+{
+  "as_of": "2026-12-05",
+  "kclf_version": "1.7.1",
+  "source_commit": "30ed81746ae2d65c5693ab42a19f090dd281e8f6",
+  "local_and_archived_kpm_sha256": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+  "device": {
+    "device": "Pixel 6",
+    "android": "16",
+    "api": "36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "selinux": "Enforcing"
+  },
+  "fresh_controls": {
+    "package": "org.codex.selfviewcheck.d1205p7",
+    "manifest_permissions_requested": [],
+    "management": "Read-only inventory at beginning and end did not list kclf. The temporary test APK was removed.",
+    "cases_in_bit_order": ["native_pc", "ordinary_rw", "anonymous_rx_not_executed", "prot_none", "released_page"],
+    "method": "Three fresh app processes, 12 rounds each, worker at Android background priority. Separate timing of one mincore for a native PC, then two full maps reads bracketing five single-page mincore/one-byte pipe checks. Monotonic wall times; 30 ms between rounds excluded; p95 is nearest rank.",
+    "summary": {
+      "fresh_processes": 3,
+      "attempted_rounds": 36,
+      "complete_rounds_with_stable_hole": 36,
+      "rounds_with_all_five_expected_controls": 36,
+      "candidates_in_controls": 0,
+      "normal_pc_mincore_successes": 36,
+      "normal_pc_mincore_wall_ns": {
+        "minimum": 6958,
+        "median": 21383.0,
+        "p95_nearest_rank": 39592,
+        "maximum": 40486
+      },
+      "full_round_wall_us": {
+        "minimum": 13736,
+        "median": 24501.0,
+        "p95_nearest_rank": 32952,
+        "maximum": 34980
+      },
+      "five_address_checks_wall_us": {
+        "minimum": 55,
+        "median": 88.5,
+        "p95_nearest_rank": 372,
+        "maximum": 447
+      },
+      "maps_row_count_range": [2272, 2275]
+    },
+    "processes": [
+      {
+        "pid": 23152,
+        "uid": 10311,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "seccomp": 2,
+        "page_bytes": 4096,
+        "dladdr_found_mask": 1,
+        "patterns": [
+          {
+            "rounds": 12,
+            "complete": true,
+            "vma_mask_before_after": [15, 15],
+            "executable_mask_before_after": [5, 5],
+            "hole_neighbors_stable": true,
+            "mincore_rc_or_negative_errno": [0, 0, 0, 0, -12],
+            "pipe_count_or_negative_errno": [1, 1, 1, -14, -14],
+            "single_pc_mincore_rc": 0
+          }
+        ],
+        "timings": {
+          "single_pc_mincore_ns": [6958, 19165, 22380, 20304, 15096, 15421, 23072, 22136, 13346, 27019, 38737, 18880],
+          "five_checks_us": [56, 63, 83, 75, 55, 61, 76, 65, 447, 90, 372, 91],
+          "two_maps_and_five_checks_us": [14395, 14788, 20369, 34980, 19107, 13736, 15805, 23342, 23492, 26232, 25658, 24345]
+        }
+      },
+      {
+        "pid": 23231,
+        "uid": 10311,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "seccomp": 2,
+        "page_bytes": 4096,
+        "dladdr_found_mask": 1,
+        "patterns": [
+          {
+            "rounds": 12,
+            "complete": true,
+            "vma_mask_before_after": [15, 15],
+            "executable_mask_before_after": [5, 5],
+            "hole_neighbors_stable": true,
+            "mincore_rc_or_negative_errno": [0, 0, 0, 0, -12],
+            "pipe_count_or_negative_errno": [1, 1, 1, -14, -14],
+            "single_pc_mincore_rc": 0
+          }
+        ],
+        "timings": {
+          "single_pc_mincore_ns": [8057, 14770, 22583, 37394, 14526, 40486, 19369, 24861, 32919, 24659, 32714, 36866],
+          "five_checks_us": [83, 76, 95, 142, 85, 105, 99, 96, 92, 87, 115, 107],
+          "two_maps_and_five_checks_us": [20955, 20812, 25259, 32952, 24671, 25781, 24657, 25950, 25405, 25206, 32141, 32711]
+        }
+      },
+      {
+        "pid": 23257,
+        "uid": 10311,
+        "debuggable": false,
+        "domain": "untrusted_app",
+        "seccomp": 2,
+        "page_bytes": 4096,
+        "dladdr_found_mask": 1,
+        "patterns": [
+          {
+            "rounds": 12,
+            "complete": true,
+            "vma_mask_before_after": [15, 15],
+            "executable_mask_before_after": [5, 5],
+            "hole_neighbors_stable": true,
+            "mincore_rc_or_negative_errno": [0, 0, 0, 0, -12],
+            "pipe_count_or_negative_errno": [1, 1, 1, -14, -14],
+            "single_pc_mincore_rc": 0
+          }
+        ],
+        "timings": {
+          "single_pc_mincore_ns": [10091, 14119, 14526, 17538, 20589, 36214, 20630, 33936, 14608, 39592, 33244, 38859],
+          "five_checks_us": [193, 71, 76, 98, 88, 89, 88, 88, 89, 92, 86, 94],
+          "two_maps_and_five_checks_us": [17079, 18877, 19802, 24252, 24945, 23553, 25339, 25588, 23484, 27733, 24061, 26644]
+        }
+      }
+    ]
+  },
+  "ordinary_library_unload": {
+    "description": "Regular bionic dlopen/dlsym/call/dlclose on an ordinary library bundled in the benign APK. Captured an actual PC inside the function while loaded; reused only its numeric address after dlclose. 'later' is a second check following 30 ms of sleep.",
+    "trials": [
+      {
+        "pid": 23468,
+        "uid": 10312,
+        "debuggable": false,
+        "phases": [
+          {
+            "phase": "loaded",
+            "complete": 1,
+            "views": [1, 1],
+            "exec": [1, 1],
+            "neighbors": 1,
+            "min": 0,
+            "copied": 1,
+            "registered": 1
+          },
+          {
+            "phase": "closed",
+            "complete": 1,
+            "views": [0, 0],
+            "exec": [0, 0],
+            "neighbors": 1,
+            "min": -12,
+            "copied": -14,
+            "registered": 0
+          },
+          {
+            "phase": "later",
+            "complete": 1,
+            "views": [0, 0],
+            "exec": [0, 0],
+            "neighbors": 1,
+            "min": -12,
+            "copied": -14,
+            "registered": 0
+          }
+        ]
+      },
+      {
+        "pid": 23503,
+        "uid": 10312,
+        "debuggable": false,
+        "phases": [
+          {
+            "phase": "loaded",
+            "complete": 1,
+            "views": [1, 1],
+            "exec": [1, 1],
+            "neighbors": 1,
+            "min": 0,
+            "copied": 1,
+            "registered": 1
+          },
+          {
+            "phase": "closed",
+            "complete": 1,
+            "views": [0, 0],
+            "exec": [0, 0],
+            "neighbors": 1,
+            "min": -12,
+            "copied": -14,
+            "registered": 0
+          },
+          {
+            "phase": "later",
+            "complete": 1,
+            "views": [0, 0],
+            "exec": [0, 0],
+            "neighbors": 1,
+            "min": -12,
+            "copied": -14,
+            "registered": 0
+          }
+        ]
+      },
+      {
+        "pid": 23529,
+        "uid": 10312,
+        "debuggable": false,
+        "phases": [
+          {
+            "phase": "loaded",
+            "complete": 1,
+            "views": [1, 1],
+            "exec": [1, 1],
+            "neighbors": 1,
+            "min": 0,
+            "copied": 1,
+            "registered": 1
+          },
+          {
+            "phase": "closed",
+            "complete": 1,
+            "views": [0, 0],
+            "exec": [0, 0],
+            "neighbors": 1,
+            "min": -12,
+            "copied": -14,
+            "registered": 0
+          },
+          {
+            "phase": "later",
+            "complete": 1,
+            "views": [0, 0],
+            "exec": [0, 0],
+            "neighbors": 1,
+            "min": -12,
+            "copied": -14,
+            "registered": 0
+          }
+        ]
+      }
+    ]
+  },
+  "older_positive_captures_same_binary": {
+    "app_archive": "build/app-self-check-after-f3f9ff73",
+    "app_trials": [
+      {
+        "trial": 1,
+        "marked_live_ghost": true,
+        "constructor_reported_function_in_image": true,
+        "maps_rows": 2523,
+        "vmas_covering_function": 0,
+        "vmas_intersecting_image": 0,
+        "write_only_fd_calls_per_sample": [8, 8],
+        "write_only_fd_candidates": 0
+      },
+      {
+        "trial": 2,
+        "marked_live_ghost": true,
+        "constructor_reported_function_in_image": true,
+        "maps_rows": 2520,
+        "vmas_covering_function": 0,
+        "vmas_intersecting_image": 0,
+        "write_only_fd_calls_per_sample": [8, 8],
+        "write_only_fd_candidates": 0
+      },
+      {
+        "trial": 3,
+        "marked_live_ghost": true,
+        "constructor_reported_function_in_image": true,
+        "maps_rows": 2527,
+        "vmas_covering_function": 0,
+        "vmas_intersecting_image": 0,
+        "write_only_fd_calls_per_sample": [8, 8],
+        "write_only_fd_candidates": 0
+      }
+    ],
+    "native_archive": "build/kclf-probe-130b3e885091",
+    "known_address_native_runs": 2,
+    "matrix_order": ["hole", "ghost_text", "ghost_data"],
+    "native_return_or_errno": {
+      "wo_private": [13, 13, 13],
+      "ro_shared_write": [13, 13, 13],
+      "ro_shared_write_validate": [95, 95, 95],
+      "ro_shared": ["success", 17, 17],
+      "ro_private": ["success", 17, 17],
+      "anon_private": ["success", 17, 17],
+      "anon_invalid_type": [22, 22, 22]
+    }
+  },
+  "limits": ["The archive records an address supplied by the constructor, not a PC found by an application sampler.", "The proposed one-byte check was exercised on ordinary app controls only. No live ghost-positive pipe trial.", "Background sample wall times are not business latency. No product A/B, population false-positive rate or field recall was measured."],
+  "local_raw_input_sha256": {
+    "build/app-self-check-fixed-order-controls-20261205/benign-controls.json": "ec69a3968813aa95c2c0669634e0893f2d23dc2a317ddb98fdf8f5763344aae6",
+    "build/app-self-check-fixed-order-controls-20261205/unload-controls.json": "d86b6b7b33d4f8942a7a7ef361c29928ddbaf9d07a2cc92f740ae046d65c08d7",
+    "build/app-self-check-after-f3f9ff73/results.json": "4797125611f7c24c0eec8d2331123693d031845eb2908de36a9758d0905136bc",
+    "build/app-self-check-after-f3f9ff73/trial-1-maps.txt": "0a627da2dd783d78ee0ddbf37948d8eb1c70056ac45415059db71d141919e82b",
+    "build/app-self-check-after-f3f9ff73/trial-2-maps.txt": "33ac163a2f887e2c04463de1d80dc173f07c968d12b820d02eb7e3402d22edf5",
+    "build/app-self-check-after-f3f9ff73/trial-3-maps.txt": "e34cbd43e71a134a33ec0f43c5cecc78e85d50007848fe8199935b02ef37c433",
+    "build/kclf-probe-130b3e885091/probe-1.txt": "8b71db19b0c759145fc26ba1d22a0d800104f8a74d3294d1b07a5f890af59364",
+    "build/kclf-probe-130b3e885091/probe-2.txt": "64d340445a90a8166f1e9ee03e77564f9e1fd68427146a7bdba32f624fcd1039"
+  }
+}

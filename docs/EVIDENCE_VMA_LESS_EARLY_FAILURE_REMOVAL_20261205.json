@@ -1,0 +1,149 @@
+{
+  "date": "2026-12-05",
+  "scope": "manual backend + ghost=on",
+  "baseline": {
+    "version": "1.7.1",
+    "previous_kpm_sha256": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+    "finding": "docs/VMA_LESS_APP_SELF_CHECK_AUTONOMOUS.md"
+  },
+  "artifact": {
+    "path": "kclf.kpm",
+    "bytes": 263992,
+    "sha256": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd"
+  },
+  "sources": {
+    "kclf_ghost_mm.h": {
+      "bytes": 39734,
+      "sha256": "b960b6bd047839967cdb447cbe488b8b15777236a852c2a7bae85f2619a773b7"
+    },
+    "test/test_ghost.c": {
+      "bytes": 28908,
+      "sha256": "d5796d5292698d6fbbc9c5d56d968d02036d25c217aed592b1fd169bef665a08"
+    }
+  },
+  "device": {
+    "model": "Pixel 6 (oriole)",
+    "android": "16 / API 36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "page_size": 4096,
+    "user_va_bits": 39,
+    "user_limit": "0x8000000000",
+    "selinux": "Enforcing",
+    "kernelpatch": "0.12.0"
+  },
+  "native_fixture": {
+    "run": "build/sealprobe-20261205/kclf-seal-8b39b97e3376",
+    "passed": true,
+    "results_json_sha256": "c760bc860bd881638c8ce8053fc96df3774842b79c96b9d59e638bb4b6ad154a",
+    "results_txt_sha256": "b4f7fce5d3bf0592198940b05bc3b11556929cfad7a3536382726cfd05714dbb",
+    "observations": {
+      "sealed_memfd": {
+        "hole_noreplace_errno": 1,
+        "hole_fixed_errno": 1,
+        "installed_leaf_noreplace_errno": 1,
+        "installed_leaf_fixed_errno": 1,
+        "full_profile_fixed_errno": 1,
+        "anonymous_known_leaf_noreplace_errno": 17,
+        "anonymous_known_leaf_fixed_errno": 17
+      },
+      "rlimit_as": {
+        "hole_errno": 12,
+        "installed_leaf_errno": 12,
+        "full_profile_errno": 12,
+        "hole_after_restore": "success"
+      },
+      "future_write": {
+        "hole_noreplace_errno": 1,
+        "hole_fixed_errno": 1,
+        "installed_leaf_noreplace_errno": 1,
+        "installed_leaf_fixed_errno": 1
+      }
+    }
+  },
+  "app_fixture": {
+    "package": "org.codex.vmaautocheck",
+    "input": "count, pause_ms, mode only; no payload address",
+    "resident_image": {
+      "backend": "ghost=yes",
+      "path": "libpayload.so",
+      "ghost_bytes_during_sampling": 32768,
+      "images_txt_sha256": "06ac4651ddfd5772f43efe985b0853c0f2c1ca05c3fc42a4fd407cca6f25716c"
+    },
+    "samples": [
+      {
+        "mode": 1,
+        "file": "build/sealprobe-20261205/app-no-signal/sample-2.json",
+        "sha256": "d1cb984d91e078d14fd09c3a2bb4fc6f27ef797f3e80fa3752983bd34bfeefa1",
+        "state": "no_signal_in_range",
+        "gaps": 356,
+        "calls_per_sample": 356,
+        "eperm_per_sample": 356,
+        "eexist_total": 0
+      },
+      {
+        "mode": 2,
+        "file": "build/sealprobe-20261205/app-no-signal/sample-3.json",
+        "sha256": "0d1db7a6e732e165f31abbea5142e90720ca0998a22dce7ae3ca336c6a824394",
+        "state": "no_signal_in_range",
+        "root_errno": 1,
+        "calls_per_sample": 1,
+        "eexist_total": 0
+      },
+      {
+        "mode": 5,
+        "file": "build/sealprobe-20261205/app-no-signal/sample-4.json",
+        "sha256": "9765da3512617ee81aa1854897009cdafc4e93ee1bb4f4b2069dd327bf535271",
+        "state": "no_signal_in_range",
+        "root_errno": 1,
+        "calls_per_sample": 1,
+        "eexist_total": 0
+      }
+    ],
+    "calibration": {
+      "ok": true,
+      "range_errno": [17, 1],
+      "release_matches_lab": true
+    },
+    "cleanup": {
+      "ghost_bytes": 0,
+      "ghost_busy": 0,
+      "quiesce": "idle",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "selinux": "Enforcing",
+      "kernel_alerts": []
+    }
+  },
+  "allocator_regression": {
+    "run": "build/kclf-memory-3694fe3741d8",
+    "passed": true,
+    "results_json_sha256": "f8b9b9ee79162fe3534ea722c059247b5fcb665e8e564d78d939dd25ea00c85d",
+    "repeat": 2,
+    "threads": 4,
+    "rounds": 16,
+    "payload_result": "MEMORY failed=0",
+    "ghost_bytes_after_each_round": 0,
+    "vm_pte_kib_after_each_round": [100, 100],
+    "boot_id_unchanged": true,
+    "selinux_unchanged": true,
+    "kernel_alerts": []
+  },
+  "host": {
+    "suites": 23,
+    "passed": true,
+    "new_ghost_assertions": [
+      "write-sealed mapping -> EPERM; restored writable count -> EEXIST",
+      "may_expand_vm failure -> ENOMEM; success -> EEXIST",
+      "count_vma_pages_range fallback clips VMA intersection to 2 pages",
+      "shmem seals/vfs_inode/f_op helper layout"
+    ]
+  },
+  "residuals": [
+    "anonymous or readable-fd fixed mappings that would succeed on a hole still return EEXIST on an installed leaf",
+    "future-write request ranges that also contain ordinary VMAs return EEXIST",
+    "file-specific failures after do_mas_munmap (e.g. ashmem) are not reconstructed",
+    "arch_validate_flags/MTE is not reconstructed; current Pixel 6 has no MTE",
+    "missing may_expand_vm/shmem_file_operations/BTF fields fall back to the previous guard behavior",
+    "known-address mincore/hint/stack/brk/copy_vma residuals are unchanged"
+  ]
+}
