@@ -177,6 +177,10 @@ int kclf_sym_lookup_all(void)
     if (!kclf_ks.vmalloc) kclf_ks.vmalloc = (typeof(kclf_ks.vmalloc))kclf_lookup("vmalloc_noprof");
     if (!kclf_ks.vmalloc && !missing) missing = "vmalloc/vmalloc_noprof";
     KCLF_KS(vfree, "vfree");
+    /* Optional: zero-filled kernel alias for the VMA-less backend.  Without it
+     * the backend stays off rather than exposing uninitialized pages. */
+    kclf_ks.vzalloc = (typeof(kclf_ks.vzalloc))kclf_lookup("vzalloc");
+    if (!kclf_ks.vzalloc) kclf_ks.vzalloc = (typeof(kclf_ks.vzalloc))kclf_lookup("vzalloc_noprof");
     kclf_ks.vfs_llseek = (typeof(kclf_ks.vfs_llseek))kclf_lookup("vfs_llseek");
     KCLF_KS(vm_mmap, "vm_mmap");
     KCLF_KS(vm_munmap, "vm_munmap");
@@ -184,6 +188,11 @@ int kclf_sym_lookup_all(void)
     /* Some Android LTO kernels inline find_vma but retain this exact-name
      * accessor. It has the same next-VMA semantics plus an output argument. */
     kclf_ks.find_vma_prev = (typeof(kclf_ks.find_vma_prev))kclf_lookup("find_vma_prev");
+    /* Optional VMA-less page-table installer.  Its callback ABI is validated
+     * against BTF before it is used; a missing or unverifiable entry only keeps
+     * the framework on the VMA-based mapping layout. */
+    kclf_ks.apply_to_page_range =
+        (typeof(kclf_ks.apply_to_page_range))kclf_lookup("apply_to_page_range");
     KCLF_KS(filp_open, "filp_open");
     KCLF_KS(kernel_read, "kernel_read");
     /* Optional tmp-path backing. Compatibility validation gates their use. */
@@ -214,6 +223,11 @@ int kclf_sym_lookup_all(void)
     kclf_ktime_get = (typeof(kclf_ktime_get))kclf_lookup("ktime_get");
     kclf_ks.down_read = (typeof(kclf_ks.down_read))kclf_lookup("down_read");
     kclf_ks.up_read = (typeof(kclf_ks.up_read))kclf_lookup("up_read");
+    /* Optional: the VMA-less backend installs entries itself and therefore
+     * needs the write side of the same rwsem.  down_write/up_write are exported
+     * on every supported kernel; mmap_write_lock may be inlined away. */
+    kclf_ks.down_write = (typeof(kclf_ks.down_write))kclf_lookup("down_write");
+    kclf_ks.up_write = (typeof(kclf_ks.up_write))kclf_lookup("up_write");
     kclf_ks.mmap_read_lock = (typeof(kclf_ks.mmap_read_lock))kclf_lookup("mmap_read_lock");
     kclf_ks.mmap_read_unlock = (typeof(kclf_ks.mmap_read_unlock))kclf_lookup("mmap_read_unlock");
     kclf_ks.msleep = (typeof(kclf_ks.msleep))kclf_lookup("msleep");
@@ -362,7 +376,8 @@ static int kclf_slot_reclaimable(struct kclf_req *r)
     if (state != KCLF_DONE && state != KCLF_FAILED && state != KCLF_CANCELLED) return 0;
     /* Completion must precede the FINAL reference check: RUNNING/0 can race
      * newly queued cleanup publishing finished=1 while still in its callback. */
-    return !r->map_addr && !r->busy && !r->completing && !__atomic_load_n(&r->pending, __ATOMIC_ACQUIRE);
+    return !r->map_addr && !r->code_addr && !r->map_ghost && !r->code_ghost &&
+           !r->busy && !r->completing && !__atomic_load_n(&r->pending, __ATOMIC_ACQUIRE);
 }
 
 static struct kclf_req *kclf_slot_alloc(void)
@@ -473,6 +488,20 @@ void kclf_fail(struct kclf_req *r, int state, int stage, long err, const char *f
 #define KCLF_WPHASE_ROLLBACK 4
 
 static struct task_struct *kclf_worker_task;
+static struct pid *kclf_worker_pid;
+static int kclf_worker_stop_requested;
+
+/* A retained PID, unlike a raw task pointer or a flag in the thread function,
+ * proves that the thread has returned to permanent kernel exit code. */
+int kclf_thread_alive(struct pid *pid)
+{
+    int alive;
+    if (!pid) return 0;
+    kclf_rcu_read_lock();
+    alive = kclf_ks.pid_task(pid, 0) != 0;
+    kclf_rcu_read_unlock();
+    return alive;
+}
 static int kclf_worker_ok;
 
 int kclf_worker_available(void)
@@ -715,12 +744,10 @@ static void kclf_worker_rollback(struct kclf_req *r)
         kclf_io_tgid = 0;
         kclf_ks.mmput(mm);
     } else {
-        /* The address space is gone; its mappings went with it. */
+        /* Task identity no longer matches. The old mm may still be shared;
+         * transfer its handles to notifier/reaper ownership. */
         kclf_manual_abandon(r);
-        r->map_addr = 0;
-        r->map_len = 0;
-        r->code_addr = 0;
-        r->code_len = 0;
+        kclf_exec_orphan(r);
         __atomic_store_n(&r->finished, 1, __ATOMIC_RELEASE);
     }
 }
@@ -728,7 +755,8 @@ static void kclf_worker_rollback(struct kclf_req *r)
 static int kclf_worker_fn(void *arg)
 {
     (void)arg;
-    while (!kclf_ks.kthread_should_stop()) {
+    while (!__atomic_load_n(&kclf_worker_stop_requested, __ATOMIC_ACQUIRE) &&
+           !kclf_ks.kthread_should_stop()) {
         struct kclf_req *r = 0;
 
         if (kclf_worker_rollback_take(&r)) {
@@ -761,12 +789,16 @@ int kclf_worker_init(void)
     if (!kclf_ks.kthread_create_on_node || !kclf_ks.wake_up_process || !kclf_ks.kthread_should_stop ||
         !kclf_ks.kthread_stop || !kclf_ks.kthread_use_mm || !kclf_ks.kthread_unuse_mm || !kclf_ks.mmput ||
         !kclf_ks.mmput_async || !kclf_ks.get_task_cred || !kclf_ks.access_remote_vm ||
-        !kclf_ks.override_creds || !kclf_ks.revert_creds || !kclf_ks.put_cred || !kclf_ks.msleep)
+        !kclf_ks.override_creds || !kclf_ks.revert_creds || !kclf_ks.put_cred || !kclf_ks.msleep ||
+        !kclf_ks.get_task_pid)
         return -EOPNOTSUPP;
     /* kthread creation waits for kthreadd. Only module initialization is a
      * sleepable lifecycle boundary on legacy KP; ctl0 may hold host RCU. */
     task = kclf_ks.kthread_create_on_node(kclf_worker_fn, 0, -1 /* NUMA_NO_NODE */, "kclf-prep");
     if (!task || (unsigned long)task >= (unsigned long)-4095) return task ? (int)(long)task : -ENOMEM;
+    kclf_worker_pid = kclf_ks.get_task_pid(task, 0);
+    if (!kclf_worker_pid) { kclf_ks.kthread_stop(task); return -ESRCH; }
+    kclf_worker_stop_requested = 0;
     kclf_worker_task = task;
     kclf_worker_ok = 1;
     kclf_ks.wake_up_process(task);
@@ -779,9 +811,22 @@ void kclf_worker_shutdown(void)
     struct task_struct *task = kclf_worker_task;
 
     kclf_worker_ok = 0;
-    if (!task) return;
     kclf_worker_task = 0;
-    if (kclf_ks.kthread_stop) (void)kclf_ks.kthread_stop(task);
+    if (task && kclf_ks.kthread_stop) (void)kclf_ks.kthread_stop(task);
+    if (kclf_worker_pid && !kclf_thread_alive(kclf_worker_pid)) {
+        kclf_ks.put_pid(kclf_worker_pid);
+        kclf_worker_pid = 0;
+    }
+}
+
+static int kclf_worker_quiesce(void)
+{
+    kclf_worker_ok = 0;
+    kclf_worker_task = 0; /* no submissions remain; never wake a dying task */
+    __atomic_store_n(&kclf_worker_stop_requested, 1, __ATOMIC_RELEASE);
+    if (kclf_thread_alive(kclf_worker_pid)) return 1;
+    if (kclf_worker_pid) { kclf_ks.put_pid(kclf_worker_pid); kclf_worker_pid = 0; }
+    return 0;
 }
 
 int kclf_worker_submit(struct kclf_req *r)
@@ -1320,7 +1365,7 @@ static long kclf_cmd_inject(char *tok[], int ntok, char *out, int outlen, int *o
         return -EOPNOTSUPP;
     }
     if (ntok < 3) {
-        *off += kclf_scnprintf(out + *off, outlen - *off, "error: inject,<tid>,<path>[,manual|linker][,force][,wake][,unload][,keepelf] or release,<tid>,<image-id>[,wake]\n");
+        *off += kclf_scnprintf(out + *off, outlen - *off, "error: load,<tid>,<path>[,manual|linker][,force][,wake][,unload][,keepelf] or release,<tid>,<image-id>[,wake]\n");
         return -EINVAL;
     }
     rc = kclf_parse_uint(tok[1], 2147483647U, &pid);
@@ -1531,10 +1576,13 @@ static long kclf_cmd_reap(char *out, int outlen, int *off)
                 *off += kclf_scnprintf(out + *off, outlen - *off,
                                        "orphaned map #%d %llx+%llu (released with old mm, not unmapped here)\n", i,
                                        (unsigned long long)r->map_addr, (unsigned long long)r->map_len);
-                r->map_addr = r->map_len = 0;
             }
+            /* The old address space owns the page tables, not this one: return
+             * the VMA-less backing pages without touching it. */
+            kclf_exec_orphan(r);
             __atomic_store_n(&r->finished, 1, __ATOMIC_RELEASE);
         }
+        if (!alive && (r->map_ghost || r->code_ghost)) kclf_exec_orphan(r);
         if (kclf_slot_reclaimable(r)) {
             kclf_slot_reset(r);
             *off += kclf_scnprintf(out + *off, outlen - *off, "reclaimed #%d\n", i);
@@ -1554,7 +1602,7 @@ static int kclf_has_work(void)
         if (kclf_worker_busy(r)) return 1;
         if (kclf_state_load(r) != KCLF_IDLE && !kclf_slot_reclaimable(r)) return 1;
     }
-    return kclf_manual_busy();
+    return kclf_manual_busy() || kclf_ghost_busy();
 }
 
 static long kclf_cmd_quiesce(char *out, int outlen, int *off)
@@ -1572,6 +1620,13 @@ static long kclf_cmd_quiesce(char *out, int outlen, int *off)
     kclf_poll_running();
     kclf_manual_reap();
     busy = kclf_has_work();
+    if (!busy) {
+        /* Legacy KP calls ctl0 and exit under RCU: stopping a kthread there
+         * sleeps illegally. Ask idle helpers to return, then poll their PID
+         * identities until kernel exit has detached them. */
+        busy = kclf_worker_quiesce();
+        busy |= kclf_ghost_quiesce();
+    }
     *off += kclf_scnprintf(out + *off, outlen - *off, "quiesce=%s; new requests disabled\n",
                            busy ? "busy (wait/reap, DO NOT unload)" : "idle");
     return busy ? -EBUSY : 0;
@@ -1629,8 +1684,10 @@ static long kclf_cmd_sym(char *out, int outlen, int *off)
  * The ctl0 channel reaches the module as a single string; controllers may
  * quote it or not, so the grammar is separator tolerant:
  *
- *   inject,<tid>,<path>[,force][,wake][,unload]
- *   inject <tid> <path> [force] [wake] [unload]
+ *   load,<tid>,<path>[,force][,wake][,unload]
+ *   load <tid> <path> [force] [wake] [unload]
+ *
+ * The historical name "inject" remains accepted as a compatibility alias.
  */
 #define KCLF_MAX_TOK 8
 
@@ -1666,7 +1723,7 @@ static void kclf_usage(char *out, int outlen, int *off)
     *off += kclf_scnprintf(out + *off, outlen - *off,
                            "kclf " KCLF_VER " - no-ptrace library loading\n"
                            "  probe                      runtime compatibility diagnostics\n"
-                           "  inject,<tid>,<path>[,manual|linker][,force][,wake][,unload][,keepelf][,borrowstack]\n"
+                           "  load,<tid>,<path>[,manual|linker][,force][,wake][,unload][,keepelf][,borrowstack]\n"
                            "  images[,cursor]            list resident manual images (paged)\n"
                            "  release,<tid>,<image-id>[,wake][,force]   release one manual reference\n"
                            "  status                     request table\n"
@@ -1696,7 +1753,7 @@ static long kclf_ctl0(const char *args, char *__user out_msg, int outlen)
         off = kclf_scnprintf(out, sizeof(out), "error: invalid command, too long or too many tokens\n");
     } else if (!ntok) {
         kclf_usage(out, sizeof(out), &off);
-    } else if (ntok != 1 && strcmp(tok[0], "inject") && strcmp(tok[0], "release") && strcmp(tok[0], "cancel") && strcmp(tok[0], "images")) {
+    } else if (ntok != 1 && strcmp(tok[0], "load") && strcmp(tok[0], "inject") && strcmp(tok[0], "release") && strcmp(tok[0], "cancel") && strcmp(tok[0], "images")) {
         rc = -EINVAL;
         off = kclf_scnprintf(out, sizeof(out), "error: unexpected arguments\n");
     } else if (!strcmp(tok[0], "probe")) {
@@ -1706,7 +1763,7 @@ static long kclf_ctl0(const char *args, char *__user out_msg, int outlen)
                               "completion=el0 watch=%s installed=%d/%d syscall_wrapper=%d tokens=%llu\n",
                               kclf_hook_ok ? "on" : "off", kclf_watch_installed_num, kclf_watch_pool_num,
                               has_syscall_wrapper, (unsigned long long)kclf_token_hits);
-    } else if (!strcmp(tok[0], "inject") || !strcmp(tok[0], "release")) {
+    } else if (!strcmp(tok[0], "load") || !strcmp(tok[0], "inject") || !strcmp(tok[0], "release")) {
         rc = kclf_cmd_inject(tok, ntok, out, sizeof(out), &off);
     } else if (!strcmp(tok[0], "images")) {
         u64 cursor = 0;
@@ -1772,6 +1829,10 @@ static long kclf_init(const char *args, const char *event, void *reserved)
     rc = kclf_compat_init();
     if (rc) return rc;
     kclf_exec_init();
+    /* Default target-memory backend: page tables without VMAs.  A device that
+     * cannot prove every prerequisite keeps the VMA-based layout. */
+    rc = kclf_ghost_init();
+    if (rc) logkw("kclf: vma-less backend unavailable (%d); using VMA mappings\n", rc);
 
     /* Preparation outside the borrowed thread is what keeps a protected
      * target's per-thread /proc accounting clean; a kernel without the kthread
@@ -1824,6 +1885,12 @@ static long kclf_exit(void *reserved)
      * module text. A task_work callback that is still queued cannot be fixed
      * from here; quiesce/drain is the only safe path. */
     kclf_unloading = 1;
+    /* A host that honors exit errors retains our callbacks and backing. Stock
+     * hosts require the documented quiesce protocol before invoking exit. */
+    if (kclf_ghost_busy() || (kclf_worker_stop_requested && kclf_thread_alive(kclf_worker_pid))) {
+        logke("kclf: unload requires quiesce=idle; owned memory or worker remains\n");
+        return -EBUSY;
+    }
     /* Stop the preparation worker first: it executes module text and must not
      * be able to enter it after this point.  kthread_stop() waits for the
      * current preparation iteration to finish. */
@@ -1849,6 +1916,10 @@ static long kclf_exit(void *reserved)
     for (i = 0; i < KCLF_MAX_REQ; i++)
         kclf_slot_reset(&kclf_reqs[i]);
     i = kclf_manual_shutdown();
+    {
+        int rc = kclf_ghost_shutdown();
+        if (rc) return rc;
+    }
     kclf_ready = 0;
     if (i) logke("kclf: forced unload orphaned %d manual images; target process exit required\n", i);
     return i ? -EBUSY : 0;

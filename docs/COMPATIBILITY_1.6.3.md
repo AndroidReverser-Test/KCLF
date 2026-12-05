@@ -49,7 +49,7 @@
 
 `.\test\app\device-test.ps1 -SuperKey <key> -Backend manual -Repeat 3`
 
-结果：`ALL APP CASES PASSED`。覆盖主线程/Binder/sleeper 注入、FPSIMD 恢复、
+结果：`ALL APP CASES PASSED`。覆盖主线程/Binder/sleeper 加载、FPSIMD 恢复、
 四线程排队/取消、`unload`/`release`、marker、transient/guard 布局、无匿名可执行
 映射、忙 `quiesce`、模块 reload 及排空卸载。
 
@@ -75,12 +75,12 @@
 
 证据：`build/kclf-tls-8f8e44af6d65/`。
 
-### 4.4 目标应用：50 s 保护态注入
+### 4.4 目标应用：50 s 保护态加载
 
 目标：`com.manjuu.promilia` 1.0.1（Unity/il2cpp，内置 `libtersafe2.so`），
 进程在启动后调用 `prctl(PR_SET_DUMPABLE, 0)`。
 
-步骤：启动目标，等待 50 s（保护态已建立），注入
+步骤：启动目标，等待 50 s（保护态已建立），加载
 `/data/user/0/com.manjuu.promilia/files/kclf-probe.so,wake`。
 
 结果：
@@ -93,22 +93,22 @@
 
 - 1.6.3 迭代构建（direct VMA 元数据 + resident-only provider 回退）2 s 间隔
   持续观测 120 s：进程存活。
-- 文件后备 provider 构建复测 60 s：进程存活，`VmHWM` 注入前后相同
+- 文件后备 provider 构建复测 60 s：进程存活，`VmHWM` 加载前后相同
   （`1440696 KiB`）。
-- 最终产物（SHA-256 `8FA9DDFC...C72B89`）再次注入并观测 60 s：进程存活，
+- 最终产物（SHA-256 `8FA9DDFC...C72B89`）再次加载并观测 60 s：进程存活，
   `state=done via=manual`。
 - 一次准备发现 `providers=359 file=343 resident=16`。
-- `dmesg` 无 `KCLFSIG*` 的 handler 改写/伪造信号。
+- `dmesg` 无 `KCLFSIG*` 的 handler 改写/模拟信号。
 - `release`：`refs=0 resident=0+0 unload=ok rc=0`。
 
 ## 5. 未覆盖与限制
 
 - 未在 16K/64K 页设备、其他内核版本或其他厂商配置上实测；主机模拟不能替代真机。
 - provider 文件必须在准备期间仍可按路径打开且内容与映射 inode 一致；应用更新替换、
-  反作弊 unlink 后只能走 resident-only 回退，元数据页已回收时会明确失败。
+  目标应用内置的保护组件 unlink 后只能走 resident-only 回退，元数据页已回收时会明确失败。
 - APK 内嵌库按“ELF 头位于映射起始位置”处理，对应 Android 未压缩 native library
   的页对齐布局；非页对齐异常 entry 需改用已解压/预加载库。
 - `linker` 后端仍由目标 bionic loader 自行映射和解析依赖，本轮“不读目标页”的
   优化只覆盖默认 `manual` 后端。
-- 不承诺对所有 in-process 反作弊不可见；本轮修复的是已量化的 provider 元数据
-  读取与 non-dumpable VMA 元数据缺口。
+- 不承诺目标侧所有进程内保护组件都无法观测到该加载；本轮修复的是已量化的
+  provider 元数据读取与 non-dumpable VMA 元数据缺口。

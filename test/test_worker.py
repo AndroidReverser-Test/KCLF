@@ -46,7 +46,7 @@ typedef unsigned short umode_t;
 #define KE_PHNUM 64
 struct mm_struct { int refs; } target_mm, replaced_mm;
 struct cred { int refs; } target_cred, original_cred;
-struct pid { int refs; } target_pid;
+struct pid { int refs; } target_pid, worker_pid;
 struct task_struct { int unused; } target_task, worker_task;
 struct callback_head { void (*func)(struct callback_head *); };
 struct vm_area_struct; struct file;
@@ -66,6 +66,7 @@ static int kclf_unloading, kclf_control_busy, kclf_wake_supported = 1;
 static int create_fail, prepare_fail, finish_fail, queue_fail, cancel_ok = 1;
 static int alive = 1, rcu_depth, enters, leaves, overrides, reverts;
 static int host_rcu_depth, creates;
+static int worker_alive;
 static int cancel_during_prepare, cancel_during_queue, finish_during_queue;
 static int stop_calls, stop_after, finishes, resets, dropped_mm, manual_reaps;
 static int replace_mm;
@@ -77,6 +78,7 @@ static long kclf_cmd_reap(char *out, int outlen, int *off);
 static void kclf_rcu_read_lock(void) { rcu_depth++; }
 static void kclf_rcu_read_unlock(void) { assert(rcu_depth == 1); rcu_depth--; }
 static struct task_struct *pid_task(struct pid *pid, int type) {
+    if (pid == &worker_pid) { assert(!type && rcu_depth == 1); return worker_alive ? &worker_task : NULL; }
     assert(pid == &target_pid && type == 0 && rcu_depth == 1);
     return alive ? &target_task : NULL;
 }
@@ -102,7 +104,10 @@ static void put_mm_async(struct mm_struct *mm) { drop_mm(mm); }
 static void put_cred(const struct cred *cred) {
     assert(cred == &target_cred && target_cred.refs > 0); target_cred.refs--;
 }
-static void put_pid(struct pid *pid) { assert(pid == &target_pid && pid->refs > 0); pid->refs--; }
+static void put_pid(struct pid *pid) { assert((pid == &target_pid || pid == &worker_pid) && pid->refs > 0); pid->refs--; }
+static struct pid *get_pid(struct task_struct *task, int type) {
+    assert(task == &worker_task && !type); worker_pid.refs++; return &worker_pid;
+}
 static const struct cred *get_cred(struct task_struct *p) { (void)p; return &target_cred; }
 static const struct cred *override(const struct cred *p) {
     assert(p == &target_cred); overrides++; return &original_cred;
@@ -116,11 +121,12 @@ static int remote(struct mm_struct *p, unsigned long a, void *b, int n, unsigned
 static struct task_struct *create(int (*fn)(void *), void *data, int node, const char *name, ...) {
     assert(!host_rcu_depth && !rcu_depth); creates++;
     assert(fn && !data && node == -1 && !strcmp(name, "kclf-prep"));
+    worker_alive = 1;
     return create_fail ? (void *)(long)-ENOMEM : &worker_task;
 }
 static int wake(struct task_struct *p) { assert(p == &worker_task); return 1; }
 static bool should_stop(void) { return stop_calls++ >= stop_after; }
-static int stop(struct task_struct *p) { assert(p == &worker_task); return 0; }
+static int stop(struct task_struct *p) { assert(p == &worker_task && !host_rcu_depth); worker_alive=0; return 0; }
 static void sleep_ms(unsigned ms) { assert(ms == 5 || ms == 20); }
 static u64 kclf_now(void) { return 1; }
 static void kclf_set_err(struct kclf_req *r, const char *fmt, ...) { (void)r; (void)fmt; }
@@ -143,6 +149,13 @@ static long kclf_exec_finish(struct kclf_req *r, int capture) {
     return 0;
 }
 static void kclf_manual_abandon(struct kclf_req *r) { r->image = NULL; }
+static int orphan_calls;
+int kclf_ghost_busy(void) { return 0; }
+int kclf_ghost_quiesce(void) { return 0; }
+static void kclf_exec_orphan(struct kclf_req *r) {
+    orphan_calls++;
+    r->map_addr = 0; r->map_len = 0; r->code_addr = 0; r->code_len = 0;
+}
 static int kclf_queue_work(struct kclf_req *r, struct task_struct *p, struct callback_head *w, int notify) {
     assert(p == &target_task && w == &r->work_hijack && notify == KCLF_TWA_RESUME);
     if (cancel_during_queue) {
@@ -176,6 +189,7 @@ MAIN = r'''
 static void reset(void) {
     memset(kclf_reqs, 0, sizeof(kclf_reqs));
     kclf_worker_task = NULL; kclf_worker_ok = 0;
+    kclf_worker_pid = NULL; worker_pid.refs = kclf_worker_stop_requested = 0;
     host_rcu_depth = creates = 0;
     kclf_unloading = kclf_control_busy = 0;
     create_fail = prepare_fail = finish_fail = queue_fail = 0;
@@ -184,7 +198,7 @@ static void reset(void) {
     stop_calls = 0; stop_after = 1; active = NULL; alive = cancel_ok = 1;
     replace_mm = replaced_mm.refs = 0;
     target_mm.refs = target_cred.refs = target_pid.refs = 0;
-    kclf_ks = (struct kclf_syms){.pid_task=pid_task, .put_pid=put_pid, .get_task_mm=get_mm,
+    kclf_ks = (struct kclf_syms){.pid_task=pid_task, .put_pid=put_pid, .get_task_pid=get_pid, .get_task_mm=get_mm,
         .mmput=put_mm, .mmput_async=put_mm_async, .put_cred=put_cred, .get_task_cred=get_cred, .override_creds=override,
         .revert_creds=revert, .kthread_use_mm=use_mm, .kthread_unuse_mm=unuse_mm,
         .access_remote_vm=remote, .kthread_create_on_node=create, .wake_up_process=wake,
@@ -201,6 +215,14 @@ static struct kclf_req *armed(unsigned i) {
 }
 int main(void) {
     char out[16]; int off = 0;
+    reset(); host_rcu_depth=1;
+    assert(kclf_cmd_quiesce(out, sizeof(out), &off)==-EBUSY && worker_pid.refs==1);
+    assert(!kclf_worker_fn(NULL));
+    assert(kclf_cmd_quiesce(out, sizeof(out), &off)==-EBUSY); /* not detached by kernel yet */
+    worker_alive=0;
+    assert(!kclf_cmd_quiesce(out, sizeof(out), &off) && !worker_pid.refs);
+    kclf_worker_shutdown(); host_rcu_depth=0;
+    puts("idle quiesce waits for PID detachment; no kthread_stop under host RCU: PASS");
     reset(); assert(kclf_worker_task == &worker_task && creates == 1 && kclf_worker_available());
     struct kclf_req *r = armed(0); r->worker_phase = 0;
     host_rcu_depth = 1;

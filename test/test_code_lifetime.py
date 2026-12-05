@@ -43,6 +43,7 @@ struct kclf_req {
     int flags, code_shared;
     struct kclf_manual_image *image;
     u32 code_slot;
+    struct kclf_ghost *map_ghost, *code_ghost;
     u64 code_file_off, code_addr, code_len, map_addr, map_len, param_addr, err_user;
     char err[64];
 };
@@ -57,7 +58,9 @@ static struct mm_struct *kclf_task_mm(void *task) { assert(task == current); ret
 static long kclf_vma_at(struct mm_struct *m, u64 at, struct kclf_vma *v, u64 buffer) {
     (void)at; (void)v; (void)buffer; assert(m == &mm); return -ENOENT;
 }
-static int kclf_urd_strs(u64 at, char *out, int n) { (void)at; (void)out; (void)n; return -EFAULT; }
+static long kclf_urd_strs(u64 at, char *out, int n) { (void)at; (void)out; (void)n; return -EFAULT; }
+static int ghost_release_failure;
+static long kclf_ghost_release(struct kclf_ghost *g) { assert(g); return ghost_release_failure; }
 static int unmap(u64 at, u64 n) {
     assert(at && n && !locked); unmaps++;
     return unmap_failure;

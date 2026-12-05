@@ -6,6 +6,7 @@ param(
     [string]$Kpm,
     [ValidateSet('manual', 'linker')][string]$Backend = 'manual',
     [switch]$ExpectPoll,
+    [switch]$ExpectGhost,
     [switch]$RootInstall,
     [switch]$NonDumpable,
     [switch]$TmpSource,
@@ -61,6 +62,14 @@ function Ctl([string]$Command, [switch]$AllowFailure) {
 function Check([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw "FAIL: $Message" }
     Log ('PASS: ' + $Message)
+}
+function Await-Quiesce {
+    for ($i = 0; $i -lt 100; $i++) {
+        $Quiet = Ctl 'quiesce' -AllowFailure
+        if ($Quiet.Text -match 'quiesce=idle') { return $Quiet }
+        Start-Sleep -Milliseconds 20
+    }
+    return $Quiet
 }
 function Start-App {
     $OldText = (Invoke-Adb @('shell', 'pidof', $Package) -AllowFailure).Text.Trim()
@@ -143,15 +152,26 @@ function Inject-App([int]$TargetId, [int]$ThreadId, [string]$Flags, [string]$Pay
             Check ((Ctl 'images').Text -match 'no manual images') 'manual image registry empty'
         }
     } else {
-        $ExecPattern = if ($TmpSource) { ' r-xs ' } else { ' r-xp ' }
-        Check ($ConstructorMaps.Count -eq 1 -and $ConstructorMaps[0] -match $ExecPattern) 'retained constructor is mapped executable with the expected protection'
-        if ($TmpSource) {
-            Check ($ConstructorMaps[0] -cmatch '/memfd:[a-z]{9,19} \(deleted\)$') 'retained constructor page is a shared anonymous-file mapping'
+        if ($Ghost) {
+            # Nothing backs the constructor address in the VMA tree: the image is
+            # page-table only.
+            Check ($ConstructorMaps.Count -eq 0) 'retained constructor has no VMA (vma-less default)'
             Check ($Maps -notmatch $PayloadName) 'payload basename never reaches the target maps'
+            if ($Backend -eq 'manual') {
+                Check ($Status -match 'refs=1 resident=[1-9a-f][0-9a-f]*\+[1-9]\d*') 'normal injection retains a manual resident image'
+                Check ((Ctl 'images').Text -match 'backing=none shared=no ghost=yes') 'resident image is a vma-less window'
+            }
+        } else {
+            $ExecPattern = if ($TmpSource) { ' r-xs ' } else { ' r-xp ' }
+            Check ($ConstructorMaps.Count -eq 1 -and $ConstructorMaps[0] -match $ExecPattern) 'retained constructor is mapped executable with the expected protection'
+            if ($TmpSource) {
+                Check ($ConstructorMaps[0] -cmatch '/memfd:[a-z]{9,19} \(deleted\)$') 'retained constructor page is a shared anonymous-file mapping'
+                Check ($Maps -notmatch $PayloadName) 'payload basename never reaches the target maps'
+            }
+            if ($Backend -eq 'manual') {
+                Check ($Status -match 'refs=1 resident=[1-9a-f][0-9a-f]*\+[1-9]\d*') 'normal injection retains a manual resident image'
+            } else { Check ($Maps -match $PayloadName) 'normal injection retains payload mappings' }
         }
-        if ($Backend -eq 'manual') {
-            Check ($Status -match 'refs=1 resident=[1-9a-f][0-9a-f]*\+[1-9]\d*') 'normal injection retains a manual resident image'
-        } else { Check ($Maps -match $PayloadName) 'normal injection retains payload mappings' }
     }
     Ctl 'reap' | Out-Null
 }
@@ -258,6 +278,12 @@ try {
     $Loaded = $true
     $Probe = (Ctl 'probe').Text
     Check ($Probe -match 'pt_regs=ok' -and $Probe -match 'completion=el0') 'register layout and EL0 completion available'
+    # VMA-less (ghost) mapping is the default backend.  In that mode the target
+    # owns no VMA for framework memory at all, so the layout assertions below are
+    # replaced by the stronger "nothing in /proc/<pid>/maps" checks.
+    $Ghost = $Probe -match 'ghost=on'
+    if ($ExpectGhost) { Check $Ghost 'required VMA-less backend is enabled' }
+    Log ('ghost=' + $Ghost)
     if ($TmpSource) {
         Check ($Probe -match 'tmp_load=shmem') 'tmpfs backing available on this kernel'
         Check ($Probe -match 'sme=shared') 'shared image envelope available on this kernel'
@@ -387,7 +413,7 @@ try {
     Verify-Marker $TargetId $TargetId
     if ($Backend -eq 'manual') {
         Check ((Ctl 'images').Text -match 'state=live refs=1') 'normal load registers a live manual image'
-        if ($TmpSource) { Check ((Ctl 'images').Text -match 'backing=memfd shared=yes') 'tmp source owns a retained shared image file' }
+        if ($TmpSource) { Check ((Ctl 'images').Text -match $(if ($Ghost) { 'backing=none shared=no ghost=yes' } else { 'backing=memfd shared=yes' })) 'tmp source owns a retained image (vma-less window or shared file)' }
     } else { Check ((Root "cat /proc/$TargetId/maps") -match 'libkclfapp_payload.so') 'normal load keeps the SO in the app' }
     $OldTargetId = $TargetId
     $TargetId = Start-App
@@ -441,6 +467,21 @@ try {
             $Begin -ge $MapStart -and $Begin -lt $MapEnd
         }
     })
+    if ($Ghost) {
+        # VMA-less: the transient region and the trampoline page exist only in the
+        # page tables, so no /proc/<pid>/maps line may overlap either range, and
+        # the region carries no PROT_NONE guard mapping because the guard page is
+        # simply never installed.
+        Check ($Range.Count -eq 0) 'no VMA covers the transient region'
+        $CodeOverlap = @($Maps -split "`n" | Where-Object {
+            if ($_ -match '^([0-9a-f]+)-([0-9a-f]+) ') {
+                $Begin = [Convert]::ToUInt64($Matches[1], 16)
+                $End = [Convert]::ToUInt64($Matches[2], 16)
+                $Begin -lt ($CodeStart + $CodeSize) -and $End -gt $CodeStart
+            }
+        })
+        Check ($CodeOverlap.Count -eq 0) 'no VMA covers the trampoline page'
+    } else {
     # The trampoline is a file mapping of the payload image (shared for a tmp
     # source, private otherwise): it must not be an anonymous executable page
     # inside the RW transient region.
@@ -483,14 +524,19 @@ try {
         Check ((Root "ls -l /proc/$TargetId/fd") -notmatch [regex]::Escape($SmePath)) `
             'the image file is never installed as a target descriptor'
     }
+    } # end of the VMA-layout trampoline checks
     Check ($Maps -notmatch '(?m)^\S+ r.xp 00000000 00:00 0\s*$') 'no anonymous executable mapping while the trampoline runs'
     if ($Running -match 'stack=task/') {
         Check ($MapSize -ge 2 * $PageSize -and $MapSize -le 8 * $PageSize -and $GuardStart -eq 0) 'borrowed stack uses 2..8 transient pages without an extra guard'
     } else {
         Check ($MapSize -ge 9 * $PageSize -and $MapSize -le 25 * $PageSize) 'dedicated stack uses 9..25 transient pages'
-        Check ($GuardStart -ge $MapStart -and $GuardStart + $PageSize -le $MapEnd) 'guard lies inside the transient region'
-        Check (@($Range | Where-Object { $_ -match "^$GuardHex-$GuardEndHex ---p " }).Count -eq 1) 'PROT_NONE guard at the reported random position'
-        Check (@($Range | Where-Object { $_ -match "^$StackHex-\S+ rw-p " }).Count -eq 1) 'transient stack starts immediately above the guard'
+        if (-not $Ghost) {
+            Check ($GuardStart -ge $MapStart -and $GuardStart + $PageSize -le $MapEnd) 'guard lies inside the transient region'
+            Check (@($Range | Where-Object { $_ -match "^$GuardHex-$GuardEndHex ---p " }).Count -eq 1) 'PROT_NONE guard at the reported random position'
+            Check (@($Range | Where-Object { $_ -match "^$StackHex-\S+ rw-p " }).Count -eq 1) 'transient stack starts immediately above the guard'
+        } else {
+            Check ($GuardStart -ge $MapStart -and $GuardStart + $PageSize -le $MapEnd) 'reported guard lies inside the vma-less transient window'
+        }
     }
     Check ($Maps -notmatch '(?m)^\S+ rwxp ') 'no RWX mapping in app'
     $Quiet = Ctl 'quiesce' -AllowFailure
@@ -508,7 +554,15 @@ try {
     }
     Check (-not $Overlap -and $Maps -notmatch 'libkclfapp_hold.so') 'whole transient range and held payload reclaimed'
     Ctl 'reap' | Out-Null
-    Check ((Ctl 'quiesce').Text -match 'quiesce=idle') 'app work fully drained before unload'
+    if ($Ghost) {
+        for ($i = 0; $i -lt 100; $i++) {
+            $MemoryProbe = (Ctl 'probe').Text
+            if ($MemoryProbe -match 'ghost_bytes=0 ghost_busy=0') { break }
+            Start-Sleep -Milliseconds 20
+        }
+        Check ($MemoryProbe -match 'ghost_bytes=0 ghost_busy=0') 'all ghost backing and registry slots reclaimed'
+    }
+    Check ((Await-Quiesce).Text -match 'quiesce=idle') 'app work fully drained before unload'
     Kpm @('unload', 'kclf') | Out-Null
     $Loaded = $false
     Kpm @('load', "$Remote/kclf.kpm") | Out-Null
@@ -525,7 +579,7 @@ try {
         if (-not $Passed) { Invoke-Adb @('shell', 'am', 'force-stop', $Package) | Out-Null }
         if ($Loaded) {
             Ctl 'reap' | Out-Null
-            $Quiet = Ctl 'quiesce' -AllowFailure
+            $Quiet = Await-Quiesce
             if ($Quiet.Code -eq 0 -and $Quiet.Text -match 'quiesce=idle') {
                 Kpm @('unload', 'kclf') | Out-Null
                 Check ((Kpm @('list')).Text -notmatch '(?m)^kclf$') 'test module safely drained and unloaded'

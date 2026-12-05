@@ -3,7 +3,7 @@
 初始对照验证：2026-11-27，小米 13（fuxi / 2211133C），Android 13，
 Linux 5.15.74-android13-8，ARM64，4 KiB 页，SELinux Enforcing。
 源码基线为 KCLF 1.6.4（`5884a9f`），本修复尚未发布。
-后续在 Pixel 6 上对目标游戏的实际注入结果见文末。
+后续在 Pixel 6 上对目标游戏的实际加载结果见文末。
 
 本文记录自动 tmpfs 加载实现之前的复现结果；当前版本对默认 manual 后端增加了
 `/data/local/tmp/` 自动后备文件机制，最新行为与验证见 [自动加载说明](TMP_SO_LOADING.md)。
@@ -16,7 +16,7 @@ worker 借用目标 mm 并切换到目标凭据；`kclf_manual.c` 读取 ELF 快
 准备完成才通过目标线程的 task_work 重定向返回现场，在 EL0 跳板执行初始化函数；
 完成 token 被观察后恢复/清理临时映射，登记驻留镜像。
 
-设备保留的两次失败均在 prepare 阶段，尚未调用 payload 构造函数。
+设备保留的两次失败均在 prepare 阶段，尚未调用模块构造函数。
 同一个 SO 在普通测试 App 中可以正常加载，因此本次失败不是其 ELF 格式或重定位不支持。
 
 ## 原因一：源路径不能被目标 App 执行
@@ -61,7 +61,7 @@ manual: PT_LOAD[1] mmap prot=5 rc=-13; check target file access/SELinux execute 
 准备 worker 与目标不是同一个线程组。目标设置 `PR_SET_DUMPABLE=0` 后，worker
 对 `/proc/<tgid>/maps` 的访问会受到 procfs/ptrace 权限检查；本设备表现为 `-ENOENT`。
 旧框架无法退回已验证的直接遍历，于是报 `mapping permission snapshot failed rc=-2`。
-这不代表 payload 路径不存在，也不是目标必然已经退出。
+这不代表模块路径不存在，也不是目标必然已经退出。
 
 修复优先保留 `find_vma`，缺失时精确解析 `find_vma_prev`，使用正确的三个参数，
 为 `prev` 提供实际可写的指针。两个 accessor 均要求既有 BTF 布局验证及成对 mmap 读锁，
@@ -77,8 +77,8 @@ vma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma_prev
 
 ## 对照验证
 
-下表的注入均针对本仓库 `com.kclf.apptest` 或独立 native 测试进程。
-SO 保持驻留，不对带后台线程的 payload 使用 `unload`；测试结束后停止测试进程并 reap。
+下表的加载均针对本仓库 `com.kclf.apptest` 或独立 native 测试进程。
+SO 保持驻留，不对带后台线程的模块使用 `unload`；测试结束后停止测试进程并 reap。
 
 | 条件 | 旧版 | 修复版 |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ f71f757eb76f669083e2d9bc79d1631800fa2f71152fac02a5aaed80a510148a
 关键证据：`baseline-dmesg.txt`、`symbols.txt`、`baseline-app.txt`、`fixed-app.txt`、
 `fixed-probe.txt`、`payload-logcat.txt`、`host-tests.log`、`device-btf-test.log`、
 `app-regression-manual.log`、`app-regression-linker.log`。
-原始日志和 payload 保留在忽略的 build 目录，密钥不写入文件。
+原始日志和模块保留在忽略的 build 目录，密钥不写入文件。
 
 小米设备的修复版位于 `/data/local/tmp/kclf-fixed.kpm`，初始回归结束时已加载，`quiescing=0`、
 请求表及镜像表为空，测试 App 已停止。原 `/sdcard/kclf.kpm` 保留为旧版，后续加载请
@@ -141,28 +141,28 @@ SHA-256 均为 `a2e0bfe8336b883e4ada471c9565a47ecfef35a951304653f5d9827518a0fe94
 
 成功请求的 `stack=transient/0`、`loading=0`，没有 `pending=` 或 `map=`，
 镜像登记为 `state=live refs=1 nodelete=emutls`。原 SO 随后报告配置项
-`discovery_mode` 不受支持并返回 -1；这发生在 SO 自身后台线程内，注入已经完成。
-结束时 PID 27242 仍存活，该 PID 的 crash 日志为空，启动稳定后的注入时段内
+`discovery_mode` 不受支持并返回 -1；这发生在 SO 自身后台线程内，加载已经完成。
+结束时 PID 27242 仍存活，该 PID 的 crash 日志为空，启动稳定后的加载时段内
 保留的 dmesg 没有 BUG/WARNING/Oops/panic/call-trace 记录，boot ID 未变。
 
-### 已区分的 payload 行为
+### 已区分的模块行为
 
 此前还用现有 dumper 源码构建的 auto 版本进行过验证，未修改该模块源码。
-冷启动过早注入时，请求已 done，随后其后台线程在调用 `il2cpp_domain_get`
+冷启动过早加载时，请求已 done，随后其后台线程在调用 `il2cpp_domain_get`
 期间崩溃，tombstone 的调用点对应 `src/dumper.cpp:908`。
 重新启动并等待运行时初始化后，同一 auto 版本请求 2 done，构造函数、后台线程、
 运行时查询及 manifest 写入均执行完成，游戏保持存活。
 该次 dump 返回 `result=1, complete=false`：发现的原始数据前缀为 `CDPH`，
 未通过 dumper 的 PE/PDB 格式验证，没有导出 DLL。
 
-按用户后续限定，本次在框架验证结束后停止 payload 诊断/修复。
-结论是修复版 KCLF 在此设备及目标进程的已测注入链路正常；
+按用户后续限定，本次在框架验证结束后停止模块诊断/修复。
+结论是修复版 KCLF 在此设备及目标进程的已测加载链路正常；
 `/data/local/tmp` 的执行权限拒绝仍然存在，且不代表框架兼容性修复失败。
 这不等同于确认 dumper 的导出功能成功，也不保证所有设备都允许从 App files 目录执行。
 
 测试后已从备份恢复 `hybridclr_dump.conf` 的原始内容、所有者和 Unix 权限，
 恢复内容 SHA-256 为 `71501d2e94cf691eaee251f2d79f205d99fdd4d54362764bce48e2bf0499c7a2`。
-KPM 和两个成功加载的镜像继续驻留，未对运行中的 payload 执行 release/unload。
+KPM 和两个成功加载的镜像继续驻留，未对运行中的模块执行 release/unload。
 
 证据保存在忽略的 `build/promilia-pixel-20261127/`：
 `tmp-path-status.txt`、`tmp-path-dmesg.txt`、`same-payload-hashes.txt`、

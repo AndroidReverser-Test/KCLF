@@ -74,13 +74,13 @@
 | 内核结构与 VMA | 有 BTF 时验证 mm、VMA、mmap 锁及寄存器布局；否则使用 accessor/procfs/wrapper 回退。不直接依赖 rb-tree 或 maple-tree 内部结构。non-dumpable / procfs 限制仍可能使回退不可用。 |
 | task_work ABI | 根据明确符号和 BTF 区分 notify/cancel ABI，未知情况拒绝；旧 bool notify 不支持 wake。 |
 | GUP / TIF 厂商回移 | GUP 枚举可由 BTF 覆盖；无枚举的厂商改号仍需实际源码核验。TIF 宏不在 BTF 中，仍有版本基线约束。 |
-| 必需符号与宿主 | KPM 依赖 KernelPatch 的加载、syscall hook、栈布局等能力；缺失必需符号（包括 RCU accessor 对）会拒绝初始化。LTO/CFI 或配置差异可能影响符号可用性。 |
+| 必需符号与宿主 | KPM 依赖 KernelPatch 的加载、syscall 回调、栈布局等能力；缺失必需符号（包括 RCU accessor 对）会拒绝初始化。LTO/CFI 或配置差异可能影响符号可用性。 |
 | shmem 与 SELinux | 创建和映射使用目标凭据。普通映射、共享映射及私有回退受设备策略限制；6.17+ 的 tmp 后备仍按既有策略要求可验证 BTF 原型。 |
 | 页大小 | 动态识别 4/16/64 KiB；主机测试覆盖布局，只有 4 KiB 真机结果。 |
 | 用户态与线程边界 | bionic 私有 TLS 入口、依赖驻留、ELF 类型仍有各自限制。SVE/SME、被跟踪目标拒绝；调用方仍需提供 x16 无活跃值的协作边界。 |
 
 因此，版本号落在 5.x / 6.x 是必要条件之一，不能替代 `probe` 与目标设备回归。
-本次未改变 SELinux、目标凭据或支持范围来绕过失败。
+本次未通过改变 SELinux、目标凭据或支持范围来回避失败。
 
 ## 验证
 
@@ -96,7 +96,7 @@
 | linker | Repeat=3，175 项通过；`build/kclf-app-1d487ed84a8b`。 |
 | 无 BTF / 无 nofault | 单独构建 `KCLF_TEST_NO_BTF` + `KCLF_TEST_NO_NOFAULT`，manual/tmp、Repeat=3、ExpectPoll，230 项通过；`build/kclf-app-3a62877c3b9d`。名称 `memfd:sfelabqnulctqhulgty`。这是在同一 6.1 设备模拟能力缺失，不代表另一内核的实机测试。 |
 | TLS | 重新构建 NDK 夹具，标准模块 Repeat=2，77 项通过；`build/kclf-tls-68d53d5d3114`，含 native/app、线程隔离、复用、NODELETE 和 key 耗尽。 |
-| 名称扫描回放 | 新 maps 运行中识别 1 组、清理后 0 组；`self-check-replay.log`。回放不含同时间 loader 快照，不作为完整进程内检测认证。 |
+| 名称扫描回放 | 新 maps 运行中识别 1 组、清理后 0 组；`self-check-replay.log`。回放不含同时间 loader 快照，不作为完整进程内检查认证。 |
 
 表中短日志路径均在 `build/compat-1.6.7-20261203/` 下。所有设备轮次均在
 `quiesce=idle` 后卸载本轮 KCLF，保留原有其他模块。boot ID、SELinux Enforcing

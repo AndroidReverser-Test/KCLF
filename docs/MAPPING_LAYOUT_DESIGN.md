@@ -1,16 +1,24 @@
-# KCLF manual + tmp/shmem 映射伪装设计
+# KCLF manual + tmp/shmem 映射布局设计
 
-> **1.6.7 更新（2026-12-03）**：当前新文件名称改为 `memfd:` + 随机 9–19 个
+> **1.7.0 更新（2026-12-04）**：本文描述的 SME（随机 `memfd:` + 每段 `MAP_SHARED`）
+> 已不再是默认路径。1.7.0 默认使用 **VMA-less 映射**，目标进程的
+> `/proc/<pid>/maps` 中不包含框架建立的映射区间，详见
+> [VMA-less 映射实现](VMA_LESS_MAPPING.md)。本文保留为**回落布局**的设计记录：
+> 当目标设备无法证明页表后端的前提（BTF 布局、`pgtable_entry`、
+> `apply_to_page_range`、`copy_from_user_nofault`）或构建时选择
+> `KCLF_GHOST_FALLBACK=1` 时，仍走这里的 SME/私有 memfd 布局。
+
+> **1.6.7 更新（2026-12-03）**：当时的新文件名称改为 `memfd:` + 随机 9–19 个
 > 小写 ASCII 字母（`a-z`），共享和私有回退一致。下文设计稿、代码示意及
 > 2026-11-29 证据保留当时的 32 位十六进制格式，不代表当前名称。
-> 当前实现与测试见 [1.6.7 兼容性报告](COMPATIBILITY_1.6.7.md)。
+> 当时的实现与测试见 [1.6.7 兼容性报告](COMPATIBILITY_1.6.7.md)。
 
 > 状态：**已实现**（设计稿 v1 2026-11-29，实现同日完成并真机验证；见第 13 节
 > 实现记录）。当前代码是随机 `memfd:<128-bit hex>` + 每段 `MAP_SHARED`
 > 最终权限（`r--s` / `r-xs` / `rw-s`），兼容回退路径仍为
 > `memfd:<random>` + `MAP_PRIVATE`。
 >
-> 适用范围：`kpms/kclf` 的 `manual` 后端；payload 位于 `/data/local/tmp/`
+> 适用范围：`kpms/kclf` 的 `manual` 后端；模块位于 `/data/local/tmp/`
 > 且启用 shmem 后备的模式。普通路径 manual、显式 `linker` 后端不在本文范围。
 >
 > 观测设备：Pixel 6 / Android 16 / Linux 6.1.134 / ARM64 / 4 KiB /
@@ -28,23 +36,23 @@ rw-p 000b6000  /memfd:libkclfapp_hold.so (deleted)
 
 它已经去掉了 `/kclf:`，但仍与系统映射有稳定差异：
 
-- payload basename 出现在 maps；
+- 模块 basename 出现在 maps；
 - 可执行页是私有 `r-xp`；
 - 映射布局是普通 ELF 的 R/RX/RW 段，带随机前导 pad 和段间空洞；
-- 地址、大小、偏移由 payload 决定，没有系统映射的形状。
+- 地址、大小、偏移由模块决定，没有系统映射的形状。
 
 本文的推荐方案叫 **SME（System Mapping Envelope，系统映射包络）**：
-把 tmp/shmem 后备文件做成一个**随机命名的普通 memfd**，所有 payload 段使用
+把 tmp/shmem 后备文件做成一个**随机命名的普通 memfd**，所有模块段使用
 `MAP_SHARED` 和最终权限（`r--s` / `r-xs` / `rw-s`），文件内容在映射前
 通过 `kernel_write` 预填充，运行时不再对只读页做 FOLL_FORCE 写。
 
-SME 的目标不是“不可检测”，而是：
+SME 的设计目标不是消除可观测差异，而是：
 
 1. 不再产生固定、可归因到 KCLF 的路径/名称；
-2. 不再产生 payload 私有的可执行映射；
+2. 不再产生模块私有的可执行映射；
 3. 不新增 fd、磁盘文件、线程、syscall、内核对象或系统 singleton；
 4. 把残余可观测面压缩到“一个普通匿名 memfd + 共享代码页”这一类，
-   而不是一个新的框架特征。
+   而不是引入一个新的框架标识。
 
 **重要边界：** 在不修改 bionic soinfo、不接管 ART JIT cache、不安装 fd 的
 前提下，无法让手工加载的镜像变成“已注册的系统库”。SME 只能让映射的
@@ -52,38 +60,38 @@ SME 的目标不是“不可检测”，而是：
 匿名 memfd”这一事实。详细残余见第 8 节。
 
 **两个目标的冲突：** “完整克隆 `/memfd:jit-cache`”最像系统映射，但会把
-ART 的 singleton 变成两个 inode / 六个 VMA，这本身就是新特征；本文优先
-满足“不引入新特征”，因此选择随机 `memfd:<hex>` 的 SME，而不是冒充
-JIT cache。第 4 节给出量化对比。
+ART 的 singleton 变成两个 inode / 六个 VMA，这本身就是新标识；本文优先
+满足“不引入新标识”，因此选择随机 `memfd:<hex>` 的 SME，而不是采用
+JIT cache 的命名。第 4 节给出量化对比。
 
-## 2. 术语与“不能引入新特征”的定义
+## 2. 术语与“不能引入新标识”的定义
 
-本文把 App 可观测的“特征”限定为以下任一项：
+本文把 App 可观测的“标识”限定为以下任一项：
 
 - 固定的、正常 Android 进程不会出现的路径/名称；
 - 固定的文件名、大小、偏移、地址或 VMA 数量模式；
 - 只有 KCLF 才会产生的映射类型/权限组合；
 - 新增的 fd、磁盘文件、线程、syscall、内核对象或系统 singleton；
-- payload basename、源码路径、`kclf` 字样等可关联标记；
+- 模块 basename、源码路径、`kclf` 字样等可关联标记；
 - 可稳定匹配的 VMA 布局（例如固定 3 段、固定 32/64 MiB、固定顺序）。
 
-“不引入新特征”在本文中意味着：
+“不引入新标识”在本文中意味着：
 
 | 约束 | SME 的处理 |
 | --- | --- |
 | 固定名称 | 不使用；每次随机 `memfd:<128-bit hex>` |
-| 冒充系统 singleton | 不使用 `memfd:jit-cache` / `jit-zygote-cache` |
+| 与系统 singleton 同名 | 不使用 `memfd:jit-cache` / `jit-zygote-cache` |
 | 新增 fd | 不安装；映射本身持有 file 引用 |
 | 新增磁盘文件 | 不创建；仍是匿名 shmem inode |
 | 新增线程/syscall | 不新增；沿用现有 task_work 和 vm_mmap/kernel_write |
 | 新增权限类型 | 只用系统中已存在的 `r--s` / `r-xs` / `rw-s` |
 | 匿名 RX | 禁止；可执行页必须文件后备 |
-| payload basename | 不再进入 maps |
+| 模块 basename | 不再进入 maps |
 | 固定大小/偏移/地址 | 不使用；随机页填充、内核选地址 |
 
 这组约束允许“多一个普通匿名 memfd 实例”，但不允许“多一个
 `/memfd:jit-cache` 这种系统 singleton”。后者看似更像系统，实际是更强的
-新特征；第 4 节会量化原因。
+新标识；第 4 节会量化原因。
 
 ## 3. 真机观测基线
 
@@ -105,7 +113,7 @@ Pixel 6 上 ART 进程的典型映射：
 774dd40000-7751d40000 rw-s /memfd:jit-cache Size: 65536 kB  Shared_Dirty: 5328 kB
 ```
 
-特征：
+可观测标识：
 
 - 同一个 tmpfs inode，三个 VMA；
 - `r--s` 在文件偏移 0，`r-xs` 在 `0x2000000`，`rw-s` 是高地址写别名；
@@ -148,7 +156,7 @@ Pixel 6 上 ART 进程的典型映射：
 ...
 ```
 
-特征：
+可观测标识：
 
 - 名称和数量高度可变，UUID/十进制随机名很常见；
 - 大多数是 `r--s` / `rw-s`；
@@ -164,24 +172,24 @@ r-xp 00001000  /data/app/.../lib/arm64/libfoo.so
 rw-p 00002000  /data/app/.../lib/arm64/libfoo.so
 ```
 
-特征：
+可观测标识：
 
 - 私有 `r-xp`，但已在 bionic `soinfo` 登记；
 - `dl_iterate_phdr()` 会覆盖代码区间；
 - 文件/inode 是真实安装文件；
-- 手工加载没有这三项，不能只靠改路径伪装。
+- 手工加载没有这三项，不能只靠修改路径命名。
 
 ## 4. 候选载体评估
 
-| 载体 | maps 接近度 | 新特征风险 | 可行性 | 结论 |
+| 载体 | maps 接近度 | 新标识风险 | 可行性 | 结论 |
 | --- | --- | --- | --- | --- |
 | 完整克隆 `/memfd:jit-cache` | 最高 | **高**：singleton 计数、额外 inode、内容/大小/地址不匹配 | 需要 64 MiB 文件、32/32/64 MiB 布局、共享映射 | 否决 |
 | `/dev/ashmem/<uuid>` | 高（名称/数量自然） | 中高：系统无可执行 ashmem；fd 关联不自然 | 共享映射可行 | 否决为代码载体 |
 | 普通 App 库路径 + 私有 `r-xp` | 高（权限/路径自然） | 高：未登记、inode/路径不匹配 | 需 bionic 注册或真实文件 | 否决 |
 | 随机 `memfd:<hex>` + 共享 `r-xs` | 中高（类型/权限自然） | 低到中：多一个匿名 memfd；名称非系统固定名 | 需要共享映射改造 | **推荐（SME）** |
 | 复用 ART JIT cache 空闲页 | 最高（同 inode/VMA） | **极高**：破坏 ART、execmod、容量未知 | 不可安全实现 | 否决 |
-| bionic 注册 / fd 注入 | 最高 | 高：新 fd、soinfo ABI、版本绑定 | 大改 | 超出范围 |
-| 匿名 RX | 低 | 高：经典注入签名 | 简单 | 否决 |
+| bionic 注册 / fd 安装 | 最高 | 高：新 fd、soinfo ABI、版本绑定 | 大改 | 超出范围 |
+| 匿名 RX | 低 | 高：非预期代码映射的常见形态 | 简单 | 否决 |
 
 ### 4.1 为什么不能直接用 `/memfd:jit-cache`
 
@@ -190,13 +198,13 @@ rw-p 00002000  /data/app/.../lib/arm64/libfoo.so
 1. ART 每个进程只有一个 jit-cache inode，固定 3 个 VMA；
 2. 增加一个就是 2 inode、6 VMA，App 只需计数；
 3. 真实 JIT cache 的 32/32/64 MiB、偏移 `0x2000000`、低地址区和高写别名
-   都需要伪造；任意一项不一致就会形成新的“假 JIT cache”特征；
-4. 真实 JIT 内容是 ART 元数据和 JIT 代码；SME 的 payload 是 ELF 代码，
+   都需要复现；任意一项不一致就会形成新的“非 ART JIT cache”标识；
+4. 真实 JIT 内容是 ART 元数据和 JIT 代码；SME 的模块是 ELF 代码，
    内容是另一种可核验差异；
-5. 如果为了隐藏 inode 而接管 ART 的 cache，需要改写/重映射 ART 的
+5. 如果为了消除额外 inode 而接管 ART 的 cache，需要改写/重映射 ART 的
    64 MiB 文件，风险远高于收益。
 
-所以“名字完全一样”不等于“没有新特征”，反而可能更容易被计数和核验。
+所以“名字完全一样”不等于“没有新标识”，反而可能更容易被计数和核验。
 
 ### 4.2 为什么不用可执行 ashmem
 
@@ -238,7 +246,7 @@ fd：     不安装
 
 ```text
 /memfd:jit-cache              # 不改写 ART singleton
-/dev/ashmem/...               # 不冒充 ashmem
+/dev/ashmem/...               # 不使用 ashmem 名称
 ```
 
 ### 5.2 文件名生成
@@ -255,7 +263,7 @@ static void kclf_stage_name(char *name, size_t len)
 
 要求：
 
-- 不使用 payload basename、源路径、`kclf` 或固定词；
+- 不使用模块 basename、源路径、`kclf` 或固定词；
 - 每次加载重新生成，重复加载同一 SO 也得到不同名称；
 - 长度不超过 `KCLF_PATH_MAX`，且留出 `"memfd:"` 6 字节；
 - 不使用 `memfd:jit-cache`、`memfd:jit-zygote-cache` 或其他系统固定名；
@@ -369,9 +377,9 @@ kclf_write_file(file, off, data, len);   /* 内部用 kernel_write，检查短�
 只读段的 `.bss` 尾部保持空洞（读零）；**可写段的 `.bss` 尾部在 staging 时
 显式写零页**。两者文件内容完全相同，但后者让页缓存提前持有真实页，被借用
 线程首次写 `.bss` 时不会为框架安装的内存产生 minor fault，保持
-`/proc/<pid>/task/<tid>/stat` 的 `min_flt` 不因注入而增长。
+`/proc/<pid>/task/<tid>/stat` 的 `min_flt` 不因加载而增长。
 
-数据段是 `rw-s`，ELF 重定位和 payload 的普通写直接落到 shmem 文件；
+数据段是 `rw-s`，ELF 重定位和模块的普通写直接落到 shmem 文件；
 因为每个镜像独占一个文件，不会影响其他镜像。RELRO 仍由完成路径
 `mprotect` 成 `r--s`，不涉及 execmod。
 
@@ -397,7 +405,7 @@ rc = map_fixed(first, c->file, len, segment_prot(p), plan.seg[i].dst_off);
 - 前导 pad、段间空洞和尾部 slack 仍是匿名 `PROT_NONE` 预留页，
   `protect_image()` 仍把前导 pad 改成匿名 RW，不产生匿名 RX；
 - 地址由 `vm_mmap(0, ...)` 选择，不固定到 ART 低地址；
-- 不使用 32/64 MiB 固定大小，避免形成新的大小特征。
+- 不使用 32/64 MiB 固定大小，避免形成固定的大小差异。
 
 ### 5.6 TLS 和跳板
 
@@ -420,7 +428,7 @@ kclf_map_shared_code(file, code_off, page, &addr);
 - 每个请求从 `tramp_off[]` 取一个未占用槽位，写入后映射；
 - 请求完成/失败时 `vm_munmap` 该页；
 - 槽位不足时拒绝新请求，或回退到旧私有页（见 5.8）；
-- 共享代码页的路径/inode 与 payload 段相同，都是随机 memfd；
+- 共享代码页的路径/inode 与模块段相同，都是随机 memfd；
 - 写文件后、跳转执行前仍调用现有 `flush_icache_all()`；
   `kclf_exec` 当前已经在最后一条代码映射后调用它，改为 shared
   映射后调用点保持不变。
@@ -466,16 +474,16 @@ struct kclf_manual_image {
 | 页大小非 4 KiB | host 模拟 4/16/64 KiB；真机需重新验证 |
 | `KCLF_F_KEEPELF` | 不清零 header，其余相同 |
 
-回退会重新出现旧的私有 `r-xp` 特征，因此实现提供两种显式模式
+回退会重新出现旧的私有 `r-xp` 标识，因此实现提供两种显式模式
 （`kclf_internal.h` 的 `KCLF_SME_FALLBACK`）：
 
 - **兼容模式** `KCLF_SME_FALLBACK=1`（默认）：共享映射失败时回退私有
   memfd 布局，`probe` 显示 `sme=shared policy=fallback-private`，
   `images` 显示 `backing=memfd shared=no`；
-- **严格/伪装模式** `-DKCLF_SME_FALLBACK=0`：共享映射失败即拒绝加载，
+- **严格模式** `-DKCLF_SME_FALLBACK=0`：共享映射失败即拒绝加载，
   `probe` 显示 `policy=reject`。
 
-两者不会同时声称“已消除特征”：`shared=no` 就是回退状态的显式标记。
+两者不会同时声称“已消除差异”：`shared=no` 就是回退状态的显式标记。
 
 ## 6. 与现有代码的对应修改
 
@@ -517,7 +525,7 @@ struct kclf_manual_image {
 - `kclf_manual_finish()`/`abandon()`/`reap()`/`shutdown()`：
   清理槽位、unmap、fput；
 - `kclf_manual_status()`：显示 `backing=memfd|file` 与 `shared=yes|no`；
-  这是控制器输出，不是 App 可见特征。
+  这是控制器输出，不是 App 可见标识。
 
 ### 6.4 `kclf_exec.c`
 
@@ -525,7 +533,7 @@ struct kclf_manual_image {
 - 新增 `kclf_map_shared_code(struct file *, u64 offset, u64 page, u64 *addr)`：
   - `vm_mmap(file, 0, page, PROT_READ|PROT_EXEC, MAP_SHARED, offset)`；
   - 不写映射，写完文件再调用；
-- `kclf_manual_prefault()` 仍 prefault 已映射的 payload/TLS 页。
+- `kclf_manual_prefault()` 仍 prefault 已映射的模块/TLS 页。
 
 ### 6.5 `kclf_compat.c`
 
@@ -541,7 +549,7 @@ struct kclf_manual_image {
 实际实现（见 13.3）：
 
 - 扩展 `test/test_file_backing.py`：
-  - 随机名格式：`memfd:` + 32 hex，不含 payload basename / `kclf`，每次不同；
+  - 随机名格式：`memfd:` + 32 hex，不含模块 basename / `kclf`，每次不同；
   - 每段 `dst_off` 页对齐、互不重叠；
   - header 清零位置正确；
   - 可写尾部写零、只读尾部保持空洞、映射长度覆盖 `memsz`；
@@ -558,9 +566,9 @@ struct kclf_manual_image {
 `device-test.ps1 -TmpSource` 增加：
 
 - maps 中无 `/kclf:`、无裸根 `.so`、无 `/data/local/tmp/`；
-- payload 可执行段是 `r-xs`，不是 `r-xp`；
+- 模块可执行段是 `r-xs`，不是 `r-xp`；
 - 数据段是 `rw-s`，只读段是 `r--s`；
-- 所有 payload VMA 共享同一随机 `memfd:` inode；
+- 所有模块 VMA 共享同一随机 `memfd:` inode；
 - 不新增 `/memfd:jit-cache`（计数仍为 1 inode / 3 VMA）；
 - `/proc/<pid>/fd` 不新增 memfd/ashmem fd；
 - 构造/析构、源文件删除后重入、release、reap、quiesce、unload 正常；
@@ -570,24 +578,24 @@ struct kclf_manual_image {
 
 - 正常 App 基线：JIT/ashmem/库映射计数不变；
 - 旧版 `/kclf:` 构建：仍能被旧规则命中（证明测试有效）；
-- 假 JIT cache 对照：应被“额外 singleton”规则命中（证明没有采用错误方案）；
-- App 自检样例：`is_kclf_staging_name()` 不命中；私有可执行 payload
+- 非 ART JIT cache 对照：应被“额外 singleton”规则命中（证明没有采用错误方案）；
+- App 自检样例：`is_kclf_staging_name()` 不命中；私有可执行模块
   页数为 0；共享可执行扫描仍是残余（见第 8 节）。
 
-## 8. 残余特征与边界
+## 8. 残余标识与边界
 
 SME 不能消除：
 
 1. **多了一个匿名 memfd inode**
    - 当前 shmem 模式本来就会多一个 inode；SME 没有增加数量；
-   - 但相对“未注入”基线，计数仍变化。要消除只能复用 ART/已有 inode，
+   - 但相对“未加载”基线，计数仍变化。要消除只能复用 ART/已有 inode，
      那会破坏 ART 或需要新机制。
 
 2. **共享可执行映射**
    - `r-xs /memfd:<hex>` 是全系统存在的类型（JIT），但随机名称不是系统
      固定名；
-   - 只扫描“私有可执行”的检测器会完全看不到 payload 代码；
-   - 扫描“所有共享可执行”的检测器仍能看到它，并可检查名称白名单。
+   - 只检查“私有可执行”映射的实现不会列出模块代码；
+   - 检查“所有共享可执行”映射的实现仍会列出它，并可核对名称白名单。
 
 3. **未在 bionic 登记**
    - `dl_iterate_phdr()` 不覆盖；
@@ -596,23 +604,23 @@ SME 不能消除：
 
 4. **布局和内容**
    - 每个 PT_LOAD 一个 VMA，带 ELF 的 R/RX/RW 结构；
-   - payload 代码/数据内容可被读取、比对、行为分析；
-   - 地址/大小随机化只降低匹配，不构成不可检测证明。
+   - 模块代码/数据内容可被读取、比对、行为分析；
+   - 地址/大小随机化只降低匹配率，不能据此声称不可观测。
 
 5. **调用链和副作用**
-   - 构造函数、析构函数、线程、fd、时序、CPU 开销仍由 payload 决定；
+   - 构造函数、析构函数、线程、fd、时序、CPU 开销仍由模块决定；
    - 框架的 task_work 借用、vm_mmap、kernel_write 不产生用户态 syscall，
      但内核侧行为不在普通 App 的直接观测范围内。
 
-结论：SME 能消除“固定路径、payload basename、私有可执行 payload 页”
-这三类稳定特征；不能消除“多一个匿名代码 memfd”这一事实。若要求连这个
+结论：SME 能消除“固定路径、模块 basename、私有可执行模块页”
+这三类稳定标识；不能消除“多一个匿名代码 memfd”这一事实。若要求连这个
 也消除，只能：
 
 - 接管/复用 ART JIT cache（高风险，可能破坏 ART）；
-- 通过 bionic 注册（需要 fd/soinfo，新特征且版本绑定）；
-- 使用真实安装库文件（无法承载任意 payload）。
+- 通过 bionic 注册（需要 fd/soinfo，新标识且版本绑定）；
+- 使用真实安装库文件（无法承载任意模块）。
 
-这三条都超出“不能引入新特征”的约束，本文不采用。
+这三条都超出“不能引入新标识”的约束，本文不采用。
 
 ## 9. 被否决方案
 
@@ -622,8 +630,8 @@ SME 不能消除：
 
 - 每个 ART 进程恰好一个 singleton，新增即计数异常；
 - 32/32/64 MiB、偏移 `0x2000000`、低地址区、高写别名，任一不匹配都是
-  新特征；
-- 真实 JIT 内容是 ART 元数据/代码，payload 内容不同；
+  新标识；
+- 真实 JIT 内容是 ART 元数据/代码，模块内容不同；
 - 需要 64 MiB 文件和大量虚拟地址，收益不抵风险。
 
 ### 9.2 可执行 `/dev/ashmem/<uuid>`
@@ -643,7 +651,7 @@ SME 不能消除：
 - `mprotect` 共享页到 RX 可能触发 execmod；
 - 会破坏 ART 的 allocator/元数据，风险不可接受。
 
-### 9.4 bionic 注册 / fd 注入
+### 9.4 bionic 注册 / fd 安装
 
 否决原因：
 
@@ -657,13 +665,13 @@ SME 不能消除：
 
 - 未登记，仍是 App 自检的“未登记私有可执行”；
 - 路径不存在时是 `(deleted)`，存在时 inode 不匹配；
-- 不能只靠改名伪装。
+- 不能只靠修改命名。
 
 ### 9.6 匿名 RX
 
 否决原因：
 
-- 经典注入签名；
+- 非预期代码映射的常见形态；
 - 与现有 manual 后端“所有可执行页文件后备”的设计冲突。
 
 ## 10. 验收清单
@@ -672,10 +680,10 @@ SME 不能消除：
 
 - [x] maps 中无 `/kclf:`；
 - [x] maps 中无裸根 `.so` 路径；
-- [x] maps 中无 payload basename / `/data/local/tmp/`；
-- [x] payload 可执行段为 `r-xs`，无 `r-xp` payload 页；
+- [x] maps 中无模块 basename / `/data/local/tmp/`；
+- [x] 模块可执行段为 `r-xs`，无 `r-xp` 模块页；
 - [x] 只读/数据段为 `r--s` / `rw-s`；
-- [x] 同一镜像的所有 payload VMA 共享同一随机 `memfd:` inode；
+- [x] 同一镜像的所有模块 VMA 共享同一随机 `memfd:` inode；
 - [x] 不新增 `/memfd:jit-cache` / `jit-zygote-cache`；
 - [x] 不新增 memfd/ashmem fd（`/proc/<pid>/fd` 中不出现镜像路径）；
 - [x] 不新增磁盘文件/线程/syscall；
@@ -696,13 +704,13 @@ SME 不能消除：
 2. **Shared mapping**
    - `map_fixed()` 增加 shared；
    - `map_image()` 使用 plan；
-   - 先在测试 App 上加载无 TLS 的小 payload。
+   - 先在测试 App 上加载无 TLS 的小模块。
 3. **TLS/跳板槽**
    - `prepare_tls_runtime()` 和每请求跳板改用文件槽；
    - 并发请求/取消/失败回滚测试。
 4. **回退与诊断**
    - `shared` 能力探测、`backing=memfd` 状态、失败回退策略；
-   - 明确“伪装模式”和“兼容模式”。
+   - 明确“严格模式”和“兼容模式”。
 5. **真机矩阵**
    - 4 KiB Pixel 6，TmpSource，重复 3 次；
    - 非 dumpable、无 BTF、源文件删除、并发请求、进程退出；
@@ -776,8 +784,8 @@ done | sort | uniq -c | sort -nr
    memfd 布局，并用 `shared=no` 显式标注；`-DKCLF_SME_FALLBACK=0` 可构建
    严格模式。回退时清空上一次失败原因，避免成功请求携带旧错误文本。
 4. **私有回退也使用随机名**。旧设计只要求 SME 随机命名；实现中兼容回退
-   同样使用 `memfd:<hex>`，因此回退后 maps 里仍没有 payload basename，
-   只剩 `r-xp` 私有可执行这一项特征。
+   同样使用 `memfd:<hex>`，因此回退后 maps 里仍没有模块 basename，
+   只剩 `r-xp` 私有可执行这一项标识。
 5. **槽位随机起点**。跳板槽按随机起点扫描 bitmap，避免固定的 first-fit
    顺序。
 
@@ -810,8 +818,8 @@ done | sort | uniq -c | sort -nr
   证据：`build/kclf-app-e0165c5ae02f/`（`maps-running.txt`、`results.txt`）。
 - `-TmpSource` Repeat 2、普通路径 manual、`-Backend linker` 三种模式全过；
 - `test/tls/device-test.py --repeat 2`：66 项 TLS 断言全过，其中
-  `/data/local/tmp` payload 的镜像为 `backing=memfd shared=yes`，
-  `TLS failed=0 threads=8`；App 私有目录 payload 仍为 `backing=file shared=no`。
+  `/data/local/tmp` 下的模块镜像为 `backing=memfd shared=yes`，
+  `TLS failed=0 threads=8`；App 私有目录下的模块仍为 `backing=file shared=no`。
 
 复现命令：
 
@@ -825,5 +833,5 @@ $env:KCLF_SUPERKEY='<key>'; python test/tls/device-test.py --serial <serial> --r
 ### 13.4 仍存在的残余
 
 与第 8 节一致，未消除：每个镜像多一个匿名 memfd inode、共享可执行 VMA、
-未在 `dl_iterate_phdr()` 登记、payload 内容/调用副作用可观测。随机名和
-共享权限只降低“按名称/权限归类”的命中率，不构成不可检测证明。
+未在 `dl_iterate_phdr()` 登记、模块内容/调用副作用可观测。随机名和
+共享权限只降低“按名称/权限归类”的命中率，不能据此声称不可观测。

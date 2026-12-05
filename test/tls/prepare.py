@@ -9,6 +9,8 @@ source = (ROOT / 'kclf_manual.c').read_text()
 prepare = (source[source.index('static int map_tls_init_code('):source.index('static int prepare_tls_native(')] +
            source[source.index('static int prepare_tls_legacy('):source.index('static int prepare_tls_runtime(')] +
            source[source.index('static int prepare_tls_runtime('):source.index('static int read_hwcap(')])
+# Anchor on the definitions: the file also carries forward declarations.
+submit = (source[source.index('static long image_unmap(struct kclf_manual_image *m)\n{'):source.index('static int image_discard(struct kclf_manual_image *m)\n{')])
 finish = source[source.index('long kclf_manual_finish('):source.index('void kclf_manual_abandon(')]
 defer = source[source.index('static int defer_ifunc('):source.index('static int defer_tlsdesc(')]
 prelude = r'''
@@ -31,11 +33,17 @@ prelude = r'''
 #define KCLF_FAILED 2
 #define KCLF_ST_LOADER 3
 #define __NR_mprotect 226
+#define KCLF_GHOST_R 1
+#define KCLF_GHOST_W 2
+#define KCLF_GHOST_X 4
+#define current ((void *)1)
 struct pid { int dummy; } owner;
 struct file { int unused; } backing;
+struct kclf_ghost;
 struct kclf_manual_image {
     u64 id, tls_map, tls_length, tls_code, tls_code_len, map, length, tls_code_off, backing_size;
     struct pid *owner; unsigned refs; int state; struct file *backing; u8 shared_backing, tls_native;
+    struct kclf_ghost *ghost, *tls_code_ghost, *tls_map_ghost;
 };
 struct kclf_req {
     struct kclf_manual_image *image;
@@ -127,6 +135,19 @@ static long kclf_map_file_code(struct file *file, const char *path, const void *
     *addr = (uintptr_t)codepage;
     return 0;
 }
+struct mm_struct { int unused; } ghost_mm;
+static struct mm_struct *kclf_task_mm(void *task) { (void)task; return &ghost_mm; }
+static long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 pages, struct kclf_ghost **out) {
+    (void)mm; (void)near; (void)pages; *out = NULL; return -EOPNOTSUPP;
+}
+static long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 pages, u32 prot) {
+    (void)g; (void)off; (void)pages; (void)prot; return -EOPNOTSUPP;
+}
+static long kclf_ghost_write(struct kclf_ghost *g, u64 off, const void *buf, unsigned long n) {
+    (void)g; (void)off; (void)buf; (void)n; return -EOPNOTSUPP;
+}
+static u64 kclf_ghost_base(const struct kclf_ghost *g) { (void)g; return 0; }
+static long kclf_ghost_release(struct kclf_ghost *g) { assert(g); return -ENOENT; }
 static int kclf_state_load(struct kclf_req *r) { return r->state; }
 static int lock_registry(void) { return !locked; }
 static void unlock_registry(void) {}
@@ -236,7 +257,7 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory(prefix='kclf-tls-prepare-') as directory:
     path = Path(directory)
-    (path / 'test.c').write_text(prelude + defer + prepare + finish + main)
+    (path / 'test.c').write_text(prelude + defer + submit + prepare + finish + main)
     subprocess.run(['gcc', '-std=gnu11', '-DKCLF_ELF_HOST', '-Wall', '-Wextra', '-Werror',
                     '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', str(ROOT),
                     str(path / 'test.c'), '-o', str(path / 'test')], check=True)

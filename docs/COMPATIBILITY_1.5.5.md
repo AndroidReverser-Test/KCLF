@@ -2,7 +2,7 @@
 
 > 历史 1.5.5 发布记录。此版将头覆写限定为固定指令，不能覆盖同类问题，已由
 > [1.5.6 的通用结构解析](COMPATIBILITY_1.5.6.md) 修正。被覆写的身份字段无法可靠
-> 证明原始代码架构；新实现恢复原版 provider/payload 的不同输入契约。
+> 证明原始代码架构；新实现恢复原版 provider/模块的不同输入契约。
 
 ## 结论
 
@@ -18,7 +18,7 @@
 ## 框架实现
 
 1. `kclf.c` 提供控制命令、4 个请求槽、状态机、task_work 排队和完成观察。
-   `inject` 以 TID 定位目标，准备回调运行在目标线程的可睡眠上下文。
+   `load` 以 TID 定位目标，准备回调运行在目标线程的可睡眠上下文。
 2. `kclf_compat.c` 通过 BTF、内核 accessor、受约束的回退机制解析 task/mm/VMA
    及 task_work ABI；缺少关键符号或无法确认 ABI 时拒绝相关操作。
 3. `kclf_exec.c` 检查目标、读取映射并准备临时 EL0 程序，在返回用户态的边界修改
@@ -27,7 +27,7 @@
    `kclf_manual.c` 负责文件快照、依赖提供库收集、来源选择、映射、重定位和驻留引用。
    依赖必须已驻留；它不重建 bionic 的完整 namespace 状态。
 5. `kclf_codegen.c` 生成目标 EL0 执行程序，完成 IFUNC/构造/析构等步骤并恢复现场。
-   完成 token 由已有 syscall hook 或可睡眠 poll 观察，再由 cleanup task_work
+   完成 token 由已有 syscall 回调或可睡眠 poll 观察，再由 cleanup task_work
    应用延迟 RELRO、回收临时映射。manual 驻留库通过 `release` 管理最后一次卸载。
 
 ## 本次生产源码变化
@@ -38,7 +38,7 @@
 | 文件 | 修改 | 兼容性判断 |
 | --- | --- | --- |
 | `kclf_manual.c` | 固定 512 项表改为初始 64、倍增、最多 4096 项的临时表；统一释放 | 复用已有必需 `vmalloc/vfree`，未新增内核 API |
-| `kclf_elf.c` | 文件/payload 严格校验；VMA 候选仅接受一种明确的头覆写签名例外 | 纯 ELF 数据解析，不依赖内核结构 |
+| `kclf_elf.c` | 文件/模块严格校验；VMA 候选仅接受一种明确的头覆写签名例外 | 纯 ELF 数据解析，不依赖内核结构 |
 | `kclf_elf.h` | 明确上述输入契约 | 未改变 `ke_object` 布局或公共函数签名 |
 | `kclf_internal.h` | 版本号 1.5.4 → 1.5.5 | 其他 ABI 定义不变 |
 
@@ -71,7 +71,7 @@
 
 最终默认仍要求 `ET_DYN / EM_AARCH64 / version=1`。仅当 loaded 模式且
 `e_ident[8..15]` 精确为 `50 00 00 58 00 02 1f d6`（AArch64
-`ldr x16,#8; br x16`）时，允许后续地址覆盖这些字段。payload/file 始终严格。
+`ldr x16,#8; br x16`）时，允许后续地址覆盖这些字段。模块/file 始终严格。
 ELF64/小端标识、程序头尺寸/数量/偏移、段边界、动态表、哈希和字符串表校验均保留。
 该签名是限定的格式兼容规则，不能证明 linker 来源；未知头改写仍会拒绝。
 
@@ -120,11 +120,12 @@ boot ID 和 SELinux enforcing 状态未改变。测试构建已排空并卸载�
 ## 仍然适用的边界
 
 - 框架已有的 Linux 5.x/6.x 范围、运行时符号/BTF/ABI 检查与拒绝条件继续适用。
-  厂商回移、隐藏符号、宿主 KernelPatch 支持范围会影响实际可用性。
+  厂商回移、符号可见性、宿主 KernelPatch 支持范围会影响实际可用性。
 - 缺少 BTF/nofault 的设备路径在同一台 5.15 设备上验证，不等于其他内核认证。
 - 16K/64K 只完成主机 codegen 测试，未完成相应页大小设备的加载认证。
 - 依赖必须保持驻留；来源选择是显式近似模型。完整候选表也不等于重建 bionic namespace。
-- 未新增权限绕过、未知 ELF 特性支持或生命周期保证；payload 创建的异步工作仍需自行结束。
+- 未新增跳过权限检查的路径，也未新增未知 ELF 特性支持或生命周期保证；模块创建的
+  异步工作仍需自行结束。
 
 内存 API 的接口与上下文依据可参考官方
 [Linux 5.10 文档](https://docs.kernel.org/5.10/core-api/mm-api.html#virtually-contiguous-mappings)

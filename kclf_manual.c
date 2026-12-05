@@ -74,6 +74,12 @@ struct kclf_manual_image {
     u64 backing_size; /* size of the synthesized image file, 0 when not synthesized */
     u8 shared_backing; /* all image VMA/code pages are MAP_SHARED mappings of @backing */
     u8 tls_native; /* registered in bionic's dynamic TLS table (not pthread-key) */
+    /* VMA-less backend (default): the image window, the EL0 TLS runtime page and
+     * the TLS state block are page tables without VMAs.  All three are NULL on
+     * the VMA-based fallback, where map/length describe the reserved VMA. */
+    struct kclf_ghost *ghost;
+    struct kclf_ghost *tls_code_ghost;
+    struct kclf_ghost *tls_map_ghost;
     char path[KCLF_PATH_MAX];
     u64 fini[KM_CALLS];
     int nodelete;
@@ -83,6 +89,14 @@ struct kclf_manual_image {
 };
 
 struct km_context;
+/* One image can hold three independent mapping groups (image window, EL0 TLS
+ * runtime page, TLS state block); each is either a VMA-based mapping or a
+ * VMA-less window, and each is released independently because the TLS ones are
+ * consumed before the constructors run. */
+static long image_unmap(struct kclf_manual_image *m);
+static long tls_code_unmap(struct kclf_manual_image *m);
+static long tls_map_unmap(struct kclf_manual_image *m);
+static int image_discard(struct kclf_manual_image *m);
 /* Loaded-image view over the payload snapshot (see map_layout).  It keeps its
  * own copy of the program headers because ke_open() rewrites the object while
  * it is reading through this view. */
@@ -1032,6 +1046,27 @@ static int map_tls_init_code(struct km_context *c, u64 *out_code, u64 *out_len)
     *out_code = 0;
     *out_len = 0;
     if (!code_size || code_size > page) return -E2BIG;
+    if (m->ghost) {
+        /* One VMA-less RX page written through the kernel alias.  The image is
+         * resident and already validated, so the reservation cannot be the
+         * first ghost of this address space. */
+        struct mm_struct *mm = kclf_task_mm(current);
+        struct kclf_ghost *g = 0;
+
+        if (!mm) return -ESRCH;
+        rc = (int)kclf_ghost_reserve(mm, m->map, 1, &g);
+        if (rc) return rc;
+        m->tls_code_ghost = g;
+        *out_code = kclf_ghost_base(g);
+        *out_len = page;
+        rc = (int)kclf_ghost_install(g, 0, 1, KCLF_GHOST_R | KCLF_GHOST_X);
+        if (!rc) rc = (int)kclf_ghost_write(g, 0, kclf_tls_start, code_size);
+        if (rc) return rc;
+        m->tls_code_ghost = g;
+        *out_code = kclf_ghost_base(g);
+        *out_len = page;
+        return 0;
+    }
     if (m->shared_backing) {
         if (!m->backing_size || m->tls_code_off >= m->backing_size ||
             page > m->backing_size - m->tls_code_off)
@@ -1079,9 +1114,22 @@ static int prepare_tls_native(struct km_context *c)
     if (c->ntls > (KM_FILE_MAX / 16)) return -E2BIG;
     if (KT_SIZE > ~0ULL - (u64)c->ntls * 16) return -E2BIG;
     len = (KT_SIZE + (u64)c->ntls * 16 + page - 1) & ~(page - 1);
-    base = kclf_ks.vm_mmap(0, 0, len, KM_PROT_READ | KM_PROT_WRITE,
-                           KM_MAP_PRIVATE | KM_MAP_ANONYMOUS, 0);
-    if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
+    if (m->ghost) {
+        struct mm_struct *mm = kclf_task_mm(current);
+        struct kclf_ghost *g = 0;
+
+        if (!mm) return -ESRCH;
+        rc = (int)kclf_ghost_reserve(mm, m->map, len / page, &g);
+        if (rc) return rc;
+        m->tls_map_ghost = g;
+        base = kclf_ghost_base(g);
+        rc = (int)kclf_ghost_install(g, 0, len / page, KCLF_GHOST_R | KCLF_GHOST_W);
+        if (rc) goto fail;
+    } else {
+        base = kclf_ks.vm_mmap(0, 0, len, KM_PROT_READ | KM_PROT_WRITE,
+                               KM_MAP_PRIVATE | KM_MAP_ANONYMOUS, 0);
+        if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
+    }
     m->tls_map = base;
     m->tls_length = len;
     if ((rc = map_tls_init_code(c, &m->tls_code, &m->tls_code_len))) goto fail;
@@ -1115,14 +1163,8 @@ static int prepare_tls_native(struct km_context *c)
     r->tls_arg = base;
     return 0;
 fail:
-    if (m->tls_code) {
-        kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
-        m->tls_code = m->tls_code_len = 0;
-    }
-    if (m->tls_map) {
-        kclf_ks.vm_munmap(m->tls_map, m->tls_length);
-        m->tls_map = m->tls_length = 0;
-    }
+    (void)tls_code_unmap(m);
+    (void)tls_map_unmap(m);
     return rc;
 }
 
@@ -1168,8 +1210,21 @@ static int prepare_tls_legacy(struct km_context *c)
      * pass. Its mapping is owned by the image before any fallible
      * copy/protection. */
     length = (KT_SIZE + (u64)c->ntls * 16 + tls->filesz + page - 1) & ~(page - 1);
-    base = kclf_ks.vm_mmap(0, 0, length, 3, 0x22, 0);
-    if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
+    if (m->ghost) {
+        struct mm_struct *mm = kclf_task_mm(current);
+        struct kclf_ghost *g = 0;
+
+        if (!mm) return -ESRCH;
+        rc = (int)kclf_ghost_reserve(mm, m->map, length / page, &g);
+        if (rc) return rc;
+        m->tls_map_ghost = g;
+        base = kclf_ghost_base(g);
+        rc = (int)kclf_ghost_install(g, 0, length / page, KCLF_GHOST_R | KCLF_GHOST_W);
+        if (rc) return rc;
+    } else {
+        base = kclf_ks.vm_mmap(0, 0, length, 3, 0x22, 0);
+        if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
+    }
     m->tls_map = base;
     m->tls_length = length;
     if (base >= c->io.limit || length > c->io.limit - base) return -EFAULT;
@@ -1463,6 +1518,166 @@ static int image_view_read(void *context, u64 at, void *p, unsigned long n)
     return 0;
 }
 
+/* --- VMA-less image (default) --- */
+
+/* Drop one mapping group of an image.  A negative return means the range is
+ * still owned by the image and the caller must retry; the fields are only
+ * cleared after the range really disappeared. */
+static long image_unmap(struct kclf_manual_image *m)
+{
+    long rc;
+
+    if (m->ghost) {
+        rc = kclf_ghost_release(m->ghost);
+        if (rc) return rc;
+        m->ghost = 0;
+        m->map = 0;
+        m->length = 0;
+        return 0;
+    }
+    if (!m->map) return 0;
+    rc = kclf_ks.vm_munmap(m->map, m->length);
+    if (rc) return rc;
+    m->map = 0;
+    m->length = 0;
+    return 0;
+}
+
+static long tls_code_unmap(struct kclf_manual_image *m)
+{
+    long rc;
+
+    if (m->tls_code_ghost) {
+        rc = kclf_ghost_release(m->tls_code_ghost);
+        if (rc) return rc;
+        m->tls_code_ghost = 0;
+        m->tls_code = 0;
+        m->tls_code_len = 0;
+        return 0;
+    }
+    if (!m->tls_code) return 0;
+    rc = kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
+    if (rc) return rc;
+    m->tls_code = 0;
+    m->tls_code_len = 0;
+    return 0;
+}
+
+static long tls_map_unmap(struct kclf_manual_image *m)
+{
+    long rc;
+
+    if (m->tls_map_ghost) {
+        rc = kclf_ghost_release(m->tls_map_ghost);
+        if (rc) return rc;
+        m->tls_map_ghost = 0;
+        m->tls_map = 0;
+        m->tls_length = 0;
+        return 0;
+    }
+    if (!m->tls_map) return 0;
+    rc = kclf_ks.vm_munmap(m->tls_map, m->tls_length);
+    if (rc) return rc;
+    m->tls_map = 0;
+    m->tls_length = 0;
+    return 0;
+}
+
+/* The tracked owner is gone. Transfer handles without sleeping; the notifier
+ * and reaper wait for the actual shared-mm lifetime before freeing backing. */
+static int image_discard(struct kclf_manual_image *m)
+{
+    if (kclf_ghost_discard(m->tls_map_ghost)) return -EAGAIN;
+    m->tls_map_ghost = 0;
+    if (kclf_ghost_discard(m->tls_code_ghost)) return -EAGAIN;
+    m->tls_code_ghost = 0;
+    if (kclf_ghost_discard(m->ghost)) return -EAGAIN;
+    m->ghost = 0;
+    m->map = 0;
+    m->length = 0;
+    m->tls_code = 0;
+    m->tls_code_len = 0;
+    m->tls_map = 0;
+    m->tls_length = 0;
+    return 0;
+}
+
+/* Map the whole image into one VMA-less window.  PTEs exist only for the
+ * PT_LOAD extents; the random leading pad and every hole between segments stay
+ * unmapped, so they fault exactly like the PROT_NONE reservation of the VMA
+ * layout.  Bytes are written through the kernel alias after the final
+ * protection is installed, which is why no page ever needs a writable-then-
+ * executable transition and no read-only page needs an LSM-forced COW write. */
+static int map_ghost_image(struct km_context *c)
+{
+    struct ke_object *o = &c->object;
+    struct kclf_manual_image *m = c->r->image;
+    struct mm_struct *mm = kclf_task_mm(current);
+    struct kclf_ghost *g = 0;
+    u64 page = (u64)kclf_page_size;
+    u64 pad, length, npages, base, bias, header = 0;
+    unsigned i;
+    int rc;
+
+    if (!mm) return -ESRCH;
+    pad = (u64)(1 + (int)(get_random_u64() % 8)) * page;
+    length = o->high - o->low + o->alignment + pad;
+    if (!length || !o->alignment) return -ENOEXEC;
+    npages = (length + page - 1) / page;
+    if (npages > kclf_user_limit / page) return -EFAULT;
+    rc = kclf_ghost_reserve(mm, 0, npages, &g);
+    if (rc) return rc;
+    /* Publish ownership before any fallible install: the drop path frees it. */
+    m->ghost = g;
+    m->map = kclf_ghost_base(g);
+    m->length = kclf_ghost_length(g);
+    base = m->map;
+    if (base >= kclf_user_limit || m->length > kclf_user_limit - base) return -EFAULT;
+    if (base + pad < o->low) return -EFAULT;
+    bias = (base + pad - o->low + o->alignment - 1) & ~(o->alignment - 1);
+    if (bias >= kclf_user_limit || o->high - o->low > kclf_user_limit - bias ||
+        bias + (o->high - o->low) > base + m->length) return -EFAULT;
+    m->bias = bias;
+    for (i = 0; i < o->phnum; i++) {
+        const struct ke_phdr *p = &o->ph[i];
+        u64 first, end, off, np, src, copy, tail;
+
+        if (p->type != 1 || !p->memsz) continue;
+        first = bias + (p->vaddr & ~(page - 1));
+        end = bias + ((p->vaddr + p->memsz + page - 1) & ~(page - 1));
+        if (end <= first || first < base || end > base + m->length) return -EFAULT;
+        off = first - base;
+        np = (end - first) / page;
+        if (!p->offset) header = bias + p->vaddr;
+        rc = (int)kclf_ghost_install(g, off / page, np, segment_prot(p));
+        if (rc) {
+            kclf_set_err(c->r, "manual: PT_LOAD[%u] vma-less install rc=%d", i, rc);
+            return rc;
+        }
+        /* Exactly the bytes a private file mapping would expose: the page prefix
+         * in front of p_offset plus p_filesz, then zeros to the mapped extent
+         * (the .bss tail and the rest of the last file page). */
+        src = p->offset & ~(page - 1);
+        copy = (p->offset & (page - 1)) + p->filesz;
+        if (copy > np * page) copy = np * page;
+        if (copy) {
+            if (!c->snapshot || src > c->file_size || copy > c->file_size - src) return -ENOEXEC;
+            rc = (int)kclf_ghost_write(g, off, (const u8 *)c->snapshot + src, copy);
+            if (rc) return rc;
+        }
+        tail = np * page - copy;
+        if (tail) {
+            rc = (int)kclf_ghost_write(g, off + copy, 0, tail);
+            if (rc) return rc;
+        }
+    }
+    /* The header is still intact in the window, so the loaded image is validated
+     * against the bytes the target will actually execute; the common prepare
+     * path scrubs it afterwards through the same kernel alias. */
+    if (!header) return -ENOEXEC;
+    return ke_open(&c->io, header, o, 1);
+}
+
 /* Reserve the address range and derive the image bias.  The reservation also
  * guarantees the mappings are contiguous and cannot be interleaved by another
  * thread of the target; everything not covered by a PT_LOAD stays PROT_NONE. */
@@ -1674,6 +1889,32 @@ static int map_image(struct km_context *c)
     fileio.read = file_read;
     if ((rc = ke_headers(&fileio, 0, o)) || (rc = ke_file_layout(&fileio, o, c->file_size, page))) return rc;
     if (!c->file) return -EBADF;
+    /* Default backend: page tables without VMAs.  A target address space that
+     * cannot be served that way falls back to the historical VMA layouts unless
+     * the build selects strict mode. */
+    if (kclf_ghost_ok) {
+        rc = map_ghost_image(c);
+        if (!rc) return 0;
+        if (!KCLF_GHOST_FALLBACK) {
+            kclf_set_err(c->r, "manual: vma-less image mapping unavailable rc=%d (strict)", rc);
+            return rc;
+        }
+        /* The failed attempt may own a window.  Drop it before the image is
+         * reused for another layout, otherwise both would be live at once. */
+        if (m->ghost) {
+            if (kclf_ghost_release(m->ghost)) return rc; /* retains ownership */
+            m->ghost = 0;
+            m->map = 0;
+            m->length = 0;
+        }
+        if (m->map) return rc; /* a failed unmap owns the address range */
+        logki("kclf: vma-less image rc=%d; falling back to VMA mappings\n", rc);
+        c->r->err[0] = 0;
+        /* ke_open() may have destroyed the file geometry of the aborted attempt;
+         * rebuild it from the unchanged snapshot. */
+        if ((rc = ke_headers(&fileio, 0, o)) || (rc = ke_file_layout(&fileio, o, c->file_size, page)))
+            return rc;
+    }
     if (kclf_tmp_path(c->r->path) && kclf_tmp_backing) {
         rc = map_shared_image(c);
         if (!rc) return 0;
@@ -1801,8 +2042,11 @@ static int protect_image(struct km_context *c)
      * signature this backend must not produce.  Anonymous RW is what every
      * app already has (heap, JIT data, allocator), and the ELF header page
      * itself is scrubbed by default.
+     *
+     * A VMA-less image has no pad mapping at all: those pages were never
+     * installed, so a read or execute there faults.  Nothing to protect.
      */
-    {
+    if (!m->ghost) {
         u64 img = (o->bias + o->low) & ~(page - 1);
         if (img > m->map) {
             rc = raw_syscall3(__NR_mprotect, m->map, img - m->map, KM_PROT_READ | KM_PROT_WRITE);
@@ -2081,12 +2325,14 @@ int kclf_manual_release_code(struct kclf_req *r)
 
 /* Fault the image and the payload-local TLS runtime pages in from the preparing
  * context.  The borrowed thread must not take a page fault for memory the
- * framework installed: that would show up in its /proc per-thread counters. */
+ * framework installed: that would show up in its /proc per-thread counters.
+ * A VMA-less image is populated by construction (the install path fills the
+ * page tables before the range is reachable), so there is nothing to fault. */
 void kclf_manual_prefault(struct kclf_req *r)
 {
     struct kclf_manual_image *m = r->image;
 
-    if (!m || (r->flags & KCLF_F_LINKER)) return;
+    if (!m || (r->flags & KCLF_F_LINKER) || m->ghost) return;
     kclf_prefault_user(m->map, m->length);
     if (m->tls_code) kclf_prefault_user(m->tls_code, m->tls_code_len);
     if (m->tls_map) kclf_prefault_user(m->tls_map, m->tls_length);
@@ -2307,14 +2553,8 @@ long kclf_manual_finish(struct kclf_req *r)
             !kclf_urd(m->tls_map + KT_MODULE_ID, &module_id, sizeof(module_id)))
             module_id = module_id != 0;
         if (module_id) {
-            if (m->tls_code) {
-                (void)kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
-                m->tls_code = m->tls_code_len = 0;
-            }
-            if (m->tls_map) {
-                (void)kclf_ks.vm_munmap(m->tls_map, m->tls_length);
-                m->tls_map = m->tls_length = 0;
-            }
+            (void)tls_code_unmap(m);
+            (void)tls_map_unmap(m);
             kclf_manual_abandon(r);
             kclf_fail(r, KCLF_FAILED, KCLF_ST_LOADER, r->unload_rc,
                       "manual: native TLS initialization failed; image retained until process exit rc=%d", r->unload_rc);
@@ -2324,14 +2564,8 @@ long kclf_manual_finish(struct kclf_req *r)
     /* An entered initializer with a corrupted completion result cannot be
      * rolled back safely: it may have registered callbacks or spawned threads. */
     if (!ok && r->saved_valid && !r->unload_rc) {
-        if (m->tls_native && m->tls_code) {
-            (void)kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
-            m->tls_code = m->tls_code_len = 0;
-        }
-        if (m->tls_native && m->tls_map) {
-            (void)kclf_ks.vm_munmap(m->tls_map, m->tls_length);
-            m->tls_map = m->tls_length = 0;
-        }
+        if (m->tls_native) (void)tls_code_unmap(m);
+        if (m->tls_native) (void)tls_map_unmap(m);
         kclf_manual_abandon(r);
         kclf_fail(r, KCLF_FAILED, KCLF_ST_LOADER, -EPROTO, "manual: invalid completion; image abandoned until process exit");
         return 0;
@@ -2343,31 +2577,19 @@ long kclf_manual_finish(struct kclf_req *r)
      * the resident image has no private TLS metadata; the stock libc runtime
      * owns everything else. */
     if (m->tls_native && (ok || !r->saved_valid)) {
-        if (m->tls_code) {
-            rc = kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
-            if (rc) return rc;
-            m->tls_code = m->tls_code_len = 0;
-        }
-        if (m->tls_map) {
-            rc = kclf_ks.vm_munmap(m->tls_map, m->tls_length);
-            if (rc) return rc;
-            m->tls_map = m->tls_length = 0;
-        }
-    }
-    if (drop && m->tls_code) {
-        rc = kclf_ks.vm_munmap(m->tls_code, m->tls_code_len);
+        rc = tls_code_unmap(m);
         if (rc) return rc;
-        m->tls_code = m->tls_code_len = 0;
-    }
-    if (drop && m->tls_map) {
-        rc = kclf_ks.vm_munmap(m->tls_map, m->tls_length);
+        rc = tls_map_unmap(m);
         if (rc) return rc;
-        m->tls_map = m->tls_length = 0;
     }
-    if (drop && m->map) {
-        rc = kclf_ks.vm_munmap(m->map, m->length);
-        if (rc) return rc; /* retain ownership; the common cleanup retries */
-        m->map = m->length = 0;
+    if (drop) {
+        rc = tls_code_unmap(m);
+        if (rc) return rc;
+        rc = tls_map_unmap(m);
+        if (rc) return rc;
+        /* Retains ownership on failure; the common cleanup retries. */
+        rc = image_unmap(m);
+        if (rc) return rc;
     }
     if (!lock_registry()) return -EAGAIN;
     if (ok) {
@@ -2419,9 +2641,12 @@ void kclf_manual_reap(void)
         struct kclf_manual_image *m = &images[i];
         if (!m->state || m->state == KM_BUSY) continue;
         if (!kclf_process_mm_alive(m->owner, m->mm)) {
+            if (image_discard(m)) continue;
             kclf_ks.put_pid(m->owner);
             if (m->backing) files[nfiles++] = m->backing;
-            memset(m, 0, sizeof(*m)); /* old mm, not the controller's mm, owns the mapping */
+            /* The reaper now owns every transferred handle. It can retain
+             * backing even after this image record is gone. */
+            memset(m, 0, sizeof(*m));
         }
     }
     unlock_registry();
@@ -2471,12 +2696,14 @@ int kclf_manual_status(char *out, int length, unsigned start)
             const char *tls_mode = "";
             if (m->nodelete & KM_NODELETE_TLS)
                 tls_mode = m->tls_native ? " tls=native" : " tls=pthread-key";
-            off += kclf_scnprintf(out + off, length - off, "image=%llu state=%s refs=%u original_tid=%d base=%llx size=%llu hdr=%s path=%s%s%s backing=%s shared=%s\n",
+            off += kclf_scnprintf(out + off, length - off, "image=%llu state=%s refs=%u original_tid=%d base=%llx size=%llu hdr=%s path=%s%s%s backing=%s shared=%s ghost=%s\n",
                                  (unsigned long long)m->id, m->state == KM_LIVE ? "live" :
                                  (m->state == KM_BUSY ? "busy" : "abandoned"), m->refs, m->original_tid,
                                  (unsigned long long)m->map, (unsigned long long)m->length,
                                  m->hdr_kept ? "kept" : "scrubbed", m->path, nodelete, tls_mode,
-                                 m->backing ? "memfd" : "file", m->shared_backing ? "yes" : "no");
+                                 m->ghost ? "none" : (m->backing ? "memfd" : "file"),
+                                 (!m->ghost && m->shared_backing) ? "yes" : "no",
+                                 m->ghost ? "yes" : "no");
         }
     }
     if (!count) off += kclf_scnprintf(out + off, length - off, "no manual images\n");
@@ -2486,16 +2713,23 @@ int kclf_manual_status(char *out, int length, unsigned start)
 
 int kclf_manual_shutdown(void)
 {
-    int i, orphaned = 0;
+    int i, orphaned = 0, ghosts = 0;
     /* Only called after all callbacks have drained. A stock KP host ignores
      * exit errors: do not leak kernel PID references on a forced unload.
-     * User mappings are NOT torn down behind live payload code. */
+     * User mappings are NOT torn down behind live payload code, and a VMA-less
+     * image's backing pages are deliberately retained too: the target can still
+     * execute that memory, and after this point nothing can tell it apart from
+     * memory that is free to recycle.  quiesce=idle (which requires every image
+     * to be released) is the documented precondition for unloading. */
     for (i = 0; i < KM_IMAGES; i++) {
         if (!images[i].state) continue;
         orphaned++;
+        if (images[i].ghost || images[i].tls_code_ghost || images[i].tls_map_ghost) ghosts++;
         if (images[i].owner) kclf_ks.put_pid(images[i].owner);
         if (images[i].backing) kclf_ks.fput(images[i].backing);
         memset(&images[i], 0, sizeof(images[i]));
     }
+    if (ghosts)
+        logke("kclf: unload retains %d vma-less image(s); target process exit required\n", ghosts);
     return orphaned;
 }

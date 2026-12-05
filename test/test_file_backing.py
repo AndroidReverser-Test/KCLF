@@ -60,8 +60,20 @@ struct kclf_manual_image {
     int state; struct file *backing; struct pid *owner; u64 mm;
     u64 id, map, length; unsigned refs; int original_tid, hdr_kept, nodelete;
     u8 shared_backing, tls_native;
+    struct kclf_ghost *ghost, *tls_code_ghost, *tls_map_ghost;
     char path[KCLF_PATH_MAX];
 } images[KM_IMAGES];
+static int ghost_discards;
+static long kclf_ghost_discard(struct kclf_ghost *g) { if (g) ghost_discards++; return 0; }
+#define logke(...) ((void)0)
+static int image_discard(struct kclf_manual_image *m) {
+    kclf_ghost_discard(m->tls_map_ghost);
+    kclf_ghost_discard(m->tls_code_ghost);
+    kclf_ghost_discard(m->ghost);
+    m->tls_map_ghost = m->tls_code_ghost = m->ghost = 0;
+    m->map = m->length = 0;
+    return 0;
+}
 static int registry_depth, lock_failure, owner_puts;
 static int lock_registry(void) { if (lock_failure) return 0; assert(!registry_depth); registry_depth++; return 1; }
 static void unlock_registry(void) { assert(registry_depth == 1); registry_depth--; }
@@ -448,10 +460,10 @@ int main(void) {
     }
     char report[600];
     int used = kclf_manual_status(report, sizeof(report), 0);
-    assert(used > 400 && used < (int)sizeof(report) && strstr(report, "backing=memfd shared=no\n"));
+    assert(used > 400 && used < (int)sizeof(report) && strstr(report, "backing=memfd shared=no ghost=no\n"));
     assert(strstr(report, "next=1 (use images,1)\n"));
     used = kclf_manual_status(report, sizeof(report), 1);
-    assert(used > 400 && used < (int)sizeof(report) && strstr(report, "backing=memfd shared=yes\n"));
+    assert(used > 400 && used < (int)sizeof(report) && strstr(report, "backing=memfd shared=yes ghost=no\n"));
     assert(!strstr(report, "next="));
     memset(images, 0, sizeof(images));
     puts("staging name: memfd: + 9..19 lowercase ASCII letters, all lengths/letters, NUL and bounds: PASS");

@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Small valid BTF type graph for ABI selection tests, never target code. */
 struct btf_fixture {
-    unsigned char bytes[4096] __attribute__((aligned(4)));
+    unsigned char bytes[8192] __attribute__((aligned(4)));
     unsigned int used, ids, string_used;
-    char strings[512];
+    char strings[2048];
 };
 
 static inline unsigned int bf_string(struct btf_fixture *f, const char *s)

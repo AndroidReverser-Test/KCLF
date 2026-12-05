@@ -46,12 +46,22 @@ static struct mm_struct *fake_get(struct task_struct *p) {
 static void fake_put(struct mm_struct *mm) { assert(mm == &target_mm); puts_count++; }
 static void fake_lock(void *p) { (void)p; }
 static void fake_mmap_lock(struct mm_struct *p) { (void)p; }
+typedef struct vm_area_struct *(*mock_find_vma_t)(struct mm_struct *, unsigned long);
+typedef struct vm_area_struct *(*mock_find_vma_prev_t)(struct mm_struct *, unsigned long,
+                                                       struct vm_area_struct **);
+/* Non-NULL placeholders: the selection only tests for presence, never calls. */
+#define MOCK_FIND_VMA ((mock_find_vma_t)(void *)1)
+#define MOCK_FIND_VMA_PREV ((mock_find_vma_prev_t)(void *)1)
 static struct {
     struct mm_struct *(*get_task_mm)(struct task_struct *);
     void (*mmput_async)(struct mm_struct *);
     void (*down_read)(void *), (*up_read)(void *);
+    void (*down_write)(void *), (*up_write)(void *);
     void (*mmap_read_lock)(struct mm_struct *), (*mmap_read_unlock)(struct mm_struct *);
-    void *find_vma, *find_vma_prev, *shmem_file_setup, *kernel_write;
+    mock_find_vma_t find_vma;
+    mock_find_vma_prev_t find_vma_prev;
+    void *apply_to_page_range;
+    void *shmem_file_setup, *kernel_write;
     struct callback_head *(*task_work_cancel_func)(struct task_struct *, void (*)(struct callback_head *));
     void *task_work_cancel_match;
     bool (*task_work_cancel_object)(struct task_struct *, struct callback_head *);
@@ -142,9 +152,12 @@ static void reset(unsigned int version) {
     kclf_ks.task_work_cancel_object = NULL;
     cancel_symbol = 1;
     kclf_ks.down_read = kclf_ks.up_read = fake_lock;
+    kclf_ks.down_write = kclf_ks.up_write = fake_lock;
     kclf_ks.mmap_read_lock = kclf_ks.mmap_read_unlock = NULL;
-    kclf_ks.find_vma = (void *)1;
+    kclf_ks.find_vma = MOCK_FIND_VMA;
     kclf_ks.find_vma_prev = NULL;
+    kclf_ks.apply_to_page_range = (void *)1;
+    kclf_mm_pgd_off = kclf_mm_mmap_base_off = -1;
     kclf_ks.shmem_file_setup = kclf_ks.kernel_write = (void *)1;
     gets = puts_count = 0;
 }
@@ -244,13 +257,13 @@ int main(int argc, char **argv) {
     assert(!kclf_compat_init() && kclf_vma_direct);
     kclf_ks.find_vma = NULL;
     assert(!kclf_compat_init() && !kclf_vma_direct);
-    kclf_ks.find_vma_prev = (void *)1;
+    kclf_ks.find_vma_prev = MOCK_FIND_VMA_PREV;
     assert(!kclf_compat_init() && kclf_vma_direct);
     kclf_ks.up_read = NULL;
     assert(!kclf_compat_init() && !kclf_vma_direct);
     btf = NULL;
     reset(VERSION(5,15,74));
-    kclf_ks.find_vma = NULL; kclf_ks.find_vma_prev = (void *)1;
+    kclf_ks.find_vma = NULL; kclf_ks.find_vma_prev = MOCK_FIND_VMA_PREV;
     assert(!kclf_compat_init() && !kclf_vma_direct);
     puts("find_vma_prev selection requires verified VMA layout and both lock operations: PASS");
     struct {
@@ -300,7 +313,7 @@ int main(int argc, char **argv) {
         reset(VERSION(6,1,134));
         kclf_ks.find_vma = NULL;
         assert(!kclf_compat_init() && !kclf_vma_direct);
-        kclf_ks.find_vma_prev = (void *)1;
+        kclf_ks.find_vma_prev = MOCK_FIND_VMA_PREV;
         assert(!kclf_compat_init() && kclf_vma_direct);
         kclf_ks.down_read = NULL;
         assert(!kclf_compat_init() && !kclf_vma_direct);

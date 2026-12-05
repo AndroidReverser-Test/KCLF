@@ -23,6 +23,7 @@ def main():
         subprocess.run([sys.executable, str(module / "test" / name)], check=True, env=environment)
     compiled = (
         ("test_btf", []),
+        ("test_ghost", []),
         ("test_codegen", ["-DKCLF_CODEGEN_HOST", str(module / "kclf_codegen.c")]),
         ("tls/elf", ["-DKCLF_ELF_HOST", "-I" + str(module), str(module / "kclf_elf.c")]),
         ("test_app_self_check", ["-ldl"]),

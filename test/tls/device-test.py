@@ -63,14 +63,14 @@ def root(command):
     return adb('shell', '/data/local/tmp/kpatch ' + key + ' su' + context + ' -c ' + shlex.quote(command))
 
 
-def kpm(*parts):
-    result = adb('shell', '/data/local/tmp/kpatch', key, 'kpm', *parts)
+def kpm(*parts, allow=False):
+    result = adb('shell', '/data/local/tmp/kpatch', key, 'kpm', *parts, allow=allow)
     log(' '.join(parts) + ' => ' + result)
     return result
 
 
-def ctl(command):
-    return kpm('ctl0', 'kclf', command)
+def ctl(command, allow=False):
+    return kpm('ctl0', 'kclf', command, allow=allow)
 
 
 def check(condition, message):
@@ -237,7 +237,11 @@ finally:
     try:
         if loaded:
             drain()
-            check('quiesce=idle' in ctl('quiesce'), 'KCLF is idle before unload')
+            for _ in range(100):
+                quiet = ctl('quiesce', allow=True)
+                if 'quiesce=idle' in quiet: break
+                time.sleep(.02)
+            check('quiesce=idle' in quiet, 'KCLF is idle before unload')
             kpm('unload', 'kclf')
             check('kclf' not in kpm('list'), 'KCLF unloaded')
         if 'before' in globals():

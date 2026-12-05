@@ -1,0 +1,106 @@
+# VMA-less 内存后端
+
+本文描述 2026-12-05 优化后的实现。修复依据、产物及测试范围见
+[内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md)；旧实现的缺陷保留在
+[2026-12-04 审计](VMA_LESS_MEMORY_AUDIT_2026-12-04.md)中。
+
+## 地址与所有权
+
+`kclf_ghost.c` 管理用户地址窗口、内核别名和物理页；`kclf_ghost_mm.h`
+实现 notifier、内核 ABI 检查和 MM 操作保护。用户页表包含映射，但没有相应 VMA。
+manual 镜像、临时参数/栈、跳板及框架 TLS 映射使用此后端；linker 仍由 bionic
+映射 SO，框架的临时区和跳板可使用 ghost。
+
+```text
+目标 mm 的用户 VA ── PTE ── 物理页 ── 内核 vzalloc 别名
+         │                              │
+         └── reservation/leaf metadata ──┘
+```
+
+`mmap_base` 只是地址搜索起点，不是排他预留。持 mmap 写锁时同时检查完整 VMA
+区间（包括尚未驻留的 VMA）、ghost 注册表和已有 PTE。搜索最多 4096 步、检查
+262144 个候选页；找不到窗口返回错误，不把未证明安全的空洞当作成功。
+
+MM guards 检查 mmap hint、MAP_FIXED/NOREPLACE、stack/brk 扩展和共享页表释放。
+普通 hint 冲突时保留原始参数、改 hint 后调用原始选址函数；固定映射冲突返回
+ENOMEM 或 EEXIST。mremap 的原地扩展和迁移选址也经过这些内核选址接口。
+除 `get_unmapped_area` / `__get_unmapped_area` 外，还检查并保护实际架构选址函数、
+可用的 shmem/THP/hugetlb 回调，避免只 hook 一个可能被 LTO 内联的分发函数。
+`mmap_region`（以及存在时的 `__mmap_region`）和 `copy_vma` 在实际创建/迁移 VMA
+之前再检查一次范围，拒绝定制文件回调返回的冲突地址。
+这需要针对厂商内核验证调用路径；BTF 原型匹配本身不证明没有额外路径。
+
+## 分配与访问
+
+| 限制 | 默认值 |
+| --- | --- |
+| 活跃 reservation | 128 |
+| 单 reservation 地址跨度 | 192 MiB |
+| 单 chunk 大小 / chunk 数量 | ≤1 MiB / ≤192 |
+| 全部 backing 的配额 | 256 MiB，`KCLF_GHOST_TOTAL_BYTES` 可在编译时设置 |
+
+全局配额统计 backing，不包含 leaf/chunk 元数据及内核页表页。backing 和元数据
+在获取 mmap 写锁之前分配；每个 chunk 调用一次 `apply_to_page_range`。
+例如 4K 页的 1 MiB chunk 使用一次页表遍历入口，而不是 256 次入口调用。
+chunk 排序后使用二分查找；复制前验证整个跨度，越界或存在 hole 时不进行部分写入。
+
+物理 PFN 来自 `vmalloc_to_pfn`。内核别名 PTE 只用于验证属性和首个 PFN，
+MAIR 必须为普通 write-back 内存。页表 walker 支持的物理地址范围限定为 ≤48 位，
+LPA2 等不支持的格式关闭后端。第一次安装会进行 alias → user 的 nofault 读回校验。
+
+PTE 显式设置 USER、NG、AF、PXN、SPECIAL，以及由权限决定的 RDONLY/UXN。
+不继承 DBM、CONT 或 GP；零权限使用 PROT_NONE 描述符，非法权限组合拒绝。
+代码和数据由内核别名填充，执行前完成 D-cache clean / I-cache invalidation；
+guard 页不安装。owner API 的别名写入不受用户 PTE 的只读权限限制。
+
+## 同步与回收
+
+注册表状态为 `FREE → MUTATING → LIVE → RETIRING → FREE`，操作失败保留所有权。
+IRQ-safe 注册表锁内不分配、不睡眠、不调用 MM 函数。锁顺序为 mmap 锁在前、
+注册表锁在后。访问 pin 的减计数是独立原子操作，不会因 trylock 竞争丢失。
+MM guards 等待短暂锁竞争；可睡眠用户访问最多重试 8 次 EAGAIN，nofault 路径不睡眠。
+
+`mmu_notifier_register` 持有 mm_count，保护 mm 对象本身；安装/保护/释放只短暂
+增加非零 mm_users。长期持有 mm_users 会阻止最后一个用户退出，因此不能用作
+驻留镜像的生命周期方案。
+
+正常回收和安装回滚依次执行：
+
+1. 在 mmap 写锁下重新走当前页表，比较预期的 owned PTE；不解引用过期的缓存表指针。
+2. 清除自己拥有的 PTE，再完成用户 TLB 失效；≤32 页用按 VA 的广播，较大区间用全局刷新。
+3. 通过 BTF 验证的 `tlb_gather_mmu/free_pgd_range/tlb_finish_mmu` 回收空表。
+   floor/ceiling 同时考虑相邻 VMA 和其他 ghost，不能释放仍被它们使用的中间页表。
+4. 同步注销 notifier，释放 backing/元数据和 mm 引用，最后才将槽位置为 FREE。
+
+一次失败安装只回滚本次新增 chunk，保留早先已成功安装的块，包括更高地址的块。
+若发现 PTE 所有权异常则返回 ESTALE，保留 backing 和句柄；不能覆盖外来 PTE、
+把仍可能可达的物理页归还，或假报已清理。异常需要排查；shutdown 不再无限重试。
+
+`discard` 是非阻塞的所有权移交。被跟踪任务退出或 exec 不等于共享 mm 已退出；
+reaper 等 notifier 确认最终 mm release 后才回收。ctl0 可以处于宿主 RCU 内，
+因此 discard 不执行 vfree、注销 notifier 或睡眠。
+
+`quiesce` 会先排空请求、镜像和 ghost，再要求 prep/reclaim 线程自行退出。
+通过保留的 PID 引用确认线程已从内核 PID 表脱离后才报告 idle；一个“即将返回”标志
+不足以证明模块代码已停止执行。控制器须持续轮询，得到 `quiesce=idle` 后才卸载 KPM。
+
+## 能力检查与限制
+
+5.x/6.x 采用 BTF 验证结构成员宽度、偏移、notifier ops、mmu_gather 大小和函数原型。
+同时支持旧/新 pte callback、TLB gather、brk 和五/六参数选址接口；未知 ABI 不猜测。
+能力不满足时初始化关闭 ghost，使用已有 VMA 后端。已启用 ghost 后的单次镜像失败
+默认按 `KCLF_GHOST_FALLBACK=0` 拒绝；显式设置为 1 才尝试 VMA 镜像回退。
+
+该机制不等价于标准匿名 mmap：
+
+- fork 不复制没有 VMA 的页，子进程不能继续执行该映射中的代码。
+- GUP、共享 futex、userfaultfd、madvise 等依赖 VMA 的接口不能自动获得标准 mmap 语义。
+- backing 不参与用户 RSS/rmap、swap、COW 或常规内存回收；必须受配额限制。
+- 框架不证明任意模块的异步函数指针、线程析构或回调已经停止；release 仍由调用方协调。
+- KernelPatch 自身的 hook 解除和模块卸载同步仍是宿主依赖。旧宿主可能忽略 exit 错误，
+  不允许用“exit 返回 EBUSY”替代 quiesce 协议。宿主 hook trampoline 的并发回收也不能
+  仅由本分配器的页生命周期证明安全，需在所用 KernelPatch 版本上单独核验。
+
+当前真机验证仅覆盖 Pixel 6 / Android 16 / Linux 6.1.134 / 4K / 39 位用户 VA。
+5.4、5.10、5.15、6.1、6.6、6.12 ABI profile 和 4K/16K/64K 分配器路径有主机模拟；
+这不构成所有 5.x/6.x、所有页大小或厂商配置的设备认证。

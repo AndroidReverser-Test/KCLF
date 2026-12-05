@@ -1,0 +1,456 @@
+{
+  "date": "2026-12-05",
+  "timezone": "Asia/Shanghai",
+  "baseline_head": "645bcfff6f39e982e7b9e423934498105160531a",
+  "scope": "Continuation of existing uncommitted KCLF changes; no parent KernelPatch edits in this continuation.",
+  "device": {
+    "model": "Pixel 6",
+    "android": "16",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "page_size": 4096,
+    "user_va_bits": 39,
+    "selinux": "Enforcing",
+    "boot_id": "b1740aaf-eb69-42f0-8358-ca83d578f7de"
+  },
+  "artifacts": [
+    {
+      "path": "kclf.kpm",
+      "bytes": 256312,
+      "sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c"
+    },
+    {
+      "path": "build/memory-complete-20261205/fallback/kclf.kpm",
+      "bytes": 241408,
+      "sha256": "158928cb2d34936eb9567a175e34a19cf43bfa52cbc85df5afd94987cd4e837d"
+    }
+  ],
+  "build": {
+    "compiler": "aarch64-linux-gnu-gcc",
+    "strict_warnings": true,
+    "normal_command": "make -j4 TARGET_COMPILE=aarch64-linux-gnu-",
+    "fallback_defines": [
+      "KCLF_TEST_NO_BTF",
+      "KCLF_TEST_NO_NOFAULT"
+    ]
+  },
+  "host": {
+    "suites": 22,
+    "passed": true,
+    "sanitizers": [
+      "AddressSanitizer",
+      "UndefinedBehaviorSanitizer"
+    ],
+    "mm_abi_profiles": [
+      "5.4",
+      "5.10",
+      "5.15",
+      "6.1",
+      "6.6",
+      "6.12"
+    ],
+    "allocator_page_sizes": [
+      4096,
+      16384,
+      65536
+    ],
+    "log": {
+      "path": "build/memory-complete-20261205/host-final.log",
+      "bytes": 9698,
+      "sha256": "ee8777bd127f5eca427faf6cfeee01f49b4c5d8ee9249c6ef23a30fc0dec0bd3"
+    },
+    "device_btf_log": {
+      "path": "build/memory-complete-20261205/device-btf-final.log",
+      "bytes": 715,
+      "sha256": "78fdeabcc8c7c0aac7ab6f181fc3b6960552aae2d60d7154e916ad942fc7065d"
+    }
+  },
+  "memory_stress": {
+    "passed": true,
+    "repeat": 10,
+    "threads": 4,
+    "rounds": 64,
+    "vm_pte_kib_after_each_round": [
+      96,
+      96,
+      96,
+      96,
+      96,
+      96,
+      96,
+      96,
+      96,
+      96
+    ],
+    "sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c"
+  },
+  "device_regressions": [
+    {
+      "case": "memory",
+      "passed": true,
+      "run_directory": "build/kclf-memory-40f14eb7fe96",
+      "artifact_sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c",
+      "assertions": 26,
+      "logs": [
+        {
+          "path": "build/memory-complete-20261205/device-memory-final.log",
+          "bytes": 15609,
+          "sha256": "f43b54bebed14cae130c5affd574d8a791d624d42d7ebde36988be286ec2bae5"
+        },
+        {
+          "path": "build/kclf-memory-40f14eb7fe96/results.txt",
+          "bytes": 15540,
+          "sha256": "ee970aad35003a8a8e9841d6859cc0cb91db013477dfea135fdb99c65e0419fb"
+        }
+      ]
+    },
+    {
+      "case": "manual_tmp",
+      "passed": true,
+      "run_directory": "build/kclf-app-84d90f8aaebb",
+      "artifact_sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c",
+      "assertions": 202,
+      "logs": [
+        {
+          "path": "build/memory-complete-20261205/device-manual-final.log",
+          "bytes": 38392,
+          "sha256": "19ceaf66eb14fd9cd6b44e9b30e005c9c7c95ad475d05b680bd0c9af0a65591a"
+        },
+        {
+          "path": "build/kclf-app-84d90f8aaebb/results.txt",
+          "bytes": 38187,
+          "sha256": "5ed0dea990b229b72517923102f850b76812d989832dcf8ccf22594adf7f633c"
+        }
+      ]
+    },
+    {
+      "case": "manual_private_nondumpable",
+      "passed": true,
+      "run_directory": "build/kclf-app-78602e20f932",
+      "artifact_sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c",
+      "assertions": 189,
+      "logs": [
+        {
+          "path": "build/memory-complete-20261205/device-private-final.log",
+          "bytes": 37976,
+          "sha256": "3dc93d988ec5f3145233f877674d63aebbe15f7f8127bd212c582c8d904c7b26"
+        },
+        {
+          "path": "build/kclf-app-78602e20f932/results.txt",
+          "bytes": 37776,
+          "sha256": "862efb77774f0b48782aa82716b6a0eeafb2c423d06f5b071a185110f16451d5"
+        }
+      ]
+    },
+    {
+      "case": "linker",
+      "passed": true,
+      "run_directory": "build/kclf-app-89c65520533c",
+      "artifact_sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c",
+      "assertions": 174,
+      "logs": [
+        {
+          "path": "build/memory-complete-20261205/device-linker-final.log",
+          "bytes": 33962,
+          "sha256": "bff2340ed4924e02f725f3c34bc5ec4e3127f081212aa4fccf642da752b5d081"
+        },
+        {
+          "path": "build/kclf-app-89c65520533c/results.txt",
+          "bytes": 33774,
+          "sha256": "bd92be1bffc6b82f442728fe0b45a93da6118095d45b29bc8253c671d198c1f8"
+        }
+      ]
+    },
+    {
+      "case": "tls",
+      "passed": true,
+      "run_directory": "build/kclf-tls-0f4f7379a118",
+      "artifact_sha256": "1ee8abded585d2322ad5a3f1492ef1f2e80494e1f4cb40bb48d92db0f186506c",
+      "assertions": 77,
+      "logs": [
+        {
+          "path": "build/memory-complete-20261205/device-tls-final.log",
+          "bytes": 18540,
+          "sha256": "034f548769e8d1209d65fac03c46eb8947ee623138c53b742c6e7812585a0b01"
+        },
+        {
+          "path": "build/kclf-tls-0f4f7379a118/transcript.txt",
+          "bytes": 18444,
+          "sha256": "f5c1b26899a05fc29a614b1aaf5104ba17064494f4db62c741decf3fdf5a9b98"
+        }
+      ]
+    },
+    {
+      "case": "no_btf_no_nofault",
+      "passed": true,
+      "run_directory": "build/kclf-app-47d08e5cc82b",
+      "artifact_sha256": "158928cb2d34936eb9567a175e34a19cf43bfa52cbc85df5afd94987cd4e837d",
+      "assertions": 230,
+      "logs": [
+        {
+          "path": "build/memory-complete-20261205/device-fallback-final.log",
+          "bytes": 42570,
+          "sha256": "d9a953260326cd2f8590486d93c356a3c7db65ba00139908a63b016c5eb064b0"
+        },
+        {
+          "path": "build/kclf-app-47d08e5cc82b/results.txt",
+          "bytes": 42362,
+          "sha256": "c3a28c9eaad98158811375f39f5fe3fd86614c8d377ec7aa2f449b3e4514f81e"
+        }
+      ]
+    }
+  ],
+  "remote_hash_verification": {
+    "path": "build/memory-complete-20261205/device-final-state.txt",
+    "bytes": 736,
+    "sha256": "7f97ed922be97e95b3d8c5e57ba818248609abd134d48a40dc2401306819739a"
+  },
+  "cleanup": {
+    "module_unloaded": true,
+    "owned_native_fixtures_exited": true,
+    "test_app_stopped": true
+  },
+  "source_files": [
+    {
+      "path": "kclf.c",
+      "bytes": 79331,
+      "sha256": "bbac6d2360a518d656492a311931ee08466f92c033e915a06495c6f5cbe8c6a9"
+    },
+    {
+      "path": "kclf_btf.h",
+      "bytes": 15905,
+      "sha256": "c76dbd66d3253eb5bfab4d6405d6988eea04d2c4e7440a782bbcc1bc699e90bd"
+    },
+    {
+      "path": "kclf_codegen.c",
+      "bytes": 22618,
+      "sha256": "4321b587997030d5135c72c30d95ea021e90049bbff362124184bd6c76d3ffbc"
+    },
+    {
+      "path": "kclf_codegen.h",
+      "bytes": 3744,
+      "sha256": "758a3bb4983d7511d0366d09bc396d6d893c8370dee0e6d7adb3356ae61892b1"
+    },
+    {
+      "path": "kclf_compat.c",
+      "bytes": 11428,
+      "sha256": "c7d4e0e23448bbafd8b95eeb5d983702a3e5b1a943c0ed79a03ca532eed2089f"
+    },
+    {
+      "path": "kclf_elf.c",
+      "bytes": 28749,
+      "sha256": "95e7c464f45dc7d4681223d5a78b41294b25460dcfd7ceccb1a55c94bdb64ad5"
+    },
+    {
+      "path": "kclf_elf.h",
+      "bytes": 4273,
+      "sha256": "2871e02244b47495611332b1f992f13c16fd6a906c4dd179142384ce1529a30d"
+    },
+    {
+      "path": "kclf_exec.c",
+      "bytes": 73808,
+      "sha256": "d7b0c6cf8d9459ab69ef18b9de1e1d72c7e23a9866c2c13ac51edb7a113dfafb"
+    },
+    {
+      "path": "kclf_file.c",
+      "bytes": 8498,
+      "sha256": "08c0d92f10c0b570478d0ed50bf770fb79a168bcdeef40dce92a2f6d0fdb761e"
+    },
+    {
+      "path": "kclf_ghost.c",
+      "bytes": 25922,
+      "sha256": "15cea0d8ebd0c07f9bbc834cd8f48d978dde8eb6f47235ec07cdcb1b4172a2dd"
+    },
+    {
+      "path": "kclf_ghost_mm.h",
+      "bytes": 24386,
+      "sha256": "8acb4fa61a7ed38060e3a026e4d597a76989e14b19a796b4b98083e5eb93cf9c"
+    },
+    {
+      "path": "kclf_internal.h",
+      "bytes": 27859,
+      "sha256": "f0c5bb4fd4e6dde78dc0a9475978f8d5afe1c87c53cf75957b7de7dd8bbfe7c1"
+    },
+    {
+      "path": "kclf_manual.c",
+      "bytes": 114735,
+      "sha256": "68dc0344cc8e5bef78caaa21aa6e38318a2104a1690da06484e746ea334383df"
+    },
+    {
+      "path": "kclf_maps.h",
+      "bytes": 3425,
+      "sha256": "a636d91fff0391853ef4117afa359ff3bcbbbcfdc277dcb14be6f2bb9da04ba3"
+    },
+    {
+      "path": "kclf_param.h",
+      "bytes": 2534,
+      "sha256": "3795f075fc3b03b3929e7356242ca9539a86f7781e591c8c1b45919f266d619d"
+    },
+    {
+      "path": "kclf_tls.h",
+      "bytes": 2807,
+      "sha256": "177f5b5eb2b99223ea559bbcc6b003f6b9948b9e307af7c5c1e37cc8bd8436a1"
+    },
+    {
+      "path": "kclf_tls.S",
+      "bytes": 11680,
+      "sha256": "da910d44bb6df9c79d3b6179e5ef3320a977bd17e14db1defd18c1d0aceedb1c"
+    },
+    {
+      "path": "Makefile",
+      "bytes": 1452,
+      "sha256": "31c74159b10bb1fa0f2710a8b3b434e898fb9592cd2baa0c22055e52f11cc176"
+    },
+    {
+      "path": "test/app/device-test.ps1",
+      "bytes": 35806,
+      "sha256": "8541de7812fbd0c09711a012eed8f6cc450336d24070f8850af43c11561634d9"
+    },
+    {
+      "path": "test/btf_fixture.h",
+      "bytes": 3155,
+      "sha256": "18b6a28069ffba5c76891a0834d92233fe19adf8dbb360aec75a8103a87941e6"
+    },
+    {
+      "path": "test/device_memory.py",
+      "bytes": 5593,
+      "sha256": "35112a518435620a694a32bec95bd764cc7c3b5ba541d09ffc1d145ac2518aad"
+    },
+    {
+      "path": "test/ghost_btf_fixture.h",
+      "bytes": 3572,
+      "sha256": "f6ca2c15e18a8a6eaecc75d00c06aa6ef79286eca8c4c636a91086527d7487bc"
+    },
+    {
+      "path": "test/ghost_host.h",
+      "bytes": 3654,
+      "sha256": "15e4a98fb22842532ca777f117b34df8a456a516a96f4636f0c4c70d4940ea81"
+    },
+    {
+      "path": "test/memory_payload.c",
+      "bytes": 3892,
+      "sha256": "d44b3b7f92cb1d8162bc3c2130c11f8fedef35a553742e21c5ebc308c92b8f76"
+    },
+    {
+      "path": "test/run_host_tests.py",
+      "bytes": 2408,
+      "sha256": "7ec08bd5563cee24ad7ed66fe92fefa14aeedeb86f68c1c57d274463dbf4262b"
+    },
+    {
+      "path": "test/test_btf.c",
+      "bytes": 5908,
+      "sha256": "f6e7413602c1b4f98fc49c4a4086b81c02fd8eb8b4db3e70d7a428d996982e7c"
+    },
+    {
+      "path": "test/test_code_lifetime.py",
+      "bytes": 4956,
+      "sha256": "804d505eb562f76db2f68795b140f4e705876f7e6e2a48b7005d9090f5c615d1"
+    },
+    {
+      "path": "test/test_codegen.c",
+      "bytes": 4438,
+      "sha256": "6db76634fe6a0720f684b45b7756995a2d71ce6d33ea53e1085e438edb051e53"
+    },
+    {
+      "path": "test/test_compat.py",
+      "bytes": 16947,
+      "sha256": "bd53a2b647530cf8da5f4df6c82adf10dc4f14e09fda1d966cb128c48a21455f"
+    },
+    {
+      "path": "test/test_completion.py",
+      "bytes": 7462,
+      "sha256": "5879135ee72ed7a2476ab2f53101277c25c6d88589eaec5100043efce5e36d27"
+    },
+    {
+      "path": "test/test_file_backing.py",
+      "bytes": 24959,
+      "sha256": "4d91d4cf7504cda88f3b422ca17926334d5047e832d6151684cc0a4a6904df19"
+    },
+    {
+      "path": "test/test_ghost.c",
+      "bytes": 19472,
+      "sha256": "c41739380a63b090d20fb54342add1cb1c813da8a46d22278729865094d1301f"
+    },
+    {
+      "path": "test/test_helpers.py",
+      "bytes": 10759,
+      "sha256": "672a1df73cf1a7dad89274acdf16a620b35d5f21db6a5f6638308707e8804770"
+    },
+    {
+      "path": "test/test_manual_elf.c",
+      "bytes": 19149,
+      "sha256": "8a384f76580beeea49da01bd331fc2be32bcc72f8827de9086b51a08e519d377"
+    },
+    {
+      "path": "test/test_manual_elf.py",
+      "bytes": 1467,
+      "sha256": "6e0a3c21b037f3c0d2b8aa56395e8039267c6b7547c91a93ed5eb25ca020fba1"
+    },
+    {
+      "path": "test/test_manual_symbols.py",
+      "bytes": 9618,
+      "sha256": "61ff95b23b63ccfdcc289c5121cd73b8dc89a00223f47e20c6a301e1e1c0d16e"
+    },
+    {
+      "path": "test/test_mapping_rollback.py",
+      "bytes": 6109,
+      "sha256": "964f17806cb424d7a4b74549bd9d78fcc017ae03b6b334bcab7be75a99fd7b5e"
+    },
+    {
+      "path": "test/test_maps.py",
+      "bytes": 10114,
+      "sha256": "06c0cd8ad71b6bdb1b78c7366f523bfb0003b03446905b969d762ecd140c067d"
+    },
+    {
+      "path": "test/test_provider.py",
+      "bytes": 4965,
+      "sha256": "bd48c03b80839d6e1c527b560e3691ea250fa08bfd749020961390dd56c53943"
+    },
+    {
+      "path": "test/test_provider_file.py",
+      "bytes": 8905,
+      "sha256": "8a780cacc4e0f8dafb1412b09c38d068777894c3cd43c2eb5a4010a9d7da7727"
+    },
+    {
+      "path": "test/test_provider_table.py",
+      "bytes": 9386,
+      "sha256": "c48cf4ce7d1042c88ae5ebb9b7418fa68a614aab2af9b42f668b43d752f93e71"
+    },
+    {
+      "path": "test/test_runtime.py",
+      "bytes": 11954,
+      "sha256": "07ade64da4fc177d701f3281c3a0e95344f4f16ce8b8aad899f82732b5342d1d"
+    },
+    {
+      "path": "test/test_stage_plan.py",
+      "bytes": 10849,
+      "sha256": "76e8e78754a8b303b5a7646bbf3d5254a220dd781163b468b8926894cbee60fc"
+    },
+    {
+      "path": "test/test_symbols.py",
+      "bytes": 6551,
+      "sha256": "124352bfbf01c913bbba95e90ec0d6562190a65b6ea02aabcc655dbaa508a6ba"
+    },
+    {
+      "path": "test/test_worker.py",
+      "bytes": 16833,
+      "sha256": "fd2f1c221381421a010883d3cf0cb71e35dc66c04b69d2cf8e414ecc1df10f18"
+    },
+    {
+      "path": "test/tls/device-test.py",
+      "bytes": 11573,
+      "sha256": "ebcce0b5e43aee97b8ac3f994bfe20a0658d4d90d0891ed29681e829e8bca4e3"
+    },
+    {
+      "path": "test/tls/prepare.py",
+      "bytes": 15521,
+      "sha256": "6f744ee8f2daf097b5c14631a73603e6da7c8c6d96093779dbfbbf7cfbb965cb"
+    }
+  ],
+  "limits": [
+    "No current 5.x hardware validation",
+    "16K/64K host models only",
+    "No before/after latency benchmark",
+    "Vendor mapping paths and KernelPatch hook/unload synchronization require host-specific review",
+    "VMA-less mappings do not provide full mmap/GUP/fork/shared-futex semantics"
+  ]
+}

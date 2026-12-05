@@ -2,16 +2,18 @@
 
 [项目首页 / Project](../README.md) · [下载 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
-当前源码版本为 1.6.7。从使用说明开始，再按需要查看实现或测试细节。
-Current source version: 1.6.7. Start with usage, then consult implementation and test details.
+当前源码版本为 1.7.0。从使用说明开始，再按需要查看实现或测试细节。
+Current source version: 1.7.0. Start with usage, then consult implementation and test details.
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
+| [2026-12-05 内存优化](MEMORY_OPTIMIZATION_2026-12-05.md) | G01–G10 修复、并发故障定位、当前产物及兼容性验证边界 |
 | [编译与使用 / Build and use](USAGE.md) | 工具链、测试 App、控制命令、路径要求、清理与卸载 / Toolchains, app, commands, paths and cleanup |
+| [VMA-less 映射 / VMA-less mapping](VMA_LESS_MAPPING.md) | 默认后端：分块分配、MM guards、notifier、配额与回收 / Default backend: allocation, MM guards, lifetime and reclamation |
 | [实现说明 / Implementation](IMPLEMENTATION.md) | 执行模型、状态机、ELF/TLS、内核适配及能力边界 / Execution, states, ELF/TLS, kernel compatibility and limits |
-| [映射伪装设计 / Mapping camouflage](MAPPING_CAMOUFLAGE_DESIGN.md) | manual + tmp/shmem 的系统映射包络（已实现，含实现记录与残余）/ System mapping envelope (implemented; record and residual) |
+| [映射布局设计 / Mapping layout](MAPPING_LAYOUT_DESIGN.md) | 旧默认：manual + tmp/shmem 的系统映射包络（现为回落路径）/ Former default system mapping envelope, now the fallback layout |
 | [TLS 测试 / TLS testing](TLS_TESTING.md) | 主机与设备回归步骤 / Host and device regression instructions |
-| [HybridCLR 加载失败修复 / Loading fix](HYBRIDCLR_LOADING_FIX.md) | Android 5.15 non-dumpable VMA 回退与 SO 路径权限 / VMA fallback and payload access |
+| [HybridCLR 加载失败修复 / Loading fix](HYBRIDCLR_LOADING_FIX.md) | Android 5.15 non-dumpable VMA 回退与 SO 路径权限 / VMA fallback and module access |
 | [tmp 路径自动加载 / Automatic tmp loading](TMP_SO_LOADING.md) | tmpfs 后备文件、接口兼容性、设备验证 / Retained backing, ABI checks and device evidence |
 | [1.6.7 兼容性 / Compatibility](COMPATIBILITY_1.6.7.md) | 小写 memfd 名称、Linux 5.x/6.x ABI 修复和实测范围 / Naming, ABI fixes and validation |
 | [1.6.7 证据索引 / Evidence](EVIDENCE_1.6.7.json) | 本轮产物、源码和本地测试日志的 SHA-256 / Current artifact, source and local test-log hashes |

@@ -16,6 +16,8 @@ int kclf_vma_file_off = -1;
 int kclf_vma_pgoff_off = -1;
 int kclf_vma_flags_off = -1;
 int kclf_file_path_off = -1;
+int kclf_mm_pgd_off = -1;
+int kclf_mm_mmap_base_off = -1;
 int kclf_vma_direct;
 int kclf_wake_supported;
 int kclf_tmp_backing;
@@ -23,6 +25,61 @@ u64 kclf_trace_mask, kclf_vector_mask;
 const char *kclf_wake_abi = "version";
 unsigned int kclf_foll_write, kclf_foll_force;
 const char *kclf_gup_abi = "version";
+/* apply_to_page_range callback ABI: 1 = pre-5.8 pgtable token, 0 = 5.8+. */
+static int kclf_apply_pt_old = -1;
+
+int kclf_vma_fields_ok(void)
+{
+    return kclf_vma_direct && kclf_vma_start_off >= 0 && kclf_vma_end_off >= 0 &&
+           kclf_vma_start_off != kclf_vma_end_off;
+}
+
+struct vm_area_struct *kclf_find_vma(struct mm_struct *mm, u64 addr)
+{
+    struct vm_area_struct *prev = 0;
+
+    if (!mm) return 0;
+    if (kclf_ks.find_vma) return kclf_ks.find_vma(mm, (unsigned long)addr);
+    if (kclf_ks.find_vma_prev) return kclf_ks.find_vma_prev(mm, (unsigned long)addr, &prev);
+    return 0;
+}
+
+u64 kclf_vma_start(const struct vm_area_struct *vma)
+{
+    if (!vma || kclf_vma_start_off < 0) return 0;
+    return *(const u64 *)((const char *)vma + kclf_vma_start_off);
+}
+
+u64 kclf_vma_end(const struct vm_area_struct *vma)
+{
+    if (!vma || kclf_vma_end_off < 0) return 0;
+    return *(const u64 *)((const char *)vma + kclf_vma_end_off);
+}
+
+int kclf_ghost_old_callback_abi(void)
+{
+    if (kclf_apply_pt_old >= 0) return kclf_apply_pt_old;
+    /* No verified prototype: fall back to the documented upstream boundary. */
+    return kver < VERSION(5, 8, 0);
+}
+
+int kclf_mmap_write_lock(struct mm_struct *mm)
+{
+    if (!mm) return 0;
+    if (kclf_mmap_lock_off >= 0) {
+        if (!kclf_ks.down_write) return 0;
+        kclf_ks.down_write((char *)mm + kclf_mmap_lock_off);
+        return 1;
+    }
+    return 0;
+}
+
+void kclf_mmap_write_unlock(struct mm_struct *mm)
+{
+    if (!mm || kclf_mmap_lock_off < 0) return;
+    if (kclf_ks.up_write) kclf_ks.up_write((char *)mm + kclf_mmap_lock_off);
+}
+
 
 struct mm_struct *kclf_task_mm(struct task_struct *task)
 {
@@ -129,6 +186,17 @@ int kclf_compat_init(void)
         kclf_vma_pgoff_off = kclf_btf_member_range(&b, "vm_area_struct", "vm_pgoff", 8, 8);
         kclf_vma_flags_off = kclf_btf_member_range(&b, "vm_area_struct", "vm_flags", 8, 8);
         kclf_file_path_off = kclf_btf_member_range(&b, "file", "f_path", 16, 8);
+        /* VMA-less backend: mm->pgd is the top-level table KernelPatch's
+         * pgtable_entry/pgtable_phys walk, and mmap_base is the origin of the
+         * address search. */
+        kclf_mm_pgd_off = kclf_btf_member_range(&b, "mm_struct", "pgd", 8, 8);
+        kclf_mm_mmap_base_off = kclf_btf_member_range(&b, "mm_struct", "mmap_base", 8, 8);
+        kclf_apply_pt_old = kclf_btf_apply_pt_abi(&b);
+        if (kclf_apply_pt_old < 0) {
+            kclf_apply_pt_old = -1;
+            /* An unknown prototype only disables the VMA-less backend. */
+            kclf_ks.apply_to_page_range = 0;
+        }
         t = kclf_btf_find(&b, "rw_semaphore", 0);
         if (t && t->size >= 16 && t->size <= 512) {
             kclf_mmap_lock_off = kclf_btf_member_range(&b, "mm_struct", "mmap_lock", t->size, 8);
@@ -186,5 +254,7 @@ int kclf_compat_init(void)
                        (file_abi == 1 || (!file_abi && kver < VERSION(6, 17, 0)));
     logki("kclf: kernel=%x btf=%d mm=%d mmap_lock=%d regs=%d vma=%s\n", kver, kclf_btf_ok, kclf_mm_off,
           kclf_mmap_lock_off, kclf_regs_size, kclf_vma_direct ? "locked" : "proc_maps");
+    logki("kclf: pgd_off=%d mmap_base_off=%d apply_pt_abi=%d\n", kclf_mm_pgd_off, kclf_mm_mmap_base_off,
+          kclf_apply_pt_old);
     return 0;
 }

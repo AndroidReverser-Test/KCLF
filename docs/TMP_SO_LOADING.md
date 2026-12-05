@@ -9,7 +9,7 @@
 默认 `manual` 后端接受原始 tmp 路径，无需复制到 App 目录：
 
 ```sh
-adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "inject,<TID>,/data/local/tmp/libhybridclr_dumper.so,wake"
+adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "load,<TID>,/data/local/tmp/libhybridclr_dumper.so,wake"
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf probe
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf images
 ```
@@ -24,9 +24,9 @@ adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf images
 
 准备阶段仍用目标凭据读取 SO。对于 `/data/local/tmp/` 前缀下的文件，完整读取不超过
 64 MiB 的快照后，按 ELF 程序头合成一个内存文件（见
-[映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)）：
+[映射布局设计](MAPPING_LAYOUT_DESIGN.md)）：
 
-- 文件名是 `memfd:` + 随机 9–19 个小写 ASCII 字母（`a-z`），不编码 payload 名或源路径；
+- 文件名是 `memfd:` + 随机 9–19 个小写 ASCII 字母（`a-z`），不编码模块名或源路径；
 - 每个 PT_LOAD 在文件中有独立的页对齐区间，段间插入 0..7 页随机间隔；
 - ELF 头/程序头在写入时清零（`keepelf` 保留）；
 - 可写段的 `.bss` 尾部写零页，只读段保持空洞；
@@ -91,9 +91,9 @@ Pixel 6，Android 16 / Linux 6.1.134 / 4 KiB / SELinux Enforcing：
 | `device-test.ps1 -TmpSource`，重复 2 次 | 201 项断言通过 |
 | 普通路径 manual（非 tmp 源），重复 3 次 | 全部通过，保持 `backing=file shared=no` |
 | `-Backend linker`，重复 3 次 | 全部通过 |
-| `test/tls/device-test.py --repeat 2` | 66 项 TLS 断言通过；tmp payload 为 `shared=yes`，App 私有路径为 `shared=no` |
+| `test/tls/device-test.py --repeat 2` | 66 项 TLS 断言通过；tmp 模块为 `shared=yes`，App 私有路径为 `shared=no` |
 
-典型 tmp payload 映射（同一次注入）：
+典型 tmp 模块映射（同一次加载）：
 
 ```text
 7a339d4000-7a339d5000 r--s 00009000 00:01 3520  /memfd:68e493de94445359302cccf40252cb1e (deleted)
@@ -127,8 +127,8 @@ Pixel 6，Android 16 / Linux 6.1.134 / 4 KiB / SELinux Enforcing：
 
 中间回归曾在收尾遇到 `dec_rlimit_ucounts` 警告，未计为完整通过。
 时间线显示 KCLF 在 8936.600666 秒成功卸载，警告发生于 8936.801494 秒，
-位于提权 shell 的 `wait4 -> release_task` 路径；没有 KCLF 调用帧。
-该日志原样保留，未修改宿主 KernelPatch 的提权实现，不能据后续通过声称整机从未出现警告。
+位于已提升权限的 shell 的 `wait4 -> release_task` 路径；没有 KCLF 调用帧。
+该日志原样保留，未修改宿主 KernelPatch 的权限提升实现，不能据后续通过声称整机从未出现警告。
 
 目标游戏 `com.manjuu.promilia` 的原始 SO 实测（SME 之前的构建）：
 
@@ -139,7 +139,7 @@ loading=0
 image=1 state=live refs=1 nodelete=emutls backing=shmem
 ```
 
-最终构建在 PID 1130 注入后持续存活，SO 输出后台启动日志；源文件仍为 shell 所有、0666、
+最终构建在 PID 1130 加载后持续存活，SO 输出后台启动日志；源文件仍为 shell 所有、0666、
 `shell_data_file`，SHA-256 保持
 `a2e0bfe8336b883e4ada471c9565a47ecfef35a951304653f5d9827518a0fe94`。
 该 SO 自身随后拒绝配置项 `discovery_mode`，未验证 dump 成功；按用户要求未修改 dumper。

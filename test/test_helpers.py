@@ -38,7 +38,7 @@ static u64 kclf_user_limit = 1ULL << 48;
 static unsigned char arena[4096] __attribute__((aligned(16)));
 enum { KCLF_IDLE, KCLF_ARMED, KCLF_PREPARING, KCLF_READY, KCLF_RUNNING,
        KCLF_DONE, KCLF_FAILED, KCLF_CANCELLED };
-struct kclf_req { int state, finished, pending, busy, completing, worker_phase; u64 map_addr; };
+struct kclf_req { int state, finished, pending, busy, completing, worker_phase; u64 map_addr, code_addr; void *map_ghost, *code_ghost; };
 static int kclf_state_load(const struct kclf_req *r) {
     return __atomic_load_n(&r->state, __ATOMIC_ACQUIRE);
 }

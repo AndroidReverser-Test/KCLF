@@ -4,7 +4,7 @@
 
 Run commands from the repository root. Fixture sources live in [test/tls](../test/tls).
 
-These sources exercise the manual backend's payload-local ELF TLS path: native
+These sources exercise the manual backend's module-local ELF TLS path: native
 registration in bionic's dynamic TLS table, the compatibility EL0 runtime
 (`kclf_tls.S` / `kclf_tls.h`) and the `R_AARCH64_TLSDESC` relocation path.
 
@@ -17,14 +17,14 @@ registration in bionic's dynamic TLS table, the compatibility EL0 runtime
   failure, thread destructor, signal re-entry and setspecific/mmap/signal-mask
   failure. Failure cases deliberately abort isolated child processes. The native
   path does not use these routines; `prepare.py` keeps the legacy preparation and
-  rollback paths under fault injection.
-- `prepare.py`: ASan/UBSan fault injection against the production preparation and
+  rollback paths under simulated faults.
+- `prepare.py`: ASan/UBSan fault tests against the production preparation and
   rollback functions: relocated templates, 4K/16K/64K metadata, mapping/copy/protection
   errors, retry ownership, failed key initialization, abandoned execution and IFUNC rejection.
-- `host.c` + `payload.c`: end-to-end injection target and TLS payload. Build the
-  payload with `-fno-emulated-tls` on Android; otherwise clang emits compiler-rt
+- `host.c` + `payload.c`: end-to-end load target and TLS module. Build the
+  module with `-fno-emulated-tls` on Android; otherwise clang emits compiler-rt
   emutls and the ELF TLS path is not used.
-- `inspect.c` + `inspect-host.c`: the same TLS payload loaded once by bionic and once
+- `inspect.c` + `inspect-host.c`: the same TLS module loaded once by bionic and once
   by KCLF. The report shows the allocator VMA name, the libc dynamic-TLS iterator
   entry, and the pthread-key capacity; both loads must agree.
 
@@ -49,7 +49,7 @@ It refuses a pre-existing KCLF instance. Evidence is saved under `build/kclf-tls
 without the superkey. Pass `--kpm` and `--expect-poll` for an independently built
 `KCLF_TEST_NO_BTF`/`KCLF_TEST_NO_NOFAULT` fallback module.
 Use `--root-context <context>` if the controller's root shell needs an explicit
-SELinux context; this does not change the injected app's credentials or policy.
+SELinux context; this does not change the loaded app's credentials or policy.
 
 Runtime timings are local samples including test call overhead; they are sensitive to
 device load/frequency and are not a cross-device performance promise. The native path
@@ -83,8 +83,8 @@ adb shell /data/local/tmp/tls-elf
 adb shell /data/local/tmp/tls-runtime
 ```
 
-For the injection test, load the KPM, start the host with a writable result directory,
-and inject the payload twice (the second load exercises image reuse without a second
+For the load test, load the KPM, start the host with a writable result directory,
+and load the module twice (the second load exercises image reuse without a second
 TLS key creation):
 
 ```sh
@@ -93,8 +93,8 @@ adb shell 'chmod 755 /data/local/tmp/tls-host; \
   mkdir -p /data/local/tmp/tls-result; chmod 777 /data/local/tmp/tls-result; \
   nohup env KCLF_TLS_DIR=/data/local/tmp/tls-result /data/local/tmp/tls-host &'
 TID=$(adb shell pidof tls-host)
-adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "inject,$TID,/data/local/tmp/libtls-payload.so,wake"
-adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "inject,$TID,/data/local/tmp/libtls-payload.so,wake"
+adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "load,$TID,/data/local/tmp/libtls-payload.so,wake"
+adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "load,$TID,/data/local/tmp/libtls-payload.so,wake"
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf status
 adb shell "cat /data/local/tmp/tls-result/result-$TID"
 ```

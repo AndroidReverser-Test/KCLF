@@ -1,14 +1,24 @@
-# KCLF 1.6.7 实现说明 / Implementation
+# KCLF 1.7.0 实现说明 / Implementation
 
 [中文](#中文) · [English](#english) · [编译与使用 / Build and use](USAGE.md)
 
-本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，本轮测试依据见 [1.6.7 兼容性报告](COMPATIBILITY_1.6.7.md)。
-1.6.6 把 payload 本地 ELF TLS 改为优先注册到 bionic 的动态 TLS 表，普通 App 不再
+本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，本轮测试依据见
+[2026-12-05 内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md) 与
+[VMA-less 映射实现](VMA_LESS_MAPPING.md)。
+1.7.0 把目标进程内的框架内存改成 **VMA-less**：页表项存在、VMA 不存在，
+`/proc/<pid>/maps` 里没有镜像、临时区或跳板页。页表后端不可用的设备继续使用
+memfd/SME 或私有文件映射。
+1.6.6 把模块本地 ELF TLS 改为优先注册到 bionic 的动态 TLS 表，普通 App 不再
 能看到 pthread key、TLS 专用匿名映射或自定义 resolver；旧 EL0 运行时只作为
 缺少相应 linker 入口时的兼容回退。
 This document describes the current implementation; see the [changelog](CHANGELOG.md)
-and the [1.6.7 compatibility report](COMPATIBILITY_1.6.7.md) for current evidence. Version 1.6.6
-registers payload-local ELF TLS in bionic's dynamic TLS table when available, removing
+for history, the [memory optimization report](MEMORY_OPTIMIZATION_2026-12-05.md) and
+[VMA-less mapping](VMA_LESS_MAPPING.md) for current evidence. Version 1.7.0 maps every
+piece of framework memory in the target **without VMAs**: page-table entries exist,
+the VMA tree does not, and `/proc/<pid>/maps` lists neither the image nor the
+transient region nor the trampoline. Devices that cannot prove the page-table
+prerequisites keep the memfd/SME or private file layout. Version 1.6.6
+registers module-local ELF TLS in bionic's dynamic TLS table when available, removing
 the pthread key, TLS-specific private mappings and custom resolver from the observable
 footprint; the old EL0 runtime is retained only as a compatibility fallback.
 
@@ -29,11 +39,12 @@ KCLF 是 KernelPatch 加载的可重定位 KPM（`ld -r`），不是常规 Linux
 | [kclf.c](../kclf.c) | KPM 生命周期、命令解析、请求槽、task_work、完成观察；`kclf_ctl0`、`kclf_work_*` |
 | [kclf_internal.h](../kclf_internal.h) | 状态机、请求、运行时内核接口和限制 |
 | [kclf_compat.c](../kclf_compat.c)、[kclf_btf.h](../kclf_btf.h) | 内核布局和 ABI 验证、BTF 解析、访问器回退 |
+| [VMA-less 映射实现](../kclf_ghost.c) | VMA-less 页表映射：映射注册表、`vzalloc` 内核别名、物理地址发现、PTE 安装/保护、end-to-end 校验 |
 | [kclf_exec.c](../kclf_exec.c)、[kclf_maps.h](../kclf_maps.h) | 用户内存访问、VMA/loader 解析、临时映射、现场重定向和清理 |
 | [kclf_elf.c](../kclf_elf.c)、[kclf_elf.h](../kclf_elf.h) | 有界 ELF64 解析、哈希/版本符号查询、重定位解码 |
 | [kclf_manual.c](../kclf_manual.c) | manual 文件快照、依赖闭包、权限、初始化表及镜像引用登记 |
 | [kclf_codegen.c](../kclf_codegen.c)、[kclf_codegen.h](../kclf_codegen.h)、[kclf_param.h](../kclf_param.h) | 每请求 AArch64 机器码生成、随机私有布局和 EL0 ABI |
-| [test/app](../test/app) | 普通 Android 测试目标、payload、构建和设备回归 |
+| [test/app](../test/app) | 普通 Android 测试目标、模块、构建和设备回归 |
 | [kclf_tls.S](../kclf_tls.S)、[kclf_tls.h](../kclf_tls.h)、[test/tls](../test/tls) | 驻留的 EL0 TLS 运行时、共享状态布局和 TLS 回归 |
 
 ### 2. 初始化与运行时兼容
@@ -60,12 +71,12 @@ KCLF 是 KernelPatch 加载的可重定位 KPM（`ld -r`），不是常规 Linux
 - VMA 使用 procfs maps，由内核处理锁与 rb-tree/maple-tree 差异；目标上下文使用
   `/proc/thread-self/maps`，worker 使用 `/proc/<tgid>/maps`，后者仍受 procfs 访问策略限制；
 - `pt_regs` 大小可从被观察的真实 syscall wrapper 帧学习，不能扫描内核栈猜测；
-- syscall hook 只用 nofault 读取；缺少 nofault 时通过可睡眠 poll task_work 使用 GUP。
+- syscall 回调只用 nofault 读取；缺少 nofault 时通过可睡眠 poll task_work 使用 GUP。
 
 `probe` 输出 BTF、页大小、寄存器帧、VMA 方法、wake ABI、HWCAP 来源和完成观察能力。
 直接 VMA 遍历优先使用 `find_vma`；缺少该符号时使用三参数的 `find_vma_prev`，
 仍要求 BTF 验证布局及可用的 mmap 读锁/解锁。`probe` 的 `vma_find` 显示选用的 accessor。
-无 syscall 观察且无已知 `pt_regs` 时不能注入。TIF 宏不在 BTF 中，仍使用版本基线；
+无 syscall 观察且无已知 `pt_regs` 时不能加载。TIF 宏不在 BTF 中，仍使用版本基线；
 6.16 的 UPROBE 位变化等已有处理，但厂商回移标志位仍需要核验。
 
 ### 3. 控制面、身份和状态机
@@ -95,10 +106,13 @@ ARMED -> cancel/quiesce -> CANCELLED -> reap -> IDLE
 slot、reap 和 quiesce 同时检查两者，不能只根据 pending 为零复用槽位。
 取消 queued 请求必须先认领 worker 所有权；worker 已在准备时返回 EBUSY。
 READY 请求需等 worker 退出并成功移除 task_work，才能交给回滚 worker；取消成功仍需等待排空。
+目标退出或 exec 时，VMA-less 映射走 `kclf_exec_orphan`/`kclf_manual_reap`：
+非阻塞地移交给 reaper；notifier 确认共享 mm 最后退出、清除用户映射并完成 TLB
+同步后才回收 backing。mm_count 保留对象，mm_users 只在操作期间短暂持有。
 
 ### 4. 借用目标线程与安全点
 
-`inject` 优先提交准备 worker；只有 worker 所需能力不可用时才排队目标线程的 `work_prepare`。
+`load` 优先提交准备 worker；只有 worker 所需能力不可用时才排队目标线程的 `work_prepare`。
 针对目标线程的 task_work 默认使用 `TWA_RESUME` 等待线程自然返回 EL0；
 `wake` 使用经验证的 `TWA_SIGNAL` 唤醒可中断等待，没有人为挂起的用户信号。
 旧 bool 通知 ABI 不支持 wake，明确返回错误。
@@ -107,7 +121,7 @@ worker 用 `kthread_use_mm()`、`override_creds()` 和 `access_remote_vm()` 完�
 可睡眠的文件、映射、符号工作及框架映射的页填充，再排队 `work_hijack`。
 缺少目标凭据、remote-mm 或其他必要 worker 接口时采用目标线程准备路径。
 四个槽轮询服务；同 mm 的 manual 镜像事务串行，独立目标及 linker 请求可以继续进展。
-hijack 根据已验证/学习的帧大小定位栈顶 `pt_regs`，检查用户 PC/SP、EL0t、
+重定向根据已验证/学习的帧大小定位栈顶 `pt_regs`，检查用户 PC/SP、EL0t、
 64 位目标、跟踪/模拟标志、SVE/SME 状态。基础 FPSIMD 可保存，SVE/SME 不支持，
 即使用 force 也拒绝；跟踪目标同样拒绝。
 
@@ -123,25 +137,28 @@ AAPCS64 的 caller-saved 约定只适用于函数调用边界，不意味着任�
 
 ### 5. 临时映射、参数和现场重定向
 
-`kclf_exec_prepare` 分配一段匿名 RW 区，随机排列三块：一页 ABI 参数、一页私有参数、
+`kclf_exec_prepare` 分配一段随机排列的临时区：一页 ABI 参数、一页私有参数、
 一页 guard 加 6–14 页独立临时栈。各块之间和首尾可加 0–2 页随机填充。
 默认在独立临时栈运行，栈顶预留 256 字节余量。即使指定 `borrowstack`，准备时仍分配临时栈。
-只有显式 `borrowstack` 才在 hijack 边界尝试借用目标栈：要求栈 VMA 至少 128 KiB、
+只有显式 `borrowstack` 才在重定向边界尝试借用目标栈：要求栈 VMA 至少 128 KiB、
 SP 下方至少 48 KiB，并预留 headroom；无法满足则使用已分配的独立栈。
-hijack 还会检查借用 SP 的变化，不再执行 EL0 栈擦除。
+重定向还会检查借用 SP 的变化，不再执行 EL0 栈擦除。
 
-这段匿名区**不含任何可执行页**。每请求的 EL0 跳板是一页独立的私有文件映射：
-`kclf_map_file_code` 打开 payload 文件，把第 0 页以 `PROT_READ|PROT_EXEC` 私有映射进来，
+**默认（VMA-less）**：这段临时区和每请求的 EL0 跳板页都采用 VMA-less 布局 ——
+页表项存在、VMA 不存在，guard 页干脆不安装。整个准备和 EL0 阶段里，目标进程的
+`/proc/<pid>/maps` 不出现任何框架内存。细节见
+[VMA-less 映射](VMA_LESS_MAPPING.md)。
+
+**回落路径**：这段匿名区不含任何可执行页；每请求的 EL0 跳板是一页独立的私有文件映射，
+`kclf_map_file_code` 打开模块文件，把第 0 页以 `PROT_READ|PROT_EXEC` 私有映射进来，
 再用 GUP `FOLL_FORCE|FOLL_WRITE` 把生成的程序写进它的私有 COW 页。
 因此目标地址空间里既不会出现框架创建的匿名 `r-xp`，也不会出现"先映射可写、再改成可执行"
-的过渡映射（SELinux 对后者的要求见第 7 节）。参数页、私有页和临时栈仍为匿名 RW——
-这类映射在普通 Android 进程里大量存在；专用栈的 guard 页为 PROT_NONE。
+的过渡映射（SELinux 对后者的要求见第 7 节）。
 
-所有临时页先随机填充；专用栈 guard 改为 PROT_NONE，参数和栈保持 RW。
-代码页从 mmap 起就是 RX，数据页从 mmap 起就是最终权限，整个流程没有 W+X。
-完成准备后刷新指令缓存。
-私有页在前 4 KiB 布局窗口内随机分配保存 GPR、FPSIMD、FPCR/FPSR、结果和 token 的槽，
-ABI 页与私有页没有固定相邻关系。
+所有临时页先随机填充；专用栈 guard 页在 VMA 路径上改为 PROT_NONE，在 VMA-less 路径上
+从不安装。代码页从安装/映射起就是 RX，数据页从起就是最终权限，整个流程没有 W+X。
+完成准备后刷新指令缓存。私有页在前 4 KiB 布局窗口内随机分配保存 GPR、FPSIMD、
+FPCR/FPSR、结果和 token 的槽，ABI 页与私有页没有固定相邻关系。
 
 重定向前把 x0–x30、SP、PC、PSTATE 存在请求中，并把 GPR、SP、PC、NZCV 导出到私有页。
 随后只将返回帧的 PC/SP 指向跳板和选定栈，清除入口 BTYPE 并设置 `syscallno=-1`，
@@ -159,22 +176,26 @@ ABI 页与私有页没有固定相邻关系。
 
 1. 用目标凭据打开文件，以有界快照读取，限制 64 MiB。快照避免反复解析变化的文件，
    不是文件系统原子快照；加载期间不要修改文件。文件句柄保留到所有映射建立完成。
-   对 `/data/local/tmp/` 路径，在可选 ABI 可用时按 ELF 程序头合成一个普通
+   **默认（VMA-less）**：从 `mmap_base` 开始检查 VMA/PTE 和已保留区间，预留一个由 MM guards 保护的窗口，按 PT_LOAD
+   安装页表项并从快照通过内核别名写入内容，一个 PT_LOAD 一个区段、段间保持未映射。
+   全程不创建 VMA、不建文件、不占 fd；镜像内容在安装 PTE 时就已是最终权限。
+   物理地址来自 `pgtable_entry(init_mm.pgd, kva)`，首次安装做一次用户态读回校验。
+   **回落路径**：对 `/data/local/tmp/` 路径，在可选 ABI 可用时按 ELF 程序头合成一个普通
    `shmem_file_setup` 文件：随机 `memfd:<9..19 lowercase ASCII letters>` 名称、每段独立页对齐区间、
    段间 0..7 页随机间隔、ELF 头写入时清零、可写 `.bss` 尾部写零页，TLS runtime 与
-   每请求跳板各占末尾一页（见[映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)）。
+   每请求跳板各占末尾一页（见[映射布局设计](MAPPING_LAYOUT_DESIGN.md)）。
    目标凭据与 SELinux 检查保持有效；镜像持有文件引用，供后续 TLS/跳板及 release
-   复用，最后释放或目标退出时回收。实现不使用 `shmem_kernel_file_setup`、fd 注入或 inode 偏移。
+   复用，最后释放或目标退出时回收。实现不使用 `shmem_kernel_file_setup`、fd 安装或 inode 偏移。
 2. 验证 ELF64、小端、AArch64、ET_DYN 和 program headers，预留 1–8 页随机前导 pad
-   及对齐余量。tmp 路径的每个 PT_LOAD 用 `MAP_SHARED` 从合成文件自己的 `dst_off`
-   映射进预留区间，**一次就使用该段的最终权限**（`r--s` / `rw-s` / `r-xs`）；
+   及对齐余量。VMA-less 路径每个 PT_LOAD 直接在窗口内安装页表项并写入最终权限
+   （`R`/`RW`/`RX`）；回落路径中 tmp 路径的每个 PT_LOAD 用 `MAP_SHARED` 从合成文件
+   自己的 `dst_off` 映射进预留区间，**一次就使用该段的最终权限**（`r--s` / `rw-s` / `r-xs`）；
    普通路径仍用 `MAP_PRIVATE` 和 `r-xp`，文件未覆盖的 .bss 尾部补匿名 RW 页。
-   每段在 `/proc/<pid>/maps` 中带原模块路径、随机 `/memfd:<9..19 lowercase ASCII letters> (deleted)` 或
-   回退布局名称，段间空洞保持 PROT_NONE。合成镜像的 ELF 头已在文件里清零，
-   加载后改由快照视图（VA→快照偏移）重新校验，不依赖目标页可读。
+   回落路径每段在 `/proc/<pid>/maps` 中带原模块路径、随机 `/memfd:<9..19 lowercase ASCII letters> (deleted)` 或
+   回退布局名称，段间空洞保持 PROT_NONE；VMA-less 路径在 maps 中完全没有条目。
 3. 默认擦除内存 ELF 头；程序头在满足首个页及前缀范围限制时一并清除。
-   tmp 路径镜像在合成文件写入时已完成该擦除，不再改写映射后的共享只读页。
-   解析元数据已在内核保存，后续不重新依赖这些头。`keepelf` 用于需自查 ELF 头的 payload。
+   VMA-less 与 tmp 合成镜像都在写入时完成擦除（不是改写映射后的只读页）。
+   解析元数据已在内核保存，后续不重新依赖这些头。`keepelf` 用于需自查 ELF 头的模块。
    初始化前扫描动态符号表，识别本地 emutls 并设定 NODELETE 生命周期策略。
 4. 扫描目标 VMA，解析有有效 ELF 和 SONAME 的已加载提供库。maps 路径优先可用，
    验证的直接 VMA 遍历为回退，通过 BTF 校验的 `vm_file/f_path` 和 `d_path()` 取得路径，
@@ -199,7 +220,7 @@ vendor/odm 来源对应的 VNDK APEX、平台 system/system_ext/product、runtim
 最后最长公共路径前缀。最高分的不同路径仍并列时失败；没有路径且多个候选也失败。
 这是来源启发式，不是 bionic namespace 的完整复刻。
 
-**不会自动加载依赖或增加其 linker 引用数**。整个准备和 payload 存活期间，
+**不会自动加载依赖或增加其 linker 引用数**。整个准备和模块存活期间，
 调用方必须保证所有直接/传递依赖已加载且不会被其他线程 dlclose/munmap。
 框架没有取得 bionic loader 锁，无法提供并发卸载保护。
 
@@ -235,16 +256,18 @@ B 是 load bias，S 是符号地址，A 是 addend；地址加法按 ELF 的模 
 导入提供库的 IFUNC 时记录 resolver、写入位置、addend 三元组，延迟到 EL0，
 不会从 EL1 执行 resolver；需要写 init/fini 数组的 IFUNC fixup 明确拒绝。
 
-镜像地址区间先以 PROT_NONE 预留，随后每个 PT_LOAD 直接以最终权限（R/RW/RX）映射，
-空洞及尾部对齐空间保持不可访问，前导 pad 在段映射完成后改为匿名 RW。
+镜像地址区间在 VMA-less 路径上是无 VMA 的窗口，在回落路径上先以 PROT_NONE 预留；
+两者都让每个 PT_LOAD 直接以最终权限（R/RW/RX）出现。空洞及尾部对齐空间保持不可访问；
+前导 pad 在回落路径上映射完成后改为匿名 RW，VMA-less 路径上从不安装。
 **镜像里不存在"先可写、后加执行"的页**：SELinux 对私有文件映射的
 `mmap(PROT_READ|PROT_WRITE) -> mprotect(PROT_READ|PROT_EXEC)` 要求 `execmod`
 （`avc: denied { execmod } ... tclass=file`），而 `untrusted_app` 没有该权限；
-只读页上的 ELF 头擦除与 .bss 清零因此改走 GUP `FOLL_FORCE` 写私有 COW 页
-（与调试器给共享库 .text 打断点同一机制），既不经过 mmap/mprotect 授权检查，
-也不产生 W+X 映射。
-**GNU_RELRO 在所有 EL0 初始化/析构工作完成后的 cleanup 中由 EL1 应用**；
-构造期间相关页仍可写，即使没有 IFUNC 也一样。失败逐范围重试，
+VMA-less 路径通过内核别名写入；回落路径上
+只读页上的 ELF 头擦除与 .bss 清零改走 GUP `FOLL_FORCE` 写私有 COW 页
+（与调试器给共享库 .text 打断点同一机制）。两条路径都不产生 W+X 映射。
+**GNU_RELRO 在所有 EL0 初始化/析构工作完成后的 cleanup 中由 EL1 应用**：
+构造期间相关页仍可写，即使没有 IFUNC 也一样。VMA-less 路径直接改写页表项的
+可写/可执行位，回落路径走 `mprotect`。失败逐范围重试，
 没有成功应用全部保护就不提交驻留镜像。这比常规 linker 更晚施加 RELRO。
 linker 常把 GNU_RELRO 的 memsz 向上取整到页边界，因此其尾部可以超出最后一个
 可写 PT_LOAD 的 p_memsz、但必须仍落在该段页对齐后的范围内；否则拒绝。
@@ -255,8 +278,10 @@ linker 常把 GNU_RELRO 的 memsz 向上取整到页边界，因此其尾部可�
 每请求随机代码页内容、入口偏移、x19–x26 的八种工作寄存器角色、
 FPSIMD 槽顺序、GPR 恢复顺序及只修改失活临时值的填充指令。
 入口前有一条可落入的 restart pad，入口为 `bti c`。
-生成结果写进 payload 文件第 0 页的私有映射（`kclf_map_file_code`），
+生成结果写进模块文件第 0 页的私有映射（`kclf_map_file_code`），
 因此 EL0 执行期间 PC 始终落在 `/proc/<pid>/maps` 中有模块路径的映射里。
+**默认改为 VMA-less**：生成结果写进一页只有页表项的映射，`/proc/<pid>/maps` 里没有对应条目，
+`probe`/`images` 也不报告它；回落路径仍用上面那段文件后备页。
 
 程序先保存 q0–q31、FPCR、FPSR 到私有页，然后分后端执行：
 
@@ -273,14 +298,16 @@ FPSIMD 槽顺序、GPR 恢复顺序及只修改失活临时值的填充指令。
 可以返回 BTI 保护函数内部的被中断指令，避免 BR 的 BTYPE 导致异常。
 
 生成程序自身没有 SVC 指令；其完成尾部也不调用库、不制造故障或信号。
-但 payload、IFUNC 和 linker 调用仍可产生普通系统调用、信号和其他副作用。
-随机布局不构成不可检测保证：文件后备的跳板页、临时匿名 RW 区和中间现场仍可被观察，
-镜像也仍会改变目标的 VMA 数量与 VmSize/VmPeak 记账。
+但模块、IFUNC 和 linker 调用仍可产生普通系统调用、信号和其他副作用。
+随机布局本身不能避免识别。VMA-less 下镜像、临时区和跳板页在
+`/proc/<pid>/maps` 里没有对应条目，但这些页仍有物理地址、仍可被硬件断点/内核侧扫描
+发现；`fork()` 后子进程不继承这些映射。回落路径的文件后备跳板页、临时匿名 RW 区
+和镜像 VMA 仍然可被观察。
 
 ### 9. 完成观察与清理
 
 EL0 写入 token 不触发专门的内核事件。观察有两条路径：
-- `kclf_token_before`：在候选池 70 个普通 syscall 的入口安装 before hook；
+- `kclf_token_before`：在候选池 70 个普通 syscall 的入口安装 before 回调；
   只检查被借用线程、mm、随机 token 和完整结果，不修改/吞掉该系统调用。
   实际安装数量可能少于 70，状态显示 `done=syscall`。
 - `status/reap/quiesce`：给 RUNNING 线程排队单个 poll task_work，
@@ -290,7 +317,10 @@ EL0 写入 token 不触发专门的内核事件。观察有两条路径：
 token 在最后 RET 前就写入，因此 poll 还检查保存的 PC 已离开整个临时区与跳板页，
 避免中断恰落在恢复尾部时提前解除代码映射。
 只在结果字段完整读取后发布 DONE，再排队目标上下文的 cleanup：
-先应用全部 RELRO，随后提交/释放 manual 引用，再解除文件后备的跳板页和临时区。
+先应用全部 RELRO，随后提交/释放 manual 引用，再解除跳板页和临时区。
+在 VMA-less 下解除一个映射需要清页表项 + 一次 TLB 刷新 + `vfree`，访问者竞争时返回
+`-EAGAIN` 交给既有重试；空页表通过验证后的内核 gather/free/finish 接口回收，
+相邻 VMA/ghost 作为 floor/ceiling 保护共享中间表（见 [VMA-less 映射](VMA_LESS_MAPPING.md)）。
 RELRO 失败和映射清理失败有有界重试，耗尽后保留所有权和诊断，不能当作成功。
 `status` 先渲染再排队本次 poll，可能需要后续查询才能看到完成。
 
@@ -303,21 +333,21 @@ RELRO 失败和映射清理失败有有界重试，耗尽后保留所有权和�
 
 `release` 可使用同 TGID/mm 的任一满足条件的存活线程。
 refs > 1 时只减一；最后引用执行析构并解除整段镜像映射。
-新镜像 `inject,...,unload` 在一次事务中构造、析构、回收；
+新镜像 `load,...,unload` 在一次事务中构造、析构、回收；
 对已驻留镜像使用 unload 只是临时借还，不消耗已有引用。
 DF_1_NODELETE 镜像拒绝显式 release 和首次 unload，需目标退出才能排空。
 
-1.5.7 同样将可执行 PT_LOAD 内、由 payload 定义的普通 `__emutls_get_address`
+1.5.7 同样将可执行 PT_LOAD 内、由模块定义的普通 `__emutls_get_address`
 函数标记为 `nodelete=emutls`。compiler-rt 的 pthread-key 析构函数可能在线程退出时
-再次调用 payload 代码，故镜像一直保留到目标 mm 退出；不能仅凭 refs 释放。
-未定义/跨 DSO emutls、没有可见运行时的控制对象仍拒绝。完全移出 dynsym 的隐藏
+再次调用模块代码，故镜像一直保留到目标 mm 退出；不能仅凭 refs 释放。
+未定义/跨 DSO emutls、没有可见运行时的控制对象仍拒绝。完全移出 dynsym 的
 emutls 无法自动识别，调用者仍须保证释放前没有线程析构或其他异步使用。
 
-payload 本地 ELF TLS 优先使用 bionic 自身的动态 TLS 实现，旧系统才回退到框架
+模块本地 ELF TLS 优先使用 bionic 自身的动态 TLS 实现，旧系统才回退到框架
 EL0 运行时（`kclf_tls.S` / `kclf_tls.h`）：
 
 - prepare 读取 PT_TLS 的 memsz/filesz/align/vaddr，验证 TLSDESC 目标位于可写段、
-  offset 落在 PT_TLS 内，且只接受 payload 自身定义的 `STT_TLS` 符号；外部 TLS 拒绝。
+  offset 落在 PT_TLS 内，且只接受模块自身定义的 `STT_TLS` 符号；外部 TLS 拒绝。
 - 原生路径从目标已加载的 `ld-android.so` 文件页缓存中发现
   `register_tls_module`、`tlsdesc_resolver_dynamic` 和 `__loader_shared_globals`。
   首次加载的 EL0 初始化在调用任何构造函数前调用 linker 的注册函数，把 PT_TLS
@@ -336,7 +366,7 @@ EL0 运行时（`kclf_tls.S` / `kclf_tls.h`）：
   `nodelete=tls`，首次 unload 和显式 release 拒绝。
 - 只支持 TLSDESC。TLS_DTPMOD/DTPREL/TPREL 等重定位、initial-exec/local-exec、
   外部 TLS 和 `__cxa_thread_atexit*` 仍拒绝。原生路径会让模块出现在 libc 动态 TLS
-  表中，但不会插入 soinfo/`dl_iterate_phdr`，也不会让 `dlsym` 找到 payload 的
+  表中，但不会插入 soinfo/`dl_iterate_phdr`，也不会让 `dlsym` 找到模块的
   局部 TLS 符号。
 
 用户代码已进入但完成结果不可信时，镜像可能标记 abandoned，
@@ -345,25 +375,25 @@ EL0 运行时（`kclf_tls.S` / `kclf_tls.h`）：
 进程退出/exec 的旧 mm 负责回收映射，控制器不会在自己的 mm 中误执行 munmap。
 
 linker 后端的驻留 handle 由 bionic 管理，`images/release` 不管理它。
-需要立即平衡引用时使用 `inject,...,linker,unload`；
+需要立即平衡引用时使用 `load,...,linker,unload`；
 否则由目标应用管理 handle 或等待进程退出。
 
 ### 11. 能力边界与卸载协议
 
 manual 明确拒绝：外部/跨 DSO TLS、TLS_DTPMOD/DTPREL/TPREL 等非 TLSDESC 重定位、
 重复或非法对齐/超限的 PT_TLS、外部或无法验证的 emutls、线程析构注册入口、
-需要解析的 payload 自定义 IFUNC、IRELATIVE、GNU_UNIQUE、REL/textrel、
+需要解析的模块自定义 IFUNC、IRELATIVE、GNU_UNIQUE、REL/textrel、
 PT_INTERP、PT_GNU_PROPERTY、可执行栈、非可读或 W+X 段、共享/重叠 PT_LOAD 页、
 可执行段 `.bss` 尾部大于文件、不支持的动态 flags/filter/preinit，以及跨 DSO CFI 导入。
-初始化/析构入口必须在 payload 自身可执行段。
+初始化/析构入口必须在模块自身可执行段。
 
 manual 的原生 TLS 路径只把 PT_TLS 元数据加入 libc 动态 TLS 表，不插入 soinfo、
-debugger 或异常展开登记，也不自动调用 JNI_OnLoad。payload 的局部 TLS 变量仍只对
-payload 自身的 TLSDESC 访问可见；不保证 C++ 异常、栈展开、ART/JNI、
+debugger 或异常展开登记，也不自动调用 JNI_OnLoad。模块的局部 TLS 变量仍只对
+模块自身的 TLSDESC 访问可见；不保证 C++ 异常、栈展开、ART/JNI、
 dlsym/dladdr/dl_iterate_phdr 识别，也不复刻全局符号抢占和 namespace。
 需要这些集成时评估显式 linker 后端。
 目标凭据、SELinux、seccomp 和 non-dumpable 状态未被自动放宽；
-payload 自己调用 API 的限制仍生效。
+模块自己调用 API 的限制仍生效。
 
 主要上限：4 请求、32 镜像、64 MiB 文件、256 MiB ELF 跨度/最大对齐、
 64 program headers、每对象 64 NEEDED、64–4096 按需增长提供库、128 依赖闭包成员、
@@ -373,23 +403,34 @@ payload 自己调用 API 的限制仍生效。
 旧版回退的 TLS 运行时元数据占用一个 RELRO 范围；原生路径的初始化页和状态页在
 请求完成后解除映射。PT_TLS 的 memsz/align 和每线程 TLS 块同样受 256 MiB 镜像上限约束。
 
+VMA-less 的额外前提（任一不满足则后端整体关闭，不是部分启用）：
+BTF 提供 `mm_struct.pgd`/`mmap_base` 和 `vm_area_struct` 范围、`find_vma`、
+KernelPatch 导出的 `pgtable_entry`、可验证原型的 `apply_to_page_range`（5.8 前后
+回调形参个数不同）、`down_write`/`up_write`、`copy_from_user_nofault`。
+还须验证 notifier、TLB gather、MM guards 和相关函数的完整原型。
+后端上限：128 个窗口、每窗口跨度 192 MiB、192 个 backing 块（每块 ≤1 MiB），
+全部 backing 默认合计不超过 256 MiB。元数据及页表页不计入 backing 计数。
+
 卸载顺序：
 
-1. `quiesce` 禁止新 inject；已排队且可取消的请求取消，运行请求继续排空，release 仍允许。
-2. 调用方停止 payload 线程、注销异步回调并保证无活跃代码指针。
+1. `quiesce` 禁止新的加载；已排队且可取消的请求取消，运行请求继续排空，release 仍允许。
+2. 调用方停止运行模块代码的线程、注销异步回调并保证无活跃代码指针。
    用 images/release 排空全部 manual 引用，NODELETE/abandoned 目标需要退出。
-3. 重复 status/reap/quiesce，确认 `quiesce=idle`。
+3. 重复 status/reap/quiesce，等请求、镜像、ghost 排空，并确认 prep/reclaim
+   线程的 PID 已从内核脱离，得到 `quiesce=idle`。
 4. 才调用 `kpm unload kclf`。quiesce 后没有恢复接收命令，需重新加载 KPM。
 
 引用计数不是代码无人执行的证明。stock KernelPatch 即使 exit 返回 -EBUSY 也可能释放模块；
-强制卸载仍有 task_work 指向已释放代码的风险。无回调但有驻留镜像时，
-退出仅释放内核登记，活进程中的 orphan 映射要等其退出回收。
+强制卸载仍有 task_work/notifier 指向已释放代码的风险。当前 exit 对仍有 ghost 的
+情况返回 EBUSY；这只有在宿主尊重错误码时才能阻止卸载，不能替代 quiesce。
+正常协议在卸载前由线程自行退出，避免旧 KP 的 RCU 调用环境中执行 kthread_stop。
+宿主 hook trampoline 的并发解除仍须核验所用 KernelPatch 的实现。
 
 ### 12. 编译与测试 App 如何衔接
 
 Makefile 使用 KernelPatch 头文件，以 freestanding、无 libc、无栈保护/展开表、
-严格警告及 `-mno-outline-atomics` 编译六个 C 对象和一个位置无关的 TLS 汇编对象，避免旧 KPM ABI 缺失原子 libcall，
-最后 `ld -r` 生成 kclf.kpm。它不会构建 Android payload，也不是 NDK 内核模块构建。
+严格警告及 `-mno-outline-atomics` 编译八个 C 对象（含 `kclf_ghost.o`）和一个位置无关的 TLS 汇编对象，避免旧 KPM ABI 缺失原子 libcall，
+最后 `ld -r` 生成 kclf.kpm。它不会构建 Android 侧模块，也不是 NDK 内核模块构建。
 
 App 的 build.ps1 依次调用 javac、d8、NDK clang、aapt2、zipalign 和 apksigner，
 不依赖 Gradle；输出在独立仓库自己的 build/ 下，支持 -OutDir。
@@ -399,7 +440,7 @@ NDK SO 使用 16 KiB 段对齐，这不等于 16 KiB 页设备认证。
 MainActivity 加载 host JNI 库并输出 PID、filesDir、nativeLibraryDir；
 主线程回到 Looper，Java sleeper 周期睡眠，四个 native idle 线程阻塞 pipe read，
 FP 线程通过 jni/fpsimd.S 验证 nanosleep 两侧的 q0/q8/q31 和 FPCR/FPSR。
-payload 构造函数写 files/hit_<pid>，记录 PID/TID 和构造地址；
+模块构造函数写 files/hit_<pid>，记录 PID/TID 和构造地址；
 另外编译 FP 破坏和两秒延时版本。
 
 device-test.ps1 支持 manual/linker、重复次数、指定 APK/KPM 和 poll 预期，
@@ -427,11 +468,12 @@ User functions, including constructors, execute in EL0.
 | [kclf.c](../kclf.c) | KPM lifecycle, commands, request slots, task_work and completion; kclf_ctl0, kclf_work_* |
 | [kclf_internal.h](../kclf_internal.h) | States, requests, runtime kernel interfaces and limits |
 | [kclf_compat.c](../kclf_compat.c), [kclf_btf.h](../kclf_btf.h) | Runtime layouts, ABI validation, BTF and accessor fallbacks |
+| [VMA-less mapping implementation](../kclf_ghost.c) | VMA-less page-table mapping: mapping registry, vzalloc alias, physical-address discovery, PTE install/protect, end-to-end verification |
 | [kclf_exec.c](../kclf_exec.c), [kclf_maps.h](../kclf_maps.h) | User access, VMA/loader lookup, transient mapping, redirection and cleanup |
 | [kclf_elf.c](../kclf_elf.c), [kclf_elf.h](../kclf_elf.h) | Bounded ELF64, hash/version lookup and relocation decoding |
 | [kclf_manual.c](../kclf_manual.c) | File snapshots, dependencies, protection, call vectors and image references |
 | [kclf_codegen.c](../kclf_codegen.c), [kclf_codegen.h](../kclf_codegen.h), [kclf_param.h](../kclf_param.h) | Per-request AArch64 machine code, private layouts and EL0 ABI |
-| [test/app](../test/app) | Android target, payloads, build and device regression |
+| [test/app](../test/app) | Android target, modules, build and device regression |
 | [kclf_tls.S](../kclf_tls.S), [kclf_tls.h](../kclf_tls.h), [test/tls](../test/tls) | Resident EL0 TLS runtime, shared state layout and regression |
 
 ### 2. Initialization and runtime compatibility
@@ -463,13 +505,13 @@ Without verified layouts:
   worker, subject to procfs access policy;
 - pt_regs size can be learned from a real observed syscall-wrapper frame,
   without scanning the stack for a plausible frame;
-- syscall hooks use nofault reads only; sleepable poll task_work can use GUP.
+- syscall callbacks use nofault reads only; sleepable poll task_work can use GUP.
 
 probe reports BTF, pages, register frame, VMA method, wake ABI, HWCAP source and
 completion observation. The locked walker prefers `find_vma`, falling back to
 the three-argument `find_vma_prev` when needed; both require verified BTF layout
 and paired mmap lock operations. `vma_find` identifies the selected accessor.
-Injection requires syscall observation or an already
+Loading requires syscall observation or an already
 known pt_regs layout. TIF macros are absent from BTF and still use version
 baselines, including the 6.16 UPROBE bit change; vendor backports need verification.
 
@@ -497,7 +539,7 @@ ARMED -> cancel/quiesce -> CANCELLED -> reap -> IDLE
 
 DONE means a complete result was observed; cleanup may still be pending.
 pending= or map= means draining is incomplete.
-stage=queue|prepare|hijack|loader|restore identifies progress or failure.
+`stage=queue|prepare|hijack|loader|restore` identifies progress or failure.
 Every queued and executing task_work holds a pending reference until its callback
 actually exits. worker_phase separately tracks preparation/rollback ownership;
 its final release-store publishes availability. Slot reuse, reap and quiesce
@@ -507,7 +549,7 @@ task_work removal before queuing rollback. Accepted cancellation still needs dra
 
 ### 4. Borrowing a thread and choosing a boundary
 
-inject submits preparation to the worker, or queues target work_prepare when
+`load` submits preparation to the worker, or queues target work_prepare when
 worker capabilities are unavailable. Target task_work defaults to TWA_RESUME,
 waiting for a natural EL0 return;
 wake requests the validated TWA_SIGNAL mechanism to wake interruptible waits
@@ -515,51 +557,59 @@ without synthesizing a pending user signal. Older bool notification ABIs reject 
 
 The worker uses kthread_use_mm(), override_creds() and access_remote_vm() for
 sleepable I/O, mapping, symbols and framework-page population, then queues
-work_hijack. Missing credential, remote-mm or other required worker services
+`work_hijack`. Missing credential, remote-mm or other required worker services
 select target-thread preparation. Round-robin service covers all four slots;
 manual transactions serialize per mm while independent targets and linker
-requests can progress. Hijack locates pt_regs using its verified/learned size,
+requests can progress. Redirection locates pt_regs using its verified/learned size,
 checks PC/SP, EL0t, 64-bit execution, tracing/emulation flags and SVE/SME state.
 Only base FPSIMD is supported. SVE/SME and traced targets remain rejected with force.
 
 Default heuristics also reject a PC inside the linker and non-allowlisted syscall
 boundaries. EAGAIN rolls preparation back for a later controller retry, rather
 than requeueing indefinitely at the same task_work_run boundary.
-force only bypasses these heuristics; it cannot remove lock or reentrancy hazards.
+force only skips these heuristics; it cannot remove lock or reentrancy hazards.
 
 **x16/IP0 cannot be fully restored:** the final RET x16 uses it for the original PC.
 AAPCS64 caller-saved rules apply at call boundaries, not arbitrary interruptions.
 The caller needs a cooperative point where x16 is dead and relevant locks or
-protocol state permit payload execution. The syscall allowlist proves neither.
+protocol state permit module execution. The syscall allowlist proves neither.
 Real signals retain normal kernel handling, and asynchronous observers can see
 intermediate register-restoration states.
 
 ### 5. Transient mapping, parameters and redirection
 
-kclf_exec_prepare allocates anonymous RW memory and randomly orders three
-blocks: one page each for ABI parameters and private state, plus a guard page
-and a six-to-fourteen page dedicated stack. Zero to two padding pages separate
-blocks and the ends. The default is the dedicated stack with 256 bytes of
-headroom; it is allocated even with borrowstack. Only explicit borrowstack tries
-target-stack space at hijack, requiring a VMA of at least 128 KiB and at least
-48 KiB below SP with headroom. Otherwise it uses the dedicated stack. Hijack
-rechecks borrowed SP movement. The EL0 trampoline no longer wipes the borrowed stack.
+kclf_exec_prepare allocates one randomly ordered transient region: one page each
+for ABI parameters and private state, plus a guard page and a six-to-fourteen page
+dedicated stack. Zero to two padding pages separate blocks and the ends. The
+default is the dedicated stack with 256 bytes of headroom; it is allocated even
+with borrowstack. Only explicit borrowstack tries target-stack space during redirection,
+requiring a VMA of at least 128 KiB and at least 48 KiB below SP with headroom.
+Otherwise it uses the dedicated stack. Redirection rechecks borrowed SP movement. The
+EL0 trampoline no longer wipes the borrowed stack.
 
-That anonymous region contains **no executable page**. The per-request EL0
-trampoline is a separate one-page private file mapping: kclf_map_file_code opens
-the payload, maps file page 0 with PROT_READ|PROT_EXEC, and fills it through its
-private COW page with GUP FOLL_FORCE|FOLL_WRITE. The target therefore never gains
-an anonymous r-xp VMA from KCLF, and no writable mapping is turned executable
-later (the SELinux execmod requirement is described in section 7). Parameter,
-private and temporary-stack pages remain anonymous RW, a mapping form every
-Android process already has in quantity; the dedicated stack guard is PROT_NONE.
+**Default (VMA-less):** both that region and the per-request trampoline page are
+VMA-less — page-table entries exist, no VMA does, and the guard page is simply never
+installed. During the whole preparation and EL0 phase the target's
+/proc/<pid>/maps contains no framework memory at all. See
+[VMA-less mapping](VMA_LESS_MAPPING.md).
 
-Pages start with random filler, the dedicated stack guard becomes PROT_NONE, and
-parameter/stack pages remain RW. The code page is RX from mmap on, data pages use
-their final protection from mmap on, and no mapping is ever W+X; instruction
-caches are flushed after preparation. Private GPR, FPSIMD, FPCR/FPSR, result and
-token fields occupy random nonoverlapping offsets within a 4 KiB layout window,
-even with larger pages. ABI and private pages are separate randomized blocks.
+**Fallback layout:** the anonymous region contains **no executable page**. The
+per-request EL0 trampoline is a separate one-page private file mapping:
+kclf_map_file_code opens the module file, maps file page 0 with
+PROT_READ|PROT_EXEC, and fills it through its private COW page with GUP
+FOLL_FORCE|FOLL_WRITE. The target therefore never gains an anonymous r-xp VMA
+from KCLF, and no writable mapping is turned executable later (the SELinux
+execmod requirement is described in section 7). Parameter, private and
+temporary-stack pages remain anonymous RW, a mapping form every Android process
+already has in quantity; the dedicated stack guard is PROT_NONE.
+
+Pages start with random filler; the guard page becomes PROT_NONE on the VMA path
+and is never installed on the VMA-less path. The code page is RX from its first
+translation, data pages use their final protection from the start, and no mapping
+is ever W+X; instruction caches are flushed after preparation. Private GPR,
+FPSIMD, FPCR/FPSR, result and token fields occupy random nonoverlapping offsets
+within a 4 KiB layout window, even with larger pages. ABI and private pages are
+separate randomized blocks.
 
 Before redirection, the request saves x0–x30, SP, PC and PSTATE; the private page
 receives GPRs, SP, PC and NZCV. The return frame then receives the trampoline PC/SP,
@@ -579,30 +629,41 @@ For a new image:
    This avoids reparsing changing file contents but is not an atomic filesystem
    snapshot; do not modify the file during loading. The file stays open until all
    mappings are installed.
-   When optional APIs/ABI are available, `/data/local/tmp/` payload snapshots are
+   **Default (VMA-less):** search from `mmap_base`, checking VMAs/PTEs and existing
+   reservations, then reserve a window protected by MM guards,
+   install page-table entries per PT_LOAD and write the bytes through the kernel
+   alias at the segment's final protection. No VMA, no file and no fd exist, and
+   the windows between segments stay unmapped. Physical addresses come from
+   `pgtable_entry(init_mm.pgd, kva)` and the first install proves the chain with a
+   user-address read-back (see [VMA-less mapping](VMA_LESS_MAPPING.md)).
+   **Fallback layout:** when optional APIs/ABI are available, `/data/local/tmp/`
+   module snapshots are
    synthesized into an ordinary `shmem_file_setup` file under target credentials:
    random `memfd:<9..19 lowercase ASCII letters>` name, one page-aligned range per PT_LOAD with
    0..7 random gap pages, ELF headers dropped while writing, writable `.bss` tails
    materialized as zero pages, and one trailing page each for the TLS runtime and
-   per-request trampolines (see [mapping camouflage](MAPPING_CAMOUFLAGE_DESIGN.md)).
+   per-request trampolines (see [mapping layout](MAPPING_LAYOUT_DESIGN.md)).
    The image retains its reference for TLS, trampolines and release, including
    after source removal; final release or target exit drops it outside the
    registry lock. No private-inode helper, fd installation or inode offsets are used.
 2. Validate little-endian ELF64/AArch64 ET_DYN and program headers. Reserve
-   one-to-eight random leading pages plus alignment slack, then map every PT_LOAD
-   page into that reservation, **directly with that segment's final protection**.
+   one-to-eight random leading pages plus alignment slack, then make every PT_LOAD
+   page appear **directly with that segment's final protection**: the VMA-less path
+   installs the entries and the fallback path maps the segment.
    A tmp path maps each segment MAP_SHARED from its own `dst_off` in the synthesized
    file (`r--s`, `rw-s`, `r-xs`); an ordinary path keeps MAP_PRIVATE with `r-xp`
-   and anonymous RW pages for the BSS tail the file does not cover. Each segment
-   carries the original pathname, a random `/memfd:<9..19 lowercase ASCII letters> (deleted)` name, or the
+   and anonymous RW pages for the BSS tail the file does not cover. Fallback segments
+   carry the original pathname, a random `/memfd:<9..19 lowercase ASCII letters> (deleted)` name, or the
    fallback layout name in /proc/<pid>/maps, and the gaps between segments stay
-   PROT_NONE. Because the synthesized image dropped its ELF header before mapping,
-   the loaded image is re-validated through a snapshot view (virtual address back to
-   snapshot offset) instead of reading the target pages.
+   PROT_NONE; a VMA-less image has no entry there at all. Because a synthesized image
+   dropped its ELF header before mapping, it is re-validated through a snapshot view
+   (virtual address back to snapshot offset); a VMA-less image is validated against
+   the bytes the target will actually execute and scrubbed afterwards.
 3. Scrub the in-memory ELF header by default. Program headers are also cleared
-   when their extent fits the first-page/prefix bounds. A tmp-path image was already
-   scrubbed while its file was written, so no shared read-only page is rewritten.
-   Kernel metadata is already captured. keepelf supports payloads that inspect their
+   when their extent fits the first-page/prefix bounds. A VMA-less or synthesized
+   image was already scrubbed while it was written, so no shared read-only page is
+   rewritten.
+   Kernel metadata is already captured. keepelf supports modules that inspect their
    own headers. Scan dynsym before initialization to identify local emutls and set
    NODELETE policy.
 4. Scan VMAs for valid loaded ELF providers with SONAMEs. Prefer maps pathnames,
@@ -630,7 +691,7 @@ For a new image:
 
 An executable segment whose p_memsz exceeds p_filesz must not fall back to an
 anonymous executable tail either: it is backed by an equivalent file range and
-zeroed before the payload runs, and rejected when the file is smaller than that
+zeroed before the module runs, and rejected when the file is smaller than that
 tail. The leading pad is anonymous RW rather than inheriting the first segment's
 protection, so it never becomes an anonymous executable page.
 
@@ -642,7 +703,7 @@ not reconstruct bionic namespaces.
 
 **Dependencies are never loaded automatically or pinned through linker references.**
 The caller must keep every direct/transitive provider loaded throughout preparation
-and the payload lifetime. No bionic loader lock protects against concurrent
+and the module lifetime. No bionic loader lock protects against concurrent
 dlclose/munmap.
 
 ### 7. ELF symbols, relocations and protection
@@ -681,21 +742,23 @@ arithmetic. Processing order is RELR, APS2, regular RELA and PLT RELA, sharing a
 cumulative relocation limit. Imported provider IFUNCs produce resolver/destination/
 addend triples for EL0 execution. IFUNC fixups into init/fini arrays are rejected.
 
-The image address range is reserved PROT_NONE first, then every PT_LOAD is mapped
-with its final protection (R/RW/RX). Holes and trailing alignment slack remain
-inaccessible; the leading pad becomes anonymous RW once the segments are mapped.
+The image address range is a VMA-less window on the default path and a PROT_NONE
+reservation on the fallback path; either way every PT_LOAD appears with its final
+protection (R/RW/RX). Holes and trailing alignment slack remain inaccessible; the
+leading pad becomes anonymous RW only on the fallback path and is never installed
+on the default one.
 **No page in the image is made writable and then executable**: SELinux requires
 execmod for `mmap(PROT_READ|PROT_WRITE) -> mprotect(PROT_READ|PROT_EXEC)` on a
 private file mapping (`avc: denied { execmod } ... tclass=file`), and
-untrusted_app does not have it. Scrubbing the ELF header and clearing .bss in
-read-only pages therefore go through GUP FOLL_FORCE writes to the private COW
-page (the same mechanism a debugger uses to plant a breakpoint in a shared
-library's .text), which consults neither the mmap nor the mprotect hook and
-never creates a W+X mapping.
+untrusted_app does not have it. The VMA-less path writes through a kernel alias; the
+fallback path scrubs the ELF header and clears .bss in read-only pages through GUP
+FOLL_FORCE writes to the private COW page (the same mechanism a debugger uses to
+plant a breakpoint in a shared library's .text). Neither path creates a W+X mapping.
 **GNU_RELRO is applied by EL1 cleanup after all EL0 initialization/finalization.**
-Those pages remain writable during constructors, even without IFUNCs.
-Protection is retried per range; no resident image is committed before all ranges
-succeed. This applies RELRO later than a conventional linker.
+Those pages remain writable during constructors, even without IFUNCs. The VMA-less
+path rewrites the writability/executable bits of the entries; the fallback path
+calls mprotect. Protection is retried per range; no resident image is committed
+before all ranges succeed. This applies RELRO later than a conventional linker.
 Linkers commonly round GNU_RELRO's memsz up to a page boundary, so its tail may
 extend past the last writable PT_LOAD's p_memsz as long as it stays inside that
 segment's page-rounded extent; otherwise the image is rejected.
@@ -706,8 +769,10 @@ kclf_prog_build directly encodes AArch64 instructions and patches branches.
 Each request randomizes code-page contents, entry offset, eight working roles
 across x19–x26, FPSIMD slots, GPR restore order and filler touching dead temporaries.
 A fall-through restart pad precedes a bti c entry. The generated program is written
-into a private mapping of payload file page 0 (`kclf_map_file_code`), so EL0 always
-runs with its PC in a mapping that carries the module pathname.
+into a one-page VMA-less window by default, so EL0 runs with its PC in a page that
+has no VMA and no /proc/<pid>/maps entry; the fallback path writes it into a
+private mapping of module file page 0 (`kclf_map_file_code`) so the PC is covered by
+a mapping that carries the module pathname.
 
 The program saves q0–q31, FPCR and FPSR to the private page, then dispatches:
 
@@ -726,20 +791,23 @@ RET x16. Original x30 is preserved. RET selects BTYPE=00 so resumption inside a
 BTI-protected function does not require a new branch landing pad.
 
 The generated program contains no SVC instruction, and its completion tail makes
-no library call and deliberately raises no fault/signal. Payload, IFUNC and linker
+no library call and deliberately raises no fault/signal. Module, IFUNC and linker
 calls can still make syscalls or have other side effects.
-Randomized layouts do not guarantee undetectability: the file-backed trampoline
-page, the transient anonymous RW region and intermediate contexts remain
-observable, and the image still changes the target's VMA count and VmSize/VmPeak
-accounting.
+Randomized layouts do not by themselves prevent identification. The VMA-less path removes the
+image, the transient region and the trampoline from /proc/<pid>/maps entirely, but
+their physical pages still exist and can be reached by hardware breakpoints or
+kernel-side scans, and the ranges are not inherited across fork(). The fallback
+path's file-backed trampoline page, transient anonymous RW region and image VMAs
+remain observable, and any VMA layout still changes the target's VMA count and
+VmSize/VmPeak accounting.
 
 ### 9. Completion observation and cleanup
 
 Publishing the token triggers no dedicated kernel event. Two observers exist:
 
-- kclf_token_before installs before hooks from a pool of 70 ordinary syscalls.
+- kclf_token_before installs before callbacks from a pool of 70 ordinary syscalls.
   It verifies the borrowed thread, mm, token and complete results without consuming
-  or modifying the syscall. Fewer hooks may be available; completion reports
+  or modifying the syscall. Fewer callbacks may be available; completion reports
   done=syscall.
 - status/reap/quiesce enqueue one poll task_work per RUNNING request.
   Sleepable GUP reads occur in target context; completion reports done=poll.
@@ -759,34 +827,34 @@ be needed to see completion.
 Request slots and image records are independent: reaping a request does not unload
 resident code. A repeated manual load in the same process with exactly the same
 path string reuses the image, increments refs and skips constructors.
-Deduplication does not follow inode/symlink identity or detect file updates.
+Deduplication does not follow inode/symlink identity or notice file updates.
 image-id is a decimal framework ID, not a bionic handle.
 
 release may borrow any suitable live thread with the same TGID/mm.
 Nonfinal release decrements refs; final release runs finalizers and unmaps the
-whole image. A new inject with unload constructs, finalizes and unmaps in one
+whole image. A new `load,...,unload` request constructs, finalizes and unmaps in one
 transaction. For an existing image, unload temporarily borrows/returns a reference
 without consuming prior refs. DF_1_NODELETE rejects explicit release and first-load
 unload; process exit is needed to drain it.
 
-Version 1.5.7 applies `nodelete=emutls` to a payload-defined ordinary
+Version 1.5.7 applies `nodelete=emutls` to a module-defined ordinary
 `__emutls_get_address` function inside executable PT_LOAD. Its compiler-rt pthread
-key destructor can call payload code when threads exit, so the image stays mapped
+key destructor can call module code when threads exit, so the image stays mapped
 until the target mm exits. Undefined/cross-DSO emutls and controls without a visible
-runtime remain unsupported. Hidden emutls absent from dynsym cannot be identified;
+runtime remain unsupported; emutls absent from dynsym cannot be identified;
 the caller must still exclude thread destructors and other asynchronous users before release.
 
-Payload-local ELF TLS prefers bionic's own dynamic TLS implementation and keeps a
+Module-local ELF TLS prefers bionic's own dynamic TLS implementation and keeps a
 framework-owned EL0 runtime (`kclf_tls.S` / `kclf_tls.h`) only as a compatibility
 fallback for systems without the required linker internals:
 
 - prepare reads PT_TLS memsz/filesz/align/vaddr, validates that every TLSDESC target
-  is writable and every offset lies inside PT_TLS, and accepts only payload-defined
+  is writable and every offset lies inside PT_TLS, and accepts only module-defined
   `STT_TLS` symbols; external TLS is rejected.
 - The native path discovers `register_tls_module`, `tlsdesc_resolver_dynamic` and
   `__loader_shared_globals` in the target's loaded `ld-android.so` (file page cache,
-  with bounded symbol/signature fallbacks). EL0 calls the linker's registration
-  function before any payload constructor, adding the PT_TLS metadata to libc's
+  with bounded symbol/pattern fallbacks). EL0 calls the linker's registration
+  function before any module constructor, adding the PT_TLS metadata to libc's
   dynamic TLS table. libc then owns the per-thread blocks, DTV entries and access
   resolution; no pthread key, private per-thread mapping or custom TLSDESC resolver
   is created. The template is the already-relocated `.tdata` in the image.
@@ -807,7 +875,7 @@ fallback for systems without the required linker internals:
 - Only TLSDESC is supported. TLS_DTPMOD/DTPREL/TPREL relocations,
   initial-exec/local-exec, external TLS and `__cxa_thread_atexit*` remain unsupported.
   The native path makes the module visible in libc's dynamic TLS table, but does not
-  insert soinfo/`dl_iterate_phdr` entries or expose the payload's local TLS symbols
+  insert soinfo/`dl_iterate_phdr` entries or expose the module's local TLS symbols
   to `dlsym`.
 
 After entering user code, an untrusted completion may mark an image abandoned;
@@ -817,27 +885,27 @@ whole process to exit. On exit/exec the old mm owns mapping teardown; the contro
 never performs munmap in its own unrelated mm.
 
 Resident linker handles belong to bionic and are outside images/release management.
-Use inject,...,linker,unload to balance the injected reference immediately;
+Use `load,...,linker,unload` to balance the loaded reference immediately;
 otherwise let the target manage the handle or wait for process exit.
 
 ### 11. Limits and module unload protocol
 
 Manual rejects external/cross-DSO TLS, TLS_DTPMOD/DTPREL/TPREL and other non-TLSDESC
 relocations, duplicate or invalid/oversized PT_TLS, external/unverifiable emutls,
-thread-destructor registration, resolved payload-defined IFUNCs, IRELATIVE, GNU_UNIQUE,
+thread-destructor registration, resolved module-defined IFUNCs, IRELATIVE, GNU_UNIQUE,
 REL/textrel, PT_INTERP, PT_GNU_PROPERTY, executable stacks, non-readable/W+X segments,
 overlapping/shared PT_LOAD pages, an executable segment `.bss` tail larger than the
 file, unsupported dynamic flags/filter/preinit, and cross-DSO CFI imports.
-Initializer/finalizer addresses must lie in the payload's own executable segments.
+Initializer/finalizer addresses must lie in the module's own executable segments.
 
 The native TLS path adds the PT_TLS metadata to libc's dynamic TLS table only; it
 does not register soinfo, debugger or unwind metadata, and does not automatically
-call JNI_OnLoad. Payload-local TLS variables remain visible only to the payload's own
+call JNI_OnLoad. Module-local TLS variables remain visible only to the module's own
 TLSDESC accesses. C++ exceptions, unwinding, ART/JNI, dlsym/dladdr/dl_iterate_phdr
 recognition, global interposition and namespace semantics
 are not guaranteed. Evaluate the explicit linker backend when such integration is needed.
 Target credentials, SELinux, seccomp and non-dumpable policy are not automatically
-relaxed; payload API calls retain those restrictions.
+relaxed; module API calls retain those restrictions.
 
 Main limits: four requests, 32 images, 64 MiB snapshot, 256 MiB ELF span/alignment,
 64 program headers, 64 NEEDED per object, 64–4096 dynamically grown providers, 128 closure members,
@@ -848,28 +916,41 @@ page. Padding/alignment increases the actual reserved mapping length. The TLS ru
 metadata consumes one RELRO range; PT_TLS memsz/align and each per-thread TLS block
 are bounded by the 256 MiB image limit.
 
+VMA-less prerequisites (any failure disables the backend entirely, never partially):
+BTF layouts for `mm_struct.pgd`/`mmap_base` and `vm_area_struct`, `find_vma`, the
+KernelPatch-exported `pgtable_entry`, `apply_to_page_range` with a verifiable
+callback prototype (5.8 dropped one parameter), `down_write`/`up_write` and
+`copy_from_user_nofault`, plus verified notifier, MM guards and TLB gather ABIs.
+Backend limits: 128 windows, 192 MiB span per window, 192 backing chunks per
+window (up to 1 MiB each), and 256 MiB total backing. Metadata/page tables are additional.
+
 Unload sequence:
 
-1. quiesce disables new inject operations and cancels cancellable queued loads.
+1. quiesce disables new load operations and cancels cancellable queued loads.
    Running work drains; release remains allowed.
-2. Stop payload threads/callbacks and ensure no live code pointers.
+2. Stop threads running module code and their callbacks, and ensure no live code
+   pointers.
    Drain manual references through images/release. NODELETE/abandoned targets
    require process exit.
-3. Repeat status/reap/quiesce until quiesce=idle.
+3. Repeat status/reap/quiesce until quiesce=idle: requests, images and ghosts
+   must drain, then prep/reclaim threads must exit and detach from their PID identities.
 4. Only then issue kpm unload kclf. Accepting new loads requires a KPM reload.
 
-Reference counts do not prove no thread is executing payload code.
+Reference counts do not prove no thread is executing module code.
 Stock KernelPatch may free a module even when exit returns EBUSY, leaving task_work
-pointing to freed code after forced unload. With resident images but no callbacks,
-shutdown drops kernel bookkeeping only; orphan mappings remain until target exit.
+pointing to freed code after forced unload. Exit now rejects outstanding ghost
+ownership; only a host honoring that error can retain the module. The normal
+protocol waits for helpers to exit before unload, avoiding kthread_stop from a
+legacy host RCU critical section. Hook trampoline reclamation remains a host
+synchronization dependency. See [VMA-less mapping](VMA_LESS_MAPPING.md).
 
 ### 12. Build and test app integration
 
-The Makefile compiles six C objects and one position-independent TLS assembly
-object against external KernelPatch headers with
+The Makefile compiles eight C objects (including `kclf_ghost.o`) and one
+position-independent TLS assembly object against external KernelPatch headers with
 freestanding/no-libc settings, strict warnings, no stack protector/unwind tables,
 and -mno-outline-atomics to avoid missing atomic libcalls on older KPM hosts.
-ld -r produces kclf.kpm. This does not build Android payloads or use the NDK for
+ld -r produces kclf.kpm. This does not build Android modules or use the NDK for
 kernel code.
 
 build.ps1 invokes javac, d8, NDK clang, aapt2, zipalign and apksigner without Gradle.
@@ -880,7 +961,7 @@ Native segments use 16 KiB alignment, which does not certify 16 KiB devices.
 MainActivity loads the host JNI library and logs PID, filesDir and nativeLibraryDir.
 The main thread returns to Looper; a Java sleeper sleeps periodically; four native
 idle threads block on pipe reads; an FP probe uses jni/fpsimd.S to check q0/q8/q31
-and FPCR/FPSR across nanosleep. Payload constructors write files/hit_<pid> with
+and FPCR/FPSR across nanosleep. Module constructors write files/hit_<pid> with
 PID/TID and constructor address. Additional builds clobber FP state or hold a
 constructor for two seconds.
 
@@ -922,7 +1003,7 @@ the key. Each allocation is `memsz + max(align,1) + 16`, capped at 256 MiB and r
 by the kernel to the device page size. Key-creation failure rolls back; address
 resolution failure aborts because TLSDESC cannot return an allocation errno.
 The target must permit rt_sigprocmask/mmap/munmap. SVE/SME callers, non-bionic/raw
-clone threads, and payload TLS access from other pthread-key destructors during
+clone threads, and module TLS access from other pthread-key destructors during
 thread teardown are outside this contract. In particular, destructor ordering can
 reinitialize TLS after its block was freed, and pthread destructor iteration limits
 can leave such reinitialized blocks until process exit.

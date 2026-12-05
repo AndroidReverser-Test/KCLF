@@ -90,6 +90,15 @@ static void kclf_fail(struct kclf_req *r, int state, int stage, long error, cons
     }
 }
 static u64 get_random_u64(void) { return 0xa5a5a5a5a5a5a5a5ULL; }
+static int kclf_page_size = 4096;
+/* No ghost covers the ranges this test uses, so every protection change falls
+ * through to the mprotect mock and every user access to the GUP mock. */
+static int kclf_ghost_protect_range(u64 addr, u64 len, u32 prot) {
+    (void)addr; (void)len; (void)prot; return 0;
+}
+static int kclf_ghost_access(u64 addr, void *buf, unsigned long n, int write) {
+    (void)addr; (void)buf; (void)n; (void)write; return 0;
+}
 static void kclf_manual_params(struct kclf_req *r, u8 *p) {
     *(u32 *)(p + KCLF_P_MANUAL) = 1;
     *(u64 *)(p + KCLF_P_HANDLE) = r->image_id;
@@ -110,7 +119,8 @@ static int remote_user(struct mm_struct *mm, unsigned long at, void *buf, int le
 static struct {
     int (*access_remote_vm)(struct mm_struct *, unsigned long, void *, int, unsigned);
     int (*access_process_vm)(void *, unsigned long, void *, int, unsigned);
-} kclf_ks = {remote_user, copy_user};
+    void (*msleep)(unsigned int);
+} kclf_ks = {remote_user, copy_user, NULL};
 '''
 
 MAIN = r'''
@@ -219,22 +229,25 @@ int main(void) {
 header = (MODULE / "kclf_internal.h").read_text()
 limits = "\n".join(line for line in header.splitlines() if line.startswith((
     "#define KCLF_MAX_RELRO ", "#define KCLF_CLEANUP_RETRIES ")))
+ghost = "\n".join(line for line in header.splitlines() if line.startswith("#define KCLF_GHOST_"))
 enums = header[header.index("enum kclf_state"):header.index("struct kclf_manual_image;")]
 control = (MODULE / "kclf.c").read_text()
 execution = (MODULE / "kclf_exec.c").read_text()
 parts = [function(execution, signature) for signature in (
     "static int kclf_remote_vm(u64 addr, void *buf, int len, unsigned int gup_flags)",
     "static int kclf_user_range(u64 addr, u64 len)",
+    "static int kclf_ghost_access_sleepable(u64 addr, void *buf, unsigned long len, int write)",
     "int kclf_uwr(u64 addr, const void *buf, int len)",
     "int kclf_uwr_force(u64 addr, const void *buf, int len)",
     "static void kclf_init_params(struct kclf_req *r, u8 pbuf[KCLF_P_SIZE])",
+    "static long kclf_protect_range(u64 start, u64 len, u32 prot)",
     "long kclf_apply_relro(struct kclf_req *r)",
 )]
 parts.append(function(control, "static void kclf_work_cleanup_body(struct callback_head *head)"))
 with tempfile.TemporaryDirectory(prefix="kclf-runtime-") as directory:
     source = Path(directory) / "test.c"
     exe = Path(directory) / "test"
-    source.write_text(limits + "\n" + enums + PRELUDE + "\n".join(parts) + MAIN)
+    source.write_text(limits + "\n" + ghost + "\n" + enums + PRELUDE + "\n".join(parts) + MAIN)
     subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g", "-O2",
                     "-fno-strict-aliasing", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                     "-I", str(MODULE), str(source), "-o", str(exe)], check=True)

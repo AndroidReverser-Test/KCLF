@@ -159,18 +159,43 @@ static int kclf_user_range(u64 addr, u64 len)
 }
 
 /* Watched-syscall hooks cannot fault. Keep this API separate from the sleepable
- * GUP accessor: nofault returns 0/-errno, access_process_vm returns bytes. */
+ * GUP accessor: nofault returns 0/-errno, access_process_vm returns bytes.
+ *
+ * Every helper below first asks the VMA-less backend.  A ghost has no VMA, so
+ * GUP would report EFAULT for memory the framework itself installed; the ghost
+ * path copies through the kernel alias of the very same physical page. */
 int kclf_urd(u64 addr, void *buf, int len)
 {
+    int grc;
+
     if (kclf_user_tbi) addr &= 0x00ffffffffffffffULL;
-    if (len < 0 || !kclf_user_range(addr, (u64)len) || !kclf_ks.copy_from_user_nofault) return -EFAULT;
+    if (len < 0 || !kclf_user_range(addr, (u64)len)) return -EFAULT;
+    grc = kclf_ghost_access(addr, buf, (unsigned long)len, 0);
+    if (grc) return grc > 0 ? 0 : grc;
+    if (!kclf_ks.copy_from_user_nofault) return -EFAULT;
     return kclf_ks.copy_from_user_nofault(buf, (const void *)addr, len) ? -EFAULT : 0;
+}
+
+/* Sleepable callers can retry registry contention. The nofault hook accessor
+ * above must remain nonblocking; it simply observes completion on a later call. */
+static int kclf_ghost_access_sleepable(u64 addr, void *buf, unsigned long len, int write)
+{
+    int rc, retry = 0;
+    do {
+        rc = kclf_ghost_access(addr, buf, len, write);
+        if (rc != -EAGAIN || !kclf_ks.msleep || retry++ == 8) return rc;
+        kclf_ks.msleep(1);
+    } while (1);
 }
 
 int kclf_urds(u64 addr, void *buf, int len)
 {
+    int grc;
+
     if (kclf_user_tbi) addr &= 0x00ffffffffffffffULL;
     if (len < 0 || !kclf_user_range(addr, (u64)len)) return -EFAULT;
+    grc = kclf_ghost_access_sleepable(addr, buf, (unsigned long)len, 0);
+    if (grc) return grc > 0 ? 0 : grc;
     return kclf_remote_vm(addr, buf, len, 0) == len ? 0 : -EFAULT;
 }
 
@@ -181,8 +206,12 @@ static int kclf_urds_u32(u64 addr, u32 *out)
 
 int kclf_uwr(u64 addr, const void *buf, int len)
 {
+    int grc;
+
     if (kclf_user_tbi) addr &= 0x00ffffffffffffffULL;
     if (len < 0 || !kclf_user_range(addr, (u64)len)) return -EFAULT;
+    grc = kclf_ghost_access_sleepable(addr, (void *)buf, (unsigned long)len, 1);
+    if (grc) return grc > 0 ? 0 : grc;
     /* GUP handles PAN, cold pages and the mmap lock. Its flags are selected
      * against the running kernel, including BTF-visible vendor changes. */
     return kclf_remote_vm(addr, (void *)buf, len, kclf_foll_write) == len ? 0 : -EFAULT;
@@ -195,11 +224,17 @@ int kclf_uwr(u64 addr, const void *buf, int len)
  * mmap(PROT_READ|PROT_WRITE) -> mprotect(PROT_READ|PROT_EXEC) transition, and
  * app domains do not have it: a file-backed executable page must be mapped
  * read+execute from the start, then filled through its private copy.
- * FOLL_FORCE changed from 0x10 to 0x08 in 6.3; use the runtime flags. */
+ * FOLL_FORCE changed from 0x10 to 0x08 in 6.3; use the runtime flags.
+ * A ghost page has no COW and no LSM involvement: the kernel alias is writable
+ * regardless of the EL0 page protection, so the write is a plain copy. */
 int kclf_uwr_force(u64 addr, const void *buf, int len)
 {
+    int grc;
+
     if (kclf_user_tbi) addr &= 0x00ffffffffffffffULL;
     if (len < 0 || !kclf_user_range(addr, (u64)len)) return -EFAULT;
+    grc = kclf_ghost_access_sleepable(addr, (void *)buf, (unsigned long)len, 1);
+    if (grc) return grc > 0 ? 0 : grc;
     return kclf_remote_vm(addr, (void *)buf, len, kclf_foll_write | kclf_foll_force) == len ? 0 : -EFAULT;
 }
 
@@ -211,7 +246,8 @@ int kclf_uwr_force(u64 addr, const void *buf, int len)
  * thread was inside the framework's preparation are visible to any in-process
  * sampler as "this thread just started executing unknown code".  A PROT_NONE
  * hole, the guard page or a not-yet-populated sparse region simply fails the
- * read and is skipped. */
+ * read and is skipped.  VMA-less ranges are populated by construction, so they
+ * are skipped instead of being read back. */
 void kclf_prefault_user(u64 start, u64 len)
 {
     u64 page = (u64)kclf_page_size;
@@ -220,6 +256,9 @@ void kclf_prefault_user(u64 start, u64 len)
     if (!page || !start || !len || !kclf_ks.access_process_vm) return;
     for (off = 0; off < len; off += page) {
         u8 byte;
+        int grc = kclf_ghost_access(start + off, &byte, 1, 0);
+
+        if (grc) continue; /* ghost (already resident) or a hole */
         (void)kclf_urds(start + off, &byte, 1);
     }
 }
@@ -1232,14 +1271,16 @@ long kclf_exec_prepare(struct kclf_req *r)
         r->code_path[sizeof(r->code_path) - 1] = 0;
     }
 
-    /* The transient region is one anonymous mapping whose blocks are placed in
-     * a random order with random pad pages between them: RW ABI parameters
-     * (1 page), RW private parameters (1 page) and a PROT_NONE guard + RW stack
-     * (1 + S pages, S = 6..14).  Nothing executable lives here.  The EL0
-     * trampoline is a separate private file mapping of the payload
-     * (kclf_map_file_code), so the target address space never gains an
-     * anonymous r-xp VMA, and the pad pages, the guard position and the total
-     * length stay unpredictable.
+    /* The transient region is one mapping whose blocks are placed in a random
+     * order with random pad pages between them: RW ABI parameters (1 page), RW
+     * private parameters (1 page) and a guard + RW stack (1 + S pages,
+     * S = 6..14).  Nothing executable lives here.
+     *
+     * It is created VMA-less by default: the target's page tables receive the
+     * entries, the target's VMA tree and /proc/<pid>/maps receive nothing.  The
+     * guard page is simply left unmapped, which faults exactly like PROT_NONE.
+     * A device without the verified backend keeps the historical anonymous
+     * mapping below.
      *
      * The dedicated stack block is always reserved, even in the legacy
      * borrowstack mode: the borrowed-stack decision needs the interrupted
@@ -1271,11 +1312,23 @@ long kclf_exec_prepare(struct kclf_req *r)
             pages += pads[i];
         }
         len = (u64)pages * page;
-        addr = kclf_ks.vm_mmap(0, 0, len, KCLF_PROT_READ | KCLF_PROT_WRITE,
-                               KCLF_MAP_PRIVATE | KCLF_MAP_ANONYMOUS, 0);
-        if (!addr || kclf_is_err((void *)addr)) {
-            kclf_set_err(r, "mmap failed 0x%llx", (unsigned long long)addr);
-            return addr ? (long)addr : -ENOMEM;
+        if (kclf_ghost_ok) {
+            struct kclf_ghost *g = 0;
+            long grc = kclf_ghost_reserve(mm, 0, (u64)pages, &g);
+
+            if (grc) {
+                kclf_set_err(r, "vma-less transient reservation failed rc=%ld", grc);
+                return grc;
+            }
+            addr = kclf_ghost_base(g);
+            r->map_ghost = g;
+        } else {
+            addr = kclf_ks.vm_mmap(0, 0, len, KCLF_PROT_READ | KCLF_PROT_WRITE,
+                                   KCLF_MAP_PRIVATE | KCLF_MAP_ANONYMOUS, 0);
+            if (!addr || kclf_is_err((void *)addr)) {
+                kclf_set_err(r, "mmap failed 0x%llx", (unsigned long long)addr);
+                return addr ? (long)addr : -ENOMEM;
+            }
         }
         r->map_addr = addr;
         r->map_len = len;
@@ -1298,13 +1351,32 @@ long kclf_exec_prepare(struct kclf_req *r)
         r->stack_borrowed = 0;
         r->stack_ref_sp = 0;
         r->stack_state = 0;
+        if (r->map_ghost) {
+            /* The guard page is the only page of the region that is never
+             * mapped; it can be the first page, so either side may be empty. */
+            u64 guard_off = (r->guard_addr - addr) / page;
+            long grc = kclf_ghost_install(r->map_ghost, 0, guard_off, KCLF_GHOST_R | KCLF_GHOST_W);
+
+            if (!grc)
+                grc = kclf_ghost_install(r->map_ghost, guard_off + 1, (u64)pages - guard_off - 1,
+                                         KCLF_GHOST_R | KCLF_GHOST_W);
+            if (grc) {
+                kclf_set_err(r, "vma-less transient install failed rc=%ld", grc);
+                return grc;
+            }
+        }
     }
     /* Randomize the region before anything writes its real contents: pad pages
      * and the transient stack keep the random data, the parameter pages are
-     * overwritten below. */
-    if (kclf_fill_random(r->map_addr, r->map_len)) {
-        kclf_set_err(r, "randomize transient pages failed");
-        return -EFAULT;
+     * overwritten below.  The unmapped guard page is skipped. */
+    for (i = 0; i < (int)(r->map_len / page); i++) {
+        u64 at = r->map_addr + (u64)i * page;
+
+        if (r->map_ghost && at == r->guard_addr) continue;
+        if (kclf_fill_random(at, page)) {
+            kclf_set_err(r, "randomize transient pages failed");
+            return -EFAULT;
+        }
     }
 
     rc = (r->flags & KCLF_F_LINKER) ? kclf_resolve(r) : kclf_manual_prepare(r);
@@ -1316,12 +1388,17 @@ long kclf_exec_prepare(struct kclf_req *r)
     if (!r->done_token) r->done_token = 1;
 
     /* Per-request generated trampoline: no fixed blob, no fixed entry, no
-     * syscall, no library call and no faulting store.  For a synthesized
-     * (SME) image the page is one of the payload file's own trampoline slots,
-     * written before the mapping exists and then mapped MAP_SHARED with its
-     * final protection; otherwise it is written through the private COW page
-     * of a file-backed RX mapping.  Either way the executed page carries the
-     * image's file and the target never gains an anonymous executable VMA.
+     * syscall, no library call and no faulting store.
+     *
+     * Default (VMA-less): a one-page ghost whose bytes are written through the
+     * kernel alias after the entry is installed read+execute.  The target gets
+     * an executable page that appears in no VMA at all, so neither a private
+     * r-xp signature nor a shared file-backed one exists.
+     *
+     * Fallback: for a synthesized (SME) image the page is one of the payload
+     * file's own trampoline slots, written before the mapping exists and then
+     * mapped MAP_SHARED with its final protection; otherwise it is written
+     * through the private COW page of a file-backed RX mapping.
      *
      * The trampoline never wipes a borrowed stack any more: the payload runs on
      * the dedicated transient stack by default, and a stack wipe executed in
@@ -1341,22 +1418,42 @@ long kclf_exec_prepare(struct kclf_req *r)
         rc = -EFAULT;
         goto fail;
     }
-    rc = kclf_manual_code_slot(r);
-    if (rc) {
-        kclf_ks.vfree(scratch);
-        kclf_set_err(r, "no free shared trampoline slot rc=%ld", rc);
-        goto fail;
-    }
-    if (r->code_shared) {
-        rc = kclf_write_file(r->code_file, r->code_file_off, scratch, (unsigned long)page);
-        if (!rc) rc = kclf_map_shared_code(r->code_file, r->code_file_off, page, &r->code_addr);
+    if (kclf_ghost_ok) {
+        struct kclf_ghost *g = 0;
+
+        rc = kclf_ghost_reserve(mm, r->map_addr, 1, &g);
+        if (!rc) {
+            r->code_ghost = g;
+            r->code_addr = kclf_ghost_base(g);
+            r->code_len = page;
+        }
+        if (!rc) rc = kclf_ghost_install(g, 0, 1, KCLF_GHOST_R | KCLF_GHOST_X);
+        if (!rc) rc = kclf_ghost_write(g, 0, scratch, (unsigned long)page);
+        if (rc) {
+            kclf_ks.vfree(scratch);
+            kclf_set_err(r, "vma-less trampoline mapping failed rc=%ld", rc);
+            goto fail;
+        }
+        r->code_ghost = g;
+        r->code_addr = kclf_ghost_base(g);
     } else {
-        rc = kclf_map_file_code(r->code_file, r->code_path, scratch, page, page, &r->code_addr);
+        rc = kclf_manual_code_slot(r);
+        if (rc) {
+            kclf_ks.vfree(scratch);
+            kclf_set_err(r, "no free shared trampoline slot rc=%ld", rc);
+            goto fail;
+        }
+        if (r->code_shared) {
+            rc = kclf_write_file(r->code_file, r->code_file_off, scratch, (unsigned long)page);
+            if (!rc) rc = kclf_map_shared_code(r->code_file, r->code_file_off, page, &r->code_addr);
+        } else {
+            rc = kclf_map_file_code(r->code_file, r->code_path, scratch, page, page, &r->code_addr);
+        }
     }
     kclf_ks.vfree(scratch);
     if (r->code_addr) r->code_len = page;
     if (rc) {
-        kclf_set_err(r, "trampoline file mapping failed rc=%ld path=%s", rc, r->code_path);
+        kclf_set_err(r, "trampoline mapping failed rc=%ld path=%s", rc, r->code_path);
         goto fail;
     }
     r->entry_pc = r->code_addr + prog.entry_off;
@@ -1376,13 +1473,16 @@ long kclf_exec_prepare(struct kclf_req *r)
         goto fail;
     }
 
-    /* The trampoline page is already read+execute (kclf_map_file_code); the
-     * anonymous region has no executable page at all. */
-    mret = raw_syscall3(__NR_mprotect, (long)r->guard_addr, (long)page, 0);
-    if (mret) {
-        kclf_set_err(r, "stack guard failed rc=%ld", mret);
-        rc = mret;
-        goto fail;
+    /* The trampoline page is already read+execute and the transient region has
+     * no executable page at all.  A VMA-based region gets its guard page
+     * demoted to PROT_NONE; the VMA-less region never mapped it. */
+    if (!r->map_ghost) {
+        mret = raw_syscall3(__NR_mprotect, (long)r->guard_addr, (long)page, 0);
+        if (mret) {
+            kclf_set_err(r, "stack guard failed rc=%ld", mret);
+            rc = mret;
+            goto fail;
+        }
     }
     flush_icache_all();
     /* Pre-fault every page the EL0 phase can touch while the *preparing*
@@ -1614,6 +1714,21 @@ int kclf_exec_hijack(struct kclf_req *r)
     return 0;
 }
 
+/* Apply one protection change to an absolute target range.  A VMA-less range is
+ * rewritten through its page-table entries; everything else keeps the ordinary
+ * mprotect syscall (a shared read-only shmem page becomes r--s, which SELinux
+ * permits; only a write-then-execute transition needs execmod). */
+static long kclf_protect_range(u64 start, u64 len, u32 prot)
+{
+    u64 page = (u64)kclf_page_size;
+    int rc;
+
+    if (!len || (start & (page - 1)) || (len & (page - 1))) return -EINVAL;
+    rc = kclf_ghost_protect_range(start, len, prot);
+    if (rc) return rc > 0 ? 0 : rc;
+    return raw_syscall3(__NR_mprotect, (long)start, (long)len, (long)prot);
+}
+
 /* Apply the deferred GNU_RELRO protection.  It has to wait until the EL0 phase
  * (IFUNC resolution) has written its results, and it is applied from the
  * completion path in EL1 so the generated program never issues mprotect. */
@@ -1626,7 +1741,7 @@ long kclf_apply_relro(struct kclf_req *r)
         long rc;
 
         if (len) {
-            rc = raw_syscall3(__NR_mprotect, (long)start, (long)len, KCLF_PROT_READ);
+            rc = kclf_protect_range(start, len, KCLF_GHOST_R);
             if (rc) return rc;
         }
         /* Publish progress only after success; a failed range is retried. */
@@ -1638,6 +1753,26 @@ long kclf_apply_relro(struct kclf_req *r)
 /* ------------------------------------------------------------------ */
 /* result collection and teardown                                       */
 /* ------------------------------------------------------------------ */
+
+/* Transfer old-mm ownership to the reaper. Other tasks may still share it. */
+void kclf_exec_orphan(struct kclf_req *r)
+{
+    if (r->code_ghost) {
+        if (kclf_ghost_discard(r->code_ghost)) return;
+        r->code_ghost = 0;
+    }
+    if (r->map_ghost) {
+        if (kclf_ghost_discard(r->map_ghost)) return;
+        r->map_ghost = 0;
+    }
+    r->code_addr = 0;
+    r->code_len = 0;
+    r->code_slot = 0;
+    r->code_file_off = 0;
+    r->code_shared = 0;
+    r->map_addr = 0;
+    r->map_len = 0;
+}
 
 long kclf_exec_finish(struct kclf_req *r, int capture_err)
 {
@@ -1651,7 +1786,13 @@ long kclf_exec_finish(struct kclf_req *r, int capture_err)
     }
     /* Reclaim the executable page first: it is the mapping a process-local
      * scanner looks for, and the EL0 tail has already left it. */
-    if (r->code_addr) {
+    if (r->code_ghost) {
+        rc = kclf_ghost_release(r->code_ghost);
+        if (rc) return rc;
+        r->code_ghost = 0;
+        r->code_addr = 0;
+        r->code_len = 0;
+    } else if (r->code_addr) {
         rc = kclf_ks.vm_munmap(r->code_addr, r->code_len);
         if (rc == -EINVAL) {
             struct mm_struct *mm = kclf_task_mm(current);
@@ -1675,7 +1816,13 @@ long kclf_exec_finish(struct kclf_req *r, int capture_err)
         rc = kclf_manual_finish(r);
         if (rc) return rc;
     }
-    if (r->map_addr) {
+    if (r->map_ghost) {
+        rc = kclf_ghost_release(r->map_ghost);
+        if (rc) return rc;
+        r->map_ghost = 0;
+        r->map_addr = 0;
+        r->map_len = 0;
+    } else if (r->map_addr) {
         rc = kclf_ks.vm_munmap(r->map_addr, r->map_len);
         if (rc == -EINVAL) {
             /* EINVAL can also mean the range was already removed.  Only treat
@@ -1714,6 +1861,10 @@ int kclf_exec_probe(char *out, int outlen)
     off += kclf_scnprintf(out + off, outlen - off, "sme=%s policy=%s (manual tmp image)\n",
                           kclf_tmp_backing ? "shared" : "unavailable",
                           KCLF_SME_FALLBACK ? "fallback-private" : "reject");
+    off += kclf_scnprintf(out + off, outlen - off, "ghost=%s (vma-less default) pgd_off=%d mmap_base_off=%d\n",
+                          kclf_ghost_ok ? "on" : "off", kclf_mm_pgd_off, kclf_mm_mmap_base_off);
+    off += kclf_scnprintf(out + off, outlen - off, "ghost_bytes=%llu ghost_busy=%d\n",
+                          (unsigned long long)kclf_ghost_allocated(), kclf_ghost_busy());
     off += kclf_scnprintf(out + off, outlen - off, "vma_backend=%s mm_access=%s vma_meta=%d dpath=%d vma_find=%s\n",
                           kclf_vma_direct ? "locked" : "proc_maps", kclf_mm_off > 0 ? "offset" : "get_task_mm",
                           kclf_vma_file_off >= 0 && kclf_vma_pgoff_off >= 0 && kclf_vma_flags_off >= 0 &&

@@ -34,7 +34,7 @@
 struct file;
 
 #define KCLF_NAME "kclf"
-#define KCLF_VER "1.6.7"
+#define KCLF_VER "1.7.0"
 
 #define KCLF_MAX_REQ 4
 #define KCLF_MAX_IMAGES 32
@@ -148,6 +148,67 @@ struct kclf_stage_plan
 #define KCLF_SME_FALLBACK 1
 #endif
 
+/* Policy when the VMA-less (ghost) backend cannot serve a target:
+ *   0 = strict (default): reject a failed ghost image transaction.
+ *   1 = release that failed window, then try the existing VMA image backend.
+ * MM guards reserve live ghost windows independently of mmap layout. Neither
+ * mode treats mmap_base as an exclusive reservation or promises allocation.
+ * A device that cannot prove the page-table prerequisites (BTF layout, exported
+ * pgtable_entry, apply_to_page_range with a known callback ABI, nofault reads)
+ * keeps the backend off for every load and uses the VMA layouts directly. */
+#ifndef KCLF_GHOST_FALLBACK
+#define KCLF_GHOST_FALLBACK 0
+#endif
+
+/* ------------------------------------------------------------------ */
+/* VMA-less ("ghost") mappings                                         */
+/* ------------------------------------------------------------------ */
+/*
+ * A ghost is target user memory with valid page-table entries and no VMA.  The
+ * framework reaches the same bytes through a kernel alias, so a ghost is both
+ * the mapping the target executes and the buffer the kernel fills.  It is the
+ * default target-memory backend: a mapped file (memfd) or an anonymous VMA can
+ * be observed in /proc/<pid>/maps by name, inode, permission and count, whereas
+ * a ghost has no entry there at all.  kclf_ghost.c documents the construction
+ * and the end-to-end verification of the physical-address chain.
+ */
+struct kclf_ghost;
+
+/* Protection bits for kclf_ghost_install()/kclf_ghost_protect(). */
+#define KCLF_GHOST_R 0x1
+#define KCLF_GHOST_W 0x2
+#define KCLF_GHOST_X 0x4
+
+extern int kclf_ghost_ok;
+
+int kclf_ghost_init(void);
+int kclf_ghost_shutdown(void);
+int kclf_ghost_quiesce(void);
+int kclf_thread_alive(struct pid *pid);
+int kclf_ghost_available(void);
+/* mmap_base of the target mm: a search origin, never an ownership guarantee. */
+u64 kclf_ghost_near(struct mm_struct *mm);
+/* Caller holds an mm reference. Reserve @npages after checking VMAs and PTEs. */
+long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_ghost **out);
+/* Back [off, off+npages) with zeroed pages and install them with @prot. */
+long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot);
+long kclf_ghost_protect(struct kclf_ghost *g, u64 off, u64 npages, u32 prot);
+long kclf_ghost_write(struct kclf_ghost *g, u64 off, const void *buf, unsigned long n);
+long kclf_ghost_read(struct kclf_ghost *g, u64 off, void *buf, unsigned long n);
+/* 1: @addr belongs to a ghost and was copied, 0: not a ghost, <0: error. */
+int kclf_ghost_access(u64 addr, void *buf, unsigned long n, int write);
+/* Unmap and free; fails with -EAGAIN while an accessor holds the ghost. */
+long kclf_ghost_release(struct kclf_ghost *g);
+/* Nonblocking ownership transfer to the reaper. It waits for the mm release
+ * notification, including when another process still shares the old mm. */
+long kclf_ghost_discard(struct kclf_ghost *g);
+u64 kclf_ghost_base(const struct kclf_ghost *g);
+u64 kclf_ghost_length(const struct kclf_ghost *g);
+/* Atomic lookup + pin in current mm; 1 handled, 0 ordinary VMA, <0 error. */
+int kclf_ghost_protect_range(u64 addr, u64 len, u32 prot);
+int kclf_ghost_busy(void);
+u64 kclf_ghost_allocated(void);
+
 /* saved EL0 register file: the part the kernel reloads on exception return */
 struct kclf_regs
 {
@@ -194,8 +255,10 @@ struct kclf_req
     /* transient mapping inside the target */
     u64 map_addr;
     u64 map_len;
+    struct kclf_ghost *map_ghost; /* VMA-less transient region; NULL on the mmap path */
     u64 code_addr; /* one-page EL0 trampoline, private file mapping of code_path */
     u64 code_len;
+    struct kclf_ghost *code_ghost; /* VMA-less trampoline page; NULL on the mmap path */
     u64 guard_addr; /* PROT_NONE page below the transient stack */
     u64 param_addr;
     u64 priv_addr; /* separate page: saved register/FPSIMD file and keys */
@@ -301,6 +364,7 @@ struct kclf_syms
      * worker needs the target's TGID to read /proc/<tgid>/maps for it. */
     s32 (*task_pid_nr_ns)(struct task_struct *task, int type, void *ns);
     void *(*vmalloc)(unsigned long size);
+    void *(*vzalloc)(unsigned long size);
     void (*vfree)(const void *ptr);
     loff_t (*vfs_llseek)(struct file *file, loff_t offset, int whence);
     unsigned long (*vm_mmap)(void *file, unsigned long addr, unsigned long size, unsigned long prot, unsigned long flag,
@@ -309,6 +373,10 @@ struct kclf_syms
     struct vm_area_struct *(*find_vma)(struct mm_struct *mm, unsigned long addr);
     struct vm_area_struct *(*find_vma_prev)(struct mm_struct *mm, unsigned long addr,
                                           struct vm_area_struct **prev);
+    /* VMA-less backend: installs/creates the target page-table entries for one
+     * range; its caller holds the mmap write lock. Optional; without it the framework
+     * keeps the VMA-based mapping layout. */
+    int (*apply_to_page_range)(void *mm, unsigned long addr, unsigned long size, void *fn, void *data);
     long (*copy_from_user_nofault)(void *to, const void *from, unsigned long n);
     int (*access_process_vm)(struct task_struct *tsk, unsigned long addr, void *buf, int len, unsigned int gup_flags);
     /* access_process_vm() goes through get_task_mm(), which deliberately returns
@@ -331,6 +399,8 @@ struct kclf_syms
     void (*mmap_read_unlock)(struct mm_struct *mm);
     void (*down_read)(void *sem);
     void (*up_read)(void *sem);
+    void (*down_write)(void *sem);
+    void (*up_write)(void *sem);
     void (*msleep)(unsigned int msecs);
     /* Preparation worker: a kernel thread that enters the target mm so the
      * borrowed thread's scheduling/page-fault accounting stays untouched. */
@@ -387,6 +457,8 @@ int kclf_exec_hijack(struct kclf_req *r);
 int kclf_exec_poll_ready(const struct kclf_req *r);
 long kclf_apply_relro(struct kclf_req *r);
 long kclf_exec_finish(struct kclf_req *r, int capture_err);
+/* Transfer old-mm handles to the reaper; shared mm lifetime is notifier-owned. */
+void kclf_exec_orphan(struct kclf_req *r);
 int kclf_exec_probe(char *out, int outlen);
 int kclf_exec_init(void);
 /* Map one page of borrowed @backing (or reopen @path) read+execute and write
@@ -451,6 +523,10 @@ extern int kclf_vma_start_off, kclf_vma_end_off, kclf_mmap_lock_off;
  * exposes (pathname, file offset, permissions), which non-dumpable app
  * processes deny to /proc/<tgid>/maps. */
 extern int kclf_vma_file_off, kclf_vma_pgoff_off, kclf_vma_flags_off, kclf_file_path_off;
+/* VMA-less backend layout: mm_struct.pgd (top-level table, used by
+ * KernelPatch's exported pgtable_entry/pgtable_phys) and mm_struct.mmap_base
+ * (address-search origin). */
+extern int kclf_mm_pgd_off, kclf_mm_mmap_base_off;
 extern int kclf_btf_ok;
 extern int kclf_vma_direct;
 extern int kclf_wake_supported;
@@ -463,7 +539,22 @@ unsigned long kclf_lookup(const char *name);
 int kclf_compat_init(void);
 void kclf_mmap_read_lock(struct mm_struct *mm);
 void kclf_mmap_read_unlock(struct mm_struct *mm);
+/* mmap_write_lock()/unlock(): the exported wrappers when available, otherwise
+ * down_write()/up_write() on the verified rwsem offset.  Return 0 when the lock
+ * cannot be taken without blocking semantics the caller can honour. */
+int kclf_mmap_write_lock(struct mm_struct *mm);
+void kclf_mmap_write_unlock(struct mm_struct *mm);
 int kclf_scnprintf(char *out, int size, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+
+/* Locked VMA accessors shared by the walkers. The starts/ends are read through
+ * the BTF-verified offsets; without a verified layout the VMA-less backend and
+ * the locked walker stay disabled. */
+int kclf_vma_fields_ok(void);
+struct vm_area_struct *kclf_find_vma(struct mm_struct *mm, u64 addr);
+u64 kclf_vma_start(const struct vm_area_struct *vma);
+u64 kclf_vma_end(const struct vm_area_struct *vma);
+/* 1: apply_to_page_range's pte_fn_t still takes the pgtable token (< 5.8). */
+int kclf_ghost_old_callback_abi(void);
 
 /* helpers shared between both halves */
 extern int kclf_mm_off;

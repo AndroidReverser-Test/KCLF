@@ -1,0 +1,363 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#define KCLF_GHOST_HOST
+#include "../kclf_ghost.c"
+#include "ghost_btf_fixture.h"
+
+/* Two-level leaf-table model with the real free_pgd_range rounding contract.
+ * It deliberately frees whole tables: unrelated ghosts/VMAs must protect them. */
+struct table { struct mm_struct *mm; u64 base; u64 *ptes; } tables[128];
+struct allocation { void *p; size_t n; int backing; } allocations[2048];
+static int nalloc, alloc_step, alloc_fail, apply_step, apply_fail, apply_calls;
+static int flushes, dirty_tlb, hooks, hook_calls, hook_fail, old_cb, old_tlb, clean_tables;
+static unsigned char *btf_data;
+static size_t btf_size;
+static unsigned char init_bytes[8192] __attribute__((aligned(65536)));
+static struct task_struct fake_thread;
+static struct pid fake_pid;
+static u64 table_size(void) { return (u64)kclf_page_size * (kclf_page_size / 8); }
+static void *alloc_common(unsigned long n, int backing)
+{
+    void *p;
+    assert(!ghost_lock);
+    if (++alloc_step == alloc_fail) return NULL;
+    assert(nalloc < 2048);
+    assert(!posix_memalign(&p, kclf_page_size, (n + kclf_page_size - 1) & ~(kclf_page_size - 1UL)));
+    memset(p, 0, n);
+    allocations[nalloc++] = (struct allocation){p, n, backing};
+    return p;
+}
+static void *host_vmalloc(unsigned long n) { return alloc_common(n, 0); }
+static void *host_vzalloc(unsigned long n) { return alloc_common(n, 1); }
+static void host_free(const void *p)
+{
+    int i, t;
+    assert(!ghost_lock);
+    for (i = 0; i < nalloc && allocations[i].p != p; i++);
+    assert(i < nalloc);
+    if (allocations[i].backing) {
+        assert(!dirty_tlb); /* invalidation completed BEFORE physical reuse */
+        for (t = 0; t < 128; t++) if (tables[t].ptes) {
+            for (int j = 0; j < kclf_page_size / 8; j++) {
+                u64 pa = tables[t].ptes[j] & ghost_pa_mask;
+                assert(pa < (u64)p || pa >= (u64)p + allocations[i].n);
+            }
+        }
+    }
+    free((void *)p);
+    allocations[i] = allocations[--nalloc];
+}
+static struct table *host_table(struct mm_struct *mm, u64 va, int create)
+{
+    int empty = -1;
+    u64 base = va & ~(table_size() - 1);
+    for (int i = 0; i < 128; i++) {
+        if (tables[i].ptes && tables[i].mm == mm && tables[i].base == base) return &tables[i];
+        if (!tables[i].ptes) empty = i;
+    }
+    if (!create) return NULL;
+    assert(empty >= 0);
+    tables[empty] = (struct table){mm, base, calloc(1, kclf_page_size)};
+    assert(tables[empty].ptes);
+    return &tables[empty];
+}
+static u64 *pgtable_entry(u64 pgd, u64 va)
+{
+    static u64 alias;
+    if (pgd == 0x10000) { alias = (va & ghost_pa_mask) | 0x310 | 3; return &alias; }
+    struct table *t = host_table((void *)(uintptr_t)pgd, va, 0);
+    return t ? &t->ptes[(va - t->base) / kclf_page_size] : NULL;
+}
+static int host_apply(void *mm, unsigned long addr, unsigned long len, void *fn, void *data)
+{
+    assert(((struct mm_struct *)mm)->locked && !ghost_lock);
+    apply_calls++;
+    for (u64 off = 0; off < len; off += kclf_page_size) {
+        struct table *t = host_table(mm, addr + off, 1);
+        u64 *p = &t->ptes[(addr + off - t->base) / kclf_page_size];
+        int rc;
+        if (++apply_step == apply_fail) return -ENOMEM;
+        if (old_cb) rc = ((int (*)(u64 *, void *, unsigned long, void *))fn)(p, NULL, addr + off, data);
+        else rc = ((int (*)(u64 *, unsigned long, void *))fn)(p, addr + off, data);
+        if (rc) return rc;
+        dirty_tlb = 1;
+    }
+    return 0;
+}
+static void ghost_host_flush(u64 addr, u64 n) { assert(addr && n); dirty_tlb = 0; flushes++; }
+static unsigned long host_pfn(void *p) { return (unsigned long)p >> ghost_shift; }
+static long host_read(void *out, const void *at, unsigned long n)
+{
+    u64 *p = pgtable_entry(host_current->pgd, (u64)at);
+    if (!p || !(*p & PTE_VALID)) return -EFAULT;
+    memcpy(out, (void *)((*p & ghost_pa_mask) + ((u64)at & (kclf_page_size - 1))), n);
+    return 0;
+}
+static struct vm_area_struct *host_vma_prev(struct mm_struct *m, unsigned long va, struct vm_area_struct **prev)
+{
+    *prev = NULL;
+    for (int i = 0; i < m->nvma; i++) {
+        if (m->vma[i].end > va) return &m->vma[i];
+        *prev = &m->vma[i];
+    }
+    return NULL;
+}
+static struct vm_area_struct *kclf_find_vma(struct mm_struct *m, u64 va)
+{ struct vm_area_struct *prev; return host_vma_prev(m, va, &prev); }
+static int host_register(void *n, struct mm_struct *m) { (void)n; assert(m->users); m->count++; return 0; }
+static void host_unregister(void *n, struct mm_struct *m)
+{ assert(!ghost_lock); ghost_mm_release(n, m); assert(m->count > 1); m->count--; }
+static void host_mmput(struct mm_struct *m) { assert(m->users > 1); m->users--; }
+static void host_gather(void *tlb, struct mm_struct *m) { *(struct mm_struct **)tlb = m; }
+static void host_gather_old(void *tlb, struct mm_struct *m, unsigned long s, unsigned long e)
+{ assert(old_tlb && s < e); host_gather(tlb, m); }
+static void host_finish(void *tlb) { assert(*(struct mm_struct **)tlb); }
+static void host_finish_old(void *tlb, unsigned long s, unsigned long e)
+{ assert(old_tlb && s < e); host_finish(tlb); }
+static void host_free_origin(void *tlb, unsigned long addr, unsigned long end, unsigned long floor, unsigned long ceiling)
+{
+    struct mm_struct *m = *(struct mm_struct **)tlb;
+    u64 size = table_size();
+    if (!end) end = ~0UL;
+    if (!ceiling) ceiling = ~0UL;
+    for (int i = 0; i < 128; i++) {
+        struct table *t = &tables[i];
+        if (!t->ptes || t->mm != m || t->base + size <= addr || t->base >= end ||
+            t->base < floor || t->base + size > ceiling) continue;
+        for (int j = 0; j < kclf_page_size / 8; j++) assert(!t->ptes[j]);
+        free(t->ptes); memset(t, 0, sizeof(*t)); clean_tables++;
+    }
+}
+static void host_free_pgd(void *tlb, unsigned long s, unsigned long e, unsigned long f, unsigned long c)
+{
+    hook_fargs5_t a = {.arg0=(u64)tlb, .arg1=s, .arg2=e, .arg3=f, .arg4=c, .origin=host_free_origin};
+    ghost_free_before(&a, NULL);
+    if (!a.skip_origin) host_free_origin(tlb, s, e, f, c);
+}
+static unsigned long host_area_new(void *file, unsigned long hint, unsigned long len,
+                                    unsigned long off, unsigned long flags, unsigned long vmflags)
+{
+    assert(file == (void *)0x1234 && hint && len == (unsigned long)kclf_page_size);
+    assert(off == 17 && !flags && vmflags == 0xabcdef);
+    return hint;
+}
+static unsigned long host_area_old(void *file, unsigned long hint, unsigned long len,
+                                    unsigned long off, unsigned long flags)
+{ return host_area_new(file,hint,len,off,flags,0xabcdef); }
+static int hook_wrap(void *at, int argc, void *before, void *after, void *data)
+{ (void)at; (void)argc; (void)before; (void)after; (void)data;
+  if (++hook_calls==hook_fail) return -1;
+  hooks++; return 0; }
+static void hook_unwrap(void *at, void *before, void *after) { (void)at; (void)before; (void)after; hooks--; }
+static struct task_struct *host_create(int (*fn)(void *), void *arg, int node, const char *name, ...)
+{ assert(fn && !arg && node == -1 && name); fake_pid.alive=1; return &fake_thread; }
+static int host_thread(struct task_struct *task) { assert(task == &fake_thread); return 0; }
+static int host_thread_stop(struct task_struct *task) { host_thread(task); fake_pid.alive=0; return 0; }
+static struct pid *host_get_pid(struct task_struct *task, int type)
+{ assert(task == &fake_thread && !type); fake_pid.refs++; return &fake_pid; }
+static void host_put_pid(struct pid *p) { assert(p == &fake_pid && p->refs); p->refs--; }
+static bool host_stop(void) { return true; }
+static void host_sleep(unsigned int ms) { assert(ms); }
+static void host_lock(void *p) { (void)p; }
+static int kclf_ghost_old_callback_abi(void) { return old_cb; }
+static unsigned long kclf_lookup(const char *name)
+{
+    if (!strcmp(name, "__start_BTF")) return (unsigned long)btf_data;
+    if (!strcmp(name, "__stop_BTF")) return (unsigned long)btf_data + btf_size;
+    if (!strcmp(name, "init_mm")) return (unsigned long)init_bytes;
+    if (strstr(name, "get_unmapped_area") || strstr(name, "mmap_region") || !strcmp(name, "copy_vma")) {
+        struct kclf_btf b;
+        assert(!kclf_btf_open(&b, btf_data, btf_size));
+        return (unsigned long)kclf_btf_func_proto(&b, name);
+    }
+#define SYM(s, fn) if (!strcmp(name, s)) return (unsigned long)fn
+    SYM("mmu_notifier_register", host_register); SYM("mmu_notifier_unregister", host_unregister);
+    SYM("vmalloc_to_pfn", host_pfn); SYM("free_pgd_range", host_free_pgd);
+    SYM("tlb_gather_mmu", host_gather); SYM("tlb_finish_mmu", host_finish);
+#undef SYM
+    return 0x1000;
+}
+static void setup(struct mm_struct *m, int page, int old)
+{
+    assert(!nalloc && !ghost_count && !ghost_bytes);
+    memset(ghosts, 0, sizeof(ghosts)); memset(m, 0, sizeof(*m));
+    kclf_page_size = page; ghost_shift = page == 4096 ? 12 : page == 16384 ? 14 : 16;
+    ghost_pa_mask = ((1ULL << 48) - 1) & ~(page - 1ULL);
+    ghost_pgd = 0x10000; ghost_broken = ghost_verified = ghost_lock = 0;
+    kclf_ghost_ok = 1; old_cb = ghost_cb_old = old; old_tlb = ghost_tlb_old = old;
+    kclf_mm_pgd_off = offsetof(struct mm_struct, pgd);
+    kclf_mm_mmap_base_off = offsetof(struct mm_struct, base);
+    ghost_mm_users_off = offsetof(struct mm_struct, users);
+    ghost_vma_mm_off = offsetof(struct vm_area_struct, mm);
+    ghost_notifier_ops_off = ghost_tlb_mm_off = 0; ghost_tlb_size = 128;
+    ghost_notifier_register = host_register; ghost_notifier_unregister = host_unregister;
+    ghost_vmalloc_to_pfn = host_pfn; ghost_free_pgd = host_free_pgd;
+    ghost_tlb_gather = host_gather; ghost_tlb_finish = host_finish;
+    ghost_tlb_gather_old = host_gather_old; ghost_tlb_finish_old = host_finish_old;
+    kclf_ks.vmalloc = host_vmalloc; kclf_ks.vzalloc = host_vzalloc; kclf_ks.vfree = host_free;
+    kclf_ks.apply_to_page_range = host_apply; kclf_ks.copy_from_user_nofault = host_read;
+    kclf_ks.find_vma_prev = host_vma_prev; kclf_ks.mmput_async = host_mmput;
+    kclf_ks.down_write = kclf_ks.up_write = host_lock;
+    kclf_ks.kthread_create_on_node = host_create; kclf_ks.kthread_should_stop = host_stop;
+    kclf_ks.kthread_stop = host_thread_stop; kclf_ks.wake_up_process = host_thread; kclf_ks.msleep = host_sleep;
+    kclf_ks.get_task_pid = host_get_pid; kclf_ks.put_pid = host_put_pid;
+    m->pgd = (u64)m; m->base = 4 * table_size(); m->area = (void *)0x1000; m->users = m->count = 1;
+    host_current = m; alloc_step = alloc_fail = apply_step = apply_fail = apply_calls = flushes = dirty_tlb = 0;
+}
+static void drained(struct mm_struct *m)
+{
+    assert(!kclf_ghost_busy() && !ghost_bytes && !nalloc && m->count == 1 && m->users == 1);
+    for (int i = 0; i < 128; i++) assert(!tables[i].ptes);
+}
+static void exercise(int page, int old)
+{
+    struct mm_struct m __attribute__((aligned(65536))), other __attribute__((aligned(65536)));
+    struct kclf_ghost *g, *h;
+    char src[32], dst[32]; memset(src, 0x5a, sizeof(src));
+    setup(&m, page, old);
+    assert(!kclf_ghost_reserve(&m, 0, 1024 * 1024 / page + 16, &g));
+    assert(!kclf_ghost_install(g, 0, 1024 * 1024 / page + 8, 3));
+    assert(apply_calls == 2); /* one walk per chunk, not one per page */
+    assert(!kclf_ghost_write(g, 1024 * 1024 - 16, src, 32));
+    assert(!kclf_ghost_read(g, 1024 * 1024 - 16, dst, 32) && !memcmp(src,dst,32));
+    assert(kclf_ghost_read(g, kclf_ghost_length(g)-16,dst,32) == -EINVAL);
+    memset(dst, 0x11, 32);
+    assert(kclf_ghost_read(g, 1024 * 1024 + 8 * page - 16,dst,32) == -EFAULT && dst[0] == 0x11);
+    assert(kclf_ghost_read(g,0,NULL,1) == -EINVAL);
+    assert(kclf_ghost_install(g,0,1,3) == -EEXIST);
+    assert(kclf_ghost_install(g,10,1,2) == -EINVAL);
+    assert(!kclf_ghost_protect(g,0,1,0));
+    assert(!(*pgtable_entry(m.pgd,g->vaddr) & PTE_VALID));
+    assert(kclf_ghost_protect_range(g->vaddr,page,1) == 1);
+    assert(kclf_ghost_access(g->vaddr-1,dst,2,0) == -EFAULT);
+    other=m; other.pgd=(u64)&other; host_current=&other;
+    ghost_lock=1;
+    assert(!ghost_conflict(&other,g->vaddr,g->vaddr+page,NULL));
+    ghost_lock=0;
+    assert(!kclf_ghost_access(g->vaddr,dst,1,0));
+    assert(!kclf_ghost_reserve(&other,0,1,&h) && h->vaddr==g->vaddr);
+    assert(!kclf_ghost_release(h)); host_current=&m;
+    assert(!ghost_pin(g)); ghost_lock=1; ghost_put(g); ghost_lock=0;
+    assert(!g->busy); /* put cannot lose the reference on lock contention */
+    assert(!ghost_pin(g) && kclf_ghost_release(g)==-EAGAIN); ghost_put(g);
+    assert(!kclf_ghost_release(g)); drained(&m);
+
+    /* Earlier high-address installation survives every failed lower install. */
+    for (int failure=1; failure<=6; failure++) {
+        setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,32,&g));
+        assert(!kclf_ghost_install(g,20,1,3));
+        u64 used=ghost_bytes;
+        alloc_step=0; alloc_fail=failure;
+        int rc=kclf_ghost_install(g,0,8,3);
+        if (rc) assert(g->nchunk==1 && ghost_bytes==used && *pgtable_entry(m.pgd,g->vaddr+20*page));
+        alloc_fail=0; assert(!kclf_ghost_release(g)); drained(&m);
+    }
+    for (int failure=1; failure<=8; failure++) {
+        setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,32,&g));
+        assert(!kclf_ghost_install(g,20,1,3));
+        apply_step=0; apply_fail=failure;
+        assert(kclf_ghost_install(g,0,8,3)==-ENOMEM && g->nchunk==1);
+        assert(*pgtable_entry(m.pgd,g->vaddr+20*page));
+        apply_fail=0; assert(!kclf_ghost_install(g,0,8,3));
+        assert(!kclf_ghost_release(g)); drained(&m);
+    }
+    setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,4,&g));
+    assert(!kclf_ghost_reserve(&m,0,4,&h));
+    assert(!kclf_ghost_install(g,0,4,3) && !kclf_ghost_install(h,0,4,3));
+    assert(!kclf_ghost_release(g)); /* shared table must remain for h */
+    assert(*pgtable_entry(m.pgd,h->vaddr));
+    u64 *pte=pgtable_entry(m.pgd,h->vaddr), saved=*pte;
+    *pte ^= PTE_RDONLY;
+    assert(kclf_ghost_release(h)==-ESTALE && ghost_bytes);
+    assert(kclf_ghost_shutdown()==-EBUSY && ghost_bytes); /* bounded refusal, not an infinite retry */
+    *pte=saved;
+    /* A table replacement must not leave the allocator dereferencing freed
+     * page-table storage. The next operation rewalks the current mm. */
+    struct table *replacement=host_table(&m,h->vaddr,0);
+    u64 *newpt=malloc(page); assert(newpt);
+    memcpy(newpt,replacement->ptes,page); free(replacement->ptes); replacement->ptes=newpt;
+    assert(!kclf_ghost_protect(h,0,1,1));
+    assert(!kclf_ghost_release(h)); drained(&m);
+
+    setup(&m,page,old);
+    m.users=0; assert(kclf_ghost_reserve(&m,0,4,&g)==-ESRCH); m.users=1;
+    assert(!kclf_ghost_reserve(&m,0,4,&g));
+    ghost_bytes=KCLF_GHOST_TOTAL_BYTES-page;
+    assert(kclf_ghost_install(g,0,2,3)==-ENOMEM && !g->nchunk);
+    assert(ghost_bytes==KCLF_GHOST_TOTAL_BYTES-page);
+    assert(!kclf_ghost_install(g,0,1,3) && ghost_bytes==KCLF_GHOST_TOTAL_BYTES);
+    assert(kclf_ghost_install(g,1,1,3)==-ENOMEM && g->nchunk==1);
+    ghost_bytes=page; assert(!kclf_ghost_release(g)); drained(&m);
+
+    setup(&m,page,old); m.vma[0]=(struct vm_area_struct){m.base,m.base+page,&m}; m.nvma=1;
+    assert(!kclf_ghost_reserve(&m,0,1,&g) && g->vaddr==m.base+page);
+    assert(!kclf_ghost_release(g)); drained(&m);
+    m.nvma=0; assert(!kclf_ghost_reserve(&m,0,4,&g));
+    assert(!kclf_ghost_install(g,0,4,3));
+    for (unsigned abi=5;abi<=6;abi++) {
+        hook_fargs6_t hint={.ret=g->vaddr,.arg0=0x1234,.arg1=g->vaddr,.arg2=page,
+            .arg3=17,.arg4=0,.arg5=0xabcdef,.origin=abi==6?(void *)host_area_new:(void *)host_area_old};
+        ghost_area_after(&hint,(void *)(unsigned long)abi);
+        assert(hint.ret==g->vaddr+4*page); /* ordinary hint relocates, all ABI arguments survive */
+    }
+    hook_fargs5_t a={.ret=g->vaddr,.arg2=page,.arg4=0x100000};
+    ghost_area_after(&a,NULL); assert((long)a.ret==-EEXIST);
+    a=(hook_fargs5_t){.arg1=g->vaddr,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
+    a=(hook_fargs5_t){.arg1=g->vaddr+4*page,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
+    struct vm_area_struct source={g->vaddr-2*page,g->vaddr-page,&m}, *sp=&source;
+    a=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
+    ghost_copy_before(&a,NULL); assert(a.skip_origin && !a.ret);
+    a=(hook_fargs5_t){.arg0=g->vaddr,.arg1=page}; ghost_brk_new=0;
+    ghost_brk_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
+    a=(hook_fargs5_t){.arg2=g->vaddr,.arg3=page}; ghost_brk_new=1;
+    ghost_brk_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
+    m.vma[0]=(struct vm_area_struct){g->vaddr+8*page,g->vaddr+9*page,&m};
+    a=(hook_fargs5_t){.arg0=(u64)&m.vma[0],.arg1=g->vaddr};
+    ghost_stack_before(&a,NULL); assert(a.skip_origin);
+    assert(!kclf_ghost_discard(g)); ghost_reap(); assert(ghost_bytes); /* shared mm still live */
+    m.users=0; ghost_mm_release(g->notifier,&m); ghost_reap(); m.users=1; drained(&m);
+    printf("ghost allocator page=%d callback=%s gather=%s: PASS\n",page,old?"old":"new",old?"old":"new");
+}
+int main(int argc, char **argv)
+{
+    for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) exercise(p,old);
+    for(int profile=0;profile<6;profile++) {
+        struct btf_fixture fixture; struct kclf_btf b;
+        btf_size=gf_build(&fixture,profile);btf_data=fixture.bytes;
+        assert(!kclf_btf_open(&b,btf_data,btf_size));
+        assert(kclf_btf_apply_pt_abi(&b)==(profile==0));
+        old_cb=profile==0;kclf_mm_pgd_off=0;kclf_mm_mmap_base_off=8;
+        *(u64 *)init_bytes=0x10000;kclf_page_size=4096;
+        for(int fail=0;fail<=8;fail++) {
+            hooks=hook_calls=0;hook_fail=fail;
+            int rc=kclf_ghost_init();
+            if(fail) assert(rc && !ghost_hooks && !hooks && !kclf_ghost_ok);
+            else {
+                assert(!rc && ghost_cb_old==(profile==0) && ghost_tlb_old==(profile<=1));
+                assert(ghost_brk_new==(profile>=3) && ghost_area_new==(profile==5));
+                assert(kclf_ghost_quiesce()); /* flag alone is NOT proof of thread exit */
+                assert(!ghost_reaper_fn(NULL));
+                assert(kclf_ghost_quiesce()); /* function returned, kernel exit still pending */
+                fake_pid.alive=0;
+                assert(!kclf_ghost_quiesce() && !fake_pid.refs);
+                kclf_ghost_shutdown();assert(!hooks);
+            }
+        }
+        struct kclf_btf_type *proto=(void *)kclf_btf_func_proto(&b,"apply_to_page_range");
+        proto->size=0;assert(kclf_btf_apply_pt_abi(&b)==-1);
+        printf("BTF MM profile %d + hook-install failure rollback: PASS\n",profile);
+    }
+    btf_data=NULL;btf_size=0;
+    if(argc>1) {
+        FILE *f=fopen(argv[1],"rb"); assert(f); fseek(f,0,SEEK_END); btf_size=ftell(f); rewind(f);
+        btf_data=malloc(btf_size); assert(btf_data && fread(btf_data,1,btf_size,f)==btf_size); fclose(f);
+        struct kclf_btf b; assert(!kclf_btf_open(&b,btf_data,btf_size));
+        kclf_mm_pgd_off=kclf_btf_member_range(&b,"mm_struct","pgd",8,8);
+        kclf_mm_mmap_base_off=kclf_btf_member_range(&b,"mm_struct","mmap_base",8,8);
+        *(u64 *)(init_bytes+kclf_mm_pgd_off)=0x10000; hooks=hook_calls=hook_fail=0;
+        int rc=kclf_ghost_init(); printf("device BTF allocator init=%d hooks=%x brk=%s\n",rc,ghost_hooks,ghost_brk_new?"new":"old");
+        assert(!rc); kclf_ghost_shutdown(); assert(!hooks); free(btf_data);
+    }
+    return 0;
+}

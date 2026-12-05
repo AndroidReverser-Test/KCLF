@@ -15,7 +15,7 @@ mm 引用重复释放、请求槽提前复用、取消与状态发布竞争等�
 
 本轮修复确定问题并构建 1.6.4，扩展到 16 组主机测试及真实测试 App 回归。
 在当前 Pixel 6 / Android 16 / Linux 6.1.134 / ARM64 / 4 KiB 页上，正常和
-无 BTF/nofault 回退构建均可工作。它仍然是**有使用前提的注入框架**：任意线程位置
+无 BTF/nofault 回退构建均可工作。它仍然是**有使用前提的加载框架**：任意线程位置
 的无损恢复、完整 bionic/JNI/TLS 语义和所有 Android 内核的兼容性均未得到保证。
 
 ## 实现路径
@@ -45,7 +45,7 @@ flowchart LR
 - `kclf_elf.c` 是可主机测试的有界 ELF64/AArch64 解析器，支持 SysV/GNU hash、版本符号、
   RELA/RELR/APS2 和部分 TLSDESC；IFUNC 延迟到 EL0，拒绝不支持的重定位和几何布局。
 - `kclf_codegen.c` 生成跳板，保存/恢复基础 FPSIMD、FPCR/FPSR、NZCV 和除 x16 外的
-  通用寄存器。`kclf_tls.S` 实现 payload 本地 TLS，相关镜像采用 NODELETE 生命周期。
+  通用寄存器。`kclf_tls.S` 实现模块本地 TLS，相关镜像采用 NODELETE 生命周期。
 - `kclf_compat.c` 使用运行时符号和 BTF 验证布局，缺失时采用 accessor/procfs 等
   回退；页大小来自 TCR_EL1。并非仅按版本号套用 VMA 结构体。
 
@@ -58,13 +58,13 @@ flowchart LR
 | 高 | cancel/quiesce 无条件覆盖 ARMED/PREPARING，可能撞上 READY 发布或 callback 排队；准备代码又提前清除 worker_phase | 只认领 queued 阶段再取消；执行中的准备返回 EBUSY；quiesce 保留当前所有者，READY 先移除 callback 再回滚 |
 | 高 | 回滚先读 task->mm 再 get_task_mm；中间 exec 可让实际引用指向新的 mm | 对实际取得的 mm 引用再次比对，绝不向替换 mm 执行回滚；模拟 exec 交错覆盖 |
 | 中 | 无 BTF 时 worker 的 get_task_mm(current) 因 PF_KTHREAD 返回 NULL，准备直接失败 | worker accessor 返回自己已持有的借用 mm；主机回归与关闭 BTF/nofault 的设备回归覆盖 |
-| 中 | worker 能力检测未要求 get_task_cred/access_remote_vm，可能使用错误凭据或不可用的内存访问路径 | 缺任一接口则禁用 worker，沿既有目标线程路径准备 |
+| 中 | worker 能力检查未要求 get_task_cred/access_remote_vm，可能使用错误凭据或不可用的内存访问路径 | 缺任一接口则禁用 worker，沿既有目标线程路径准备 |
 | 中 | provider 打开成功后，长度不足/llseek 失败跳到清理路径，但 file 尚未转交 view，导致 fput 漏掉 | filp_open 成功立即记录所有权；新增空文件、短文件和 llseek 失败断言 |
 | 中 | worker 总从槽 0 取请求，低槽阻塞者不断重试会饿死后槽；同路径比较又跨进程阻塞，而同进程不同 SO 的互斥未计入 | 四槽轮询；按 mm/manual 事务排队，包含 release；等待前检查目标死亡，尽早释放 mm |
 
 主机新增用例在修复前分别复现了槽位提前回收、no-BTF mm 和 provider 文件引用错误，
 失败证据在 `build/audit-20261127/before-*.log`。新 worker suite 直接抽取生产函数，
-注入线程创建失败、准备失败、回滚失败、队列拒绝、取消/完成/exec 交错；不是独立重写状态机。
+模拟线程创建失败、准备失败、回滚失败、队列拒绝、取消/完成/exec 交错；不是独立重写状态机。
 这些模拟是回归证据，并非对真实 SMP 内存模型或全部内核调度的形式化证明。
 
 设备新增测试发现 manual registry 本身按同 mm 串行，而旧排队只看路径；1.6.4 使两者一致。
@@ -75,12 +75,12 @@ flowchart LR
 较好的部分：prepare 从目标返回边界移到专用 worker；provider 权限快照一次获取、二分查找；
 符号解析有缓存、hash 查找和读取预算；provider 表按需扩容；完成观察仅匹配最多四槽并使用
 nofault，昂贵处理留在可睡眠路径。编译后的最终 KPM text/data/bss 为
-95,493 / 88 / 52,752 字节（不等于注入时的动态峰值）。
+95,493 / 88 / 52,752 字节（不等于加载时的动态峰值）。
 
 仍有成本：每次新镜像准备要枚举目标 VMA、打开并解析多个 provider；大 App 的开销随映射/
-依赖数量上升。当前挂 70 个 syscall 观察点，空闲时也有 hook 分派成本；本轮没有测量全机
+依赖数量上升。当前挂 70 个 syscall 观察点，空闲时也有回调分派成本；本轮没有测量全机
 syscall 吞吐损失。worker 启动后以 20 ms 空闲轮询，约每秒 50 次定时唤醒；忙请求每次
-重试带 5 ms sleep，2000 次是尝试上限，不是严格的墙钟超时。未将这些耗时伪装成零开销。
+重试带 5 ms sleep，2000 次是尝试上限，不是严格的墙钟超时。未将这些耗时说成零开销。
 
 本次 `benchmark.py` 在已安装的普通测试 App 上，各后端预热 1 次，再串行加载/卸载 20 次：
 
@@ -89,7 +89,7 @@ syscall 吞吐损失。worker 启动后以 20 ms 空闲轮询，约每秒 50 次
 | manual | 20 | 124.50 ms | 191.41 ms | 210.02 ms | 226.18 ms |
 | linker | 20 | 60.94 ms | 134.89 ms | 187.33 ms | 189.03 ms |
 
-测量从发送 inject 到 status 确认完成且资源已排空，**包含 ADB 启动、通信、查询和 10 ms
+测量从发送 `load` 到 status 确认完成且资源已排空，**包含 ADB 启动、通信、查询和 10 ms
 轮询等待**，不能作为纯内核加载延迟，也没有用于声称相对 1.6.3 快多少。原始样本在
 `build/audit-20261127/benchmark.json`。阻塞 manual 请求存在时的独立 linker 请求
 136 ms 内完成，证明轮询调度允许独立请求进展；这是调度行为验证，不是通用性能承诺。
@@ -120,15 +120,15 @@ syscall 吞吐损失。worker 启动后以 20 ms 空闲轮询，约每秒 50 次
    并发 dlclose/munmap 会使已解析地址失效。文件后备 view 依据路径重开，未将新文件 inode
    与映射 inode 绑定；升级替换文件可能导致元数据与驻留代码不一致。必须保持依赖驻留及
    文件身份稳定；需要另行设计文件引用/身份传递，不能用路径相同当作身份相同。
-3. **中：TLS/JNI/C++ 与栈。** 仅 payload 本地 TLSDESC、基础 FPSIMD 有明确支持，
+3. **中：TLS/JNI/C++ 与栈。** 仅模块本地 TLSDESC、基础 FPSIMD 有明确支持，
    SVE/SME、完整 bionic TLS/soinfo、通用 JNI 加载流程等不支持。NODELETE 镜像驻留至 mm
-   退出；unload 不等待 payload 后台线程/异步回调。4K 页设备临时栈约 24–56 KiB，再扣
+   退出；unload 不等待模块后台线程/异步回调。4K 页设备临时栈约 24–56 KiB，再扣
    256 字节余量，复杂构造函数需评估栈耗用；有 guard 并不意味着不会栈溢出。
-4. **中：运行时 ABI 并非全面探测。** BTF 检测 pt_regs、mm/VMA 布局和 task_work ABI
+4. **中：运行时 ABI 并非全面探测。** BTF 校验 pt_regs、mm/VMA 布局和 task_work ABI
    优于硬编码偏移，但 TIF 宏、部分 GUP flags、未验证的动态函数原型仍有版本/厂商假设。
    直接查 kallsyms 使用的是内核内部接口，不能把 GKI KMI 稳定性扩展成这些符号的保证。
    Android 的 KMI 按分支/代际定义，参见 [AOSP common kernels](https://source.android.com/docs/core/architecture/kernel/android-common)。
-5. **中：宿主与卸载。** KPM 依赖宿主提供正确的栈/线程布局、syscall hook 和回调生命周期。
+5. **中：宿主与卸载。** KPM 依赖宿主提供正确的栈/线程布局、syscall 回调及其生命周期。
    当前工作区 loader 有保留 exit 失败模块的改动，但设备是否采用完全相同 loader、旧宿主
    ctl0 是否持 RCU，不可仅从模块测试推定。使用 `quiesce=idle` 后卸载；本轮每次均先排空。
    `task_work_cancel` 返回未移除时也不能视作已取消，参见 [ACK task_work 实现](https://android.googlesource.com/kernel/common/+/refs/tags/android14-6.1-2024-07_r4/kernel/task_work.c)。
@@ -143,7 +143,7 @@ syscall 吞吐损失。worker 启动后以 20 ms 空闲轮询，约每秒 50 次
 | BTF/nofault 缺失 | 同一设备独立禁用两能力的构建 | 覆盖回退逻辑，不代表真实旧内核的其他 ABI |
 | 内核版本标签 | 5.0 至 6.18 的模拟 notify/TIF/cancel 选择 | 未启动其他版本/厂商内核，不能认证全面 5.x/6.x 兼容 |
 | 页大小 | 4K 实机；4K/16K/64K 主机 codegen/TLS 用例 | 16K/64K 真机及不同 VA/配置尚未验证 |
-| 错误处理 | ASan/UBSan 注入已列举失败与调度交错 | 非内核 KASAN/KCSAN、非长期 SMP 压力或形式化验证 |
+| 错误处理 | ASan/UBSan 故障模拟已列举失败与调度交错 | 非内核 KASAN/KCSAN、非长期 SMP 压力或形式化验证 |
 
 ## 本轮证据与产物
 
@@ -179,4 +179,4 @@ logcat 中无本轮新增测试 App 致命崩溃或内核 BUG/WARNING/Oops/panic
 审计完成时源码优化、诊断测试和产物保留在工作区；发布状态以
 [GitHub Releases](https://github.com/AndroidReverser-Test/KCLF/releases) 为准。
 仅本轮四个生产源码文件的差异另存于 `build/audit-20261127/source-changes.patch`，
-产物指纹在同目录 `manifest.json`。最终检查 KPM 列表为空，测试 App 已停止，APK 保留。
+产物校验值在同目录 `manifest.json`。最终检查 KPM 列表为空，测试 App 已停止，APK 保留。

@@ -2,6 +2,28 @@
 
 [文档目录 / Documentation](README.md) · [发布产物 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
+## 1.7.0（2026-12-05 内存优化）
+
+- 保留 VMA-less 默认方案，重构为独立 reservation、分块 backing、leaf 元数据和
+  FREE/LIVE/MUTATING/RETIRING 状态机。每 chunk 一次页表安装，二分查找访问，
+  全局 backing 默认限额 256 MiB，probe 输出 ghost_bytes/ghost_busy。
+- 回滚只撤销本次安装；清除 owned PTE 并完成用户 TLB 失效后才 vfree。
+  使用内核 gather/free/finish 回收空表，保护相邻 VMA/ghost 的共享中间页表。
+- 通过 mmu_notifier 保留 mm_count，以短暂 mm_users 支持操作；任务退出/exec
+  只移交句柄，reaper 等共享 mm 最后退出后回收。修复 pin 计数丢失和槽位提前复用。
+- 地址搜索检查所有 VMA/PTE，不再把 mmap_base 当作内核预留。
+  guards 覆盖架构/文件选址、fixed/noreplace、stack/brk、mmap_region/copy_vma
+  及页表释放，补上 LTO 分发函数覆盖不足的问题。
+- 校验 5.x/6.x 的 BTF 原型和布局，支持新旧 callback、TLB gather、brk、选址 ABI；
+  验证 MAIR 和 PFN，处理 PROT_NONE、越界与 hole，拒绝不支持的 LPA2/PA 格式。
+- quiesce 等待 prep/reclaim 线程自行退出且 PID 脱离，避免旧 KP 的 RCU 卸载入口
+  调用 kthread_stop 触发告警。PTE 所有权异常保留资源并报错，shutdown 不无限等待。
+- 新增完整 production allocator 的 ASan/UBSan 故障测试、六组内核 ABI profile、
+  4K/16K/64K 页模型及设备并发 mmap/mremap 回归。能力缺失继续使用既有 VMA 后端。
+
+详见[内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md)和
+[VMA-less 实现](VMA_LESS_MAPPING.md)。当前 6.1 真机验证不能替代其他 5.x/6.x 设备认证。
+
 ## 1.6.7
 
 - 新建 shmem 文件统一命名为 `memfd:` 后接随机 9–19 个小写 ASCII 字母
@@ -22,10 +44,10 @@
 
 ## 1.6.6
 
-- payload 本地 ELF TLS 优先注册到 bionic 动态 TLS 表：不再创建 pthread key、TLS 专用
+- 模块本地 ELF TLS 优先注册到 bionic 动态 TLS 表：不再创建 pthread key、TLS 专用
   匿名状态/模板映射或自定义 TLSDESC resolver。libc 分配每线程块并写入 DTV，线程退出
   由 `__free_dynamic_tls` 回收，普通 App 看到的 TLS 足迹与 `dlopen` 加载一致。
-  Register payload-local ELF TLS in bionic's dynamic TLS table: no pthread key,
+  Register module-local ELF TLS in bionic's dynamic TLS table: no pthread key,
   TLS-specific anonymous state/template mapping or custom TLSDESC resolver. libc
   allocates per-thread blocks and DTV entries, and reclaims them at thread exit, so
   the observable TLS footprint matches a dlopen()ed library.
@@ -59,9 +81,9 @@
 - `manual` + `/data/local/tmp` 镜像改为**系统映射包络（SME）**：每次加载生成
   随机 `memfd:<128-bit hex>` 合成文件，每个 PT_LOAD 独立页对齐区间，所有段用
   `MAP_SHARED` 与最终权限（`r--s`/`r-xs`/`rw-s`）映射；不再是私有 `r-xp`。
-  Stage every tmp payload in a randomly named anonymous file and map each PT_LOAD
+  Stage every tmp module in a randomly named anonymous file and map each PT_LOAD
   `MAP_SHARED` with its final protection (SME), so `/proc/<pid>/maps` no longer
-  carries the payload basename or a private executable payload page.
+  carries the module basename or a private executable module page.
 - ELF 头在写入镜像文件时清零（`keepelf` 例外）；可写 `.bss` 尾部写零页，
   只读尾部保持空洞；TLS runtime 与每请求跳板占用文件末尾随机槽位。
   Scrub the ELF headers in the file, materialize writable tails, and give the TLS
@@ -75,10 +97,10 @@
   Report the envelope in `probe`/`images`; add staging-plan host coverage and
   device evidence checks.
 - 详细设计、实现记录与残余风险见
-  [映射伪装设计](MAPPING_CAMOUFLAGE_DESIGN.md)。
+  [映射布局设计](MAPPING_LAYOUT_DESIGN.md)。
 - `manual` 自动加载 `/data/local/tmp/` 下可读 SO：使用目标凭据创建 tmpfs 快照，
   镜像、TLS 和跳板共享后备文件；覆盖源文件删除后的重入、release 与退出回收。
-  Automatically stage readable tmp-path payloads in a retained target-credential tmpfs file.
+  Automatically stage readable tmp-path modules in a retained target-credential tmpfs file.
 - 可选接口采用精确符号与 BTF 原型校验，已知 5.x–6.16 ABI 可无 BTF 使用；
   缺少接口或遇到未知 ABI 时保持普通路径可用。详见 [兼容性与验证](TMP_SO_LOADING.md)。
 - 修复部分 Android 5.15 内核缺少 `find_vma` 时 non-dumpable 目标无法准备的问题；
@@ -117,13 +139,13 @@ Move preparation to a worker with the target mm/credentials and default to a ded
 
 ## 1.6.1
 
-可执行 PT_LOAD、跳板和 TLS 代码页使用 payload 文件的私有映射，直接采用最终权限。
-Use private payload-file mappings with final permissions for executable segments, trampolines and TLS code.
+可执行 PT_LOAD、跳板和 TLS 代码页使用模块文件的私有映射，直接采用最终权限。
+Use private module-file mappings with final permissions for executable segments, trampolines and TLS code.
 
 ## 1.6.0
 
-加入 payload 本地 PT_TLS/TLSDESC、NODELETE 生命周期、TLS 夹具和回退回归。
-Add payload-local ELF TLS, NODELETE lifetime rules and TLS/fallback regression.
+加入模块本地 PT_TLS/TLSDESC、NODELETE 生命周期、TLS 夹具和回退回归。
+Add module-local ELF TLS, NODELETE lifetime rules and TLS/fallback regression.
 See [兼容性报告 / Compatibility](COMPATIBILITY_1.6.0.md).
 
 ## 1.5.7

@@ -5,22 +5,22 @@
 
 ## 修改原因
 
-对 `/data/local/tmp/libtest.so` 注入 `cn.gov.tax.its` 的 manual 后端在 prepare 阶段
+向 `cn.gov.tax.its` 加载 `/data/local/tmp/libtest.so` 的 manual 后端在 prepare 阶段
 连续暴露了两个独立阻塞点：
 
 1. **1.5.6：合法长符号名被固定 256 字节缓冲区拒绝。**
-   一条 `R_AARCH64_JUMP_SLOT` 引用 payload 内部定义的 285 字节 C++ 模板符号；
+   一条 `R_AARCH64_JUMP_SLOT` 引用模块内部定义的 285 字节 C++ 模板符号；
    `resolve_import()` 在判断 `st_shndx` 之前无条件把完整名称复制进 `char[KE_NAME]`，
    于是先报 `ELF symbol/SONAME/version name exceeds 255 bytes`，永远不会走到
-   “payload 已定义，地址 = bias + st_value”的分支。
-2. **长名称修复后的中间构建：payload 自带的 compiler-rt emutls 被当成 loader 集成 TLS 拒绝。**
-   长名称修复后，同一 payload 在 prepare 阶段报
+   “模块已定义，地址 = bias + st_value”的分支。
+2. **长名称修复后的中间构建：模块自带的 compiler-rt emutls 被当成 loader 集成 TLS 拒绝。**
+   长名称修复后，同一模块在 prepare 阶段报
    `loader-integrated TLS destructor/cross-DSO CFI unsupported: __emutls_get_address`。
-   该 payload 实际定义了 `__emutls_get_address`（WEAK FUNC）和本地
+   该模块实际定义了 `__emutls_get_address`（WEAK FUNC）和本地
    `__emutls_v.*` 控制对象；它使用 compiler-rt 的 pthread-key 实现，不是 ELF
    `PT_TLS`，也不依赖 bionic 的 dlclose 回调。
 
-两者都是加载器兼容性问题，与目标 App 的加固、SELinux、seccomp、线程选择或 payload
+两者都是加载器兼容性问题，与目标 App 的加固、SELinux、seccomp、线程选择或模块
 构造失败无关。
 
 ## 长符号名支持
@@ -39,11 +39,11 @@
   也不为每个符号单独分配。名称长度上限为 64 MiB（与文件快照上限一致），
   总扫描量由 `KM_STRING_BUDGET`（256 MiB）约束。
 - `resolve_import()` 现在先读取符号元数据并保留原 errno，再按 `st_shndx`
-  选择“payload 内定义”或“提供库导入”；已定义符号不需要把名称装入固定数组。
+  选择“模块内定义”或“提供库导入”；已定义符号不需要把名称装入固定数组。
   `ke_symbol()`、名称读取和重定位步骤各自返回原始错误，不再一律折叠为
   `-ENOEXEC`。
 - 已定义符号的 SHN_ABS、保留 section index、地址溢出、PT_LOAD 边界和可执行权限
-  检查保持不变；GNU_UNIQUE、TLS、payload IFUNC、`__cxa_thread_atexit*` 和
+  检查保持不变；GNU_UNIQUE、TLS、模块 IFUNC、`__cxa_thread_atexit*` 和
   跨 DSO CFI 的拒绝条件也保持不变。
 
 `KE_NAME` 仍用于 SONAME、`DT_NEEDED`、版本名和诊断文本。这些名称继续有
@@ -52,20 +52,20 @@
 ## emutls 驻留策略
 
 `__emutls_get_address` 不是 bionic 导出的普通函数（本设备
-`/apex/com.android.runtime/lib64/bionic/libc.so` 只有本地隐藏的
-`__emutls_unregister_key`）。payload 使用 thread_local 时通常把 compiler-rt
-emutls 静态链接进来，由 payload 自己创建 pthread key；key 的 destructor 是
-payload 内的代码，可能在任意线程退出时运行。
+`/apex/com.android.runtime/lib64/bionic/libc.so` 只有本地绑定、未导出的
+`__emutls_unregister_key`）。模块使用 thread_local 时通常把 compiler-rt
+emutls 静态链接进来，由模块自己创建 pthread key；key 的 destructor 是
+模块内的代码，可能在任意线程退出时运行。
 
 因此 1.5.7 的规则是：
 
-- payload 定义 `__emutls_get_address`（普通函数，绑定 LOCAL/GLOBAL/WEAK）且地址位于
+- 模块定义 `__emutls_get_address`（普通函数，绑定 LOCAL/GLOBAL/WEAK）且地址位于
   可执行 `PT_LOAD` 时，允许导入/调用，但把镜像标记为 `nodelete=emutls`。
   镜像、控制对象和模板一直驻留到目标 mm 退出；`release` 明确返回
   `-EOPNOTSUPP`，首次加载的 `unload` 也在 prepare 阶段拒绝。
-- payload 没有定义该实现、却引用 `__emutls_get_address` 或导入
+- 模块没有定义该实现、却引用 `__emutls_get_address` 或导入
   `__emutls_v.*` 时，继续明确拒绝；这类组合没有可验证的驻留代码。
-- payload 只有 `__emutls_v.*` 控制对象、没有可见运行时，也明确拒绝。
+- 模块只有 `__emutls_v.*` 控制对象、没有可见运行时，也明确拒绝。
 - 该策略不改变 `PT_TLS`、TLS 重定位、`__cxa_thread_atexit_impl` 等既有拒绝。
 
 驻留不是泄漏：目标进程退出后由 `reap` 释放登记；控制端仍须先让目标退出，
@@ -114,18 +114,18 @@ payload 内的代码，可能在任意线程退出时运行。
 | SELinux | Enforcing（测试前后相同） |
 | boot ID | `156f57af-226b-493b-bdba-ce92398be02d`（前后相同） |
 | 目标 | `cn.gov.tax.its` 2.3.5 |
-| payload | `/data/local/tmp/libtest.so`，2484536 字节，SHA-256 `159c30c0c99d611fd85c13b42511fd8bf0f218b266b9bc5e7afd15255e92a865` |
+| 模块 | `/data/local/tmp/libtest.so`，2484536 字节，SHA-256 `159c30c0c99d611fd85c13b42511fd8bf0f218b266b9bc5e7afd15255e92a865` |
 | KPM | 1.5.7，142168 字节，SHA-256 `8398bd98e72b5395e1ad4430fe474a5fb3e1008967bbacf0c2560a47f93593bf` |
 
-测试使用 `inject,<tid>,/data/local/tmp/libtest.so,manual,wake`，分别在两个重新启动的
-App 进程中注入；同一进程内另做了镜像复用验证：
+测试使用 `load,<tid>,/data/local/tmp/libtest.so,manual,wake`，分别在两个重新启动的
+App 进程中加载；同一进程内另做了镜像复用验证：
 
 | 线程 | 请求结果 | 镜像 |
 | --- | --- | --- |
 | Binder `10517`（`binder:10508_1`） | `state=done stage=restore handle=1 done=syscall via=manual image=1 refs=1` | `7c15cbe000+1183744`，`nodelete=emutls` |
 | 主线程 `11043` | `state=done stage=restore handle=1 done=syscall via=manual image=1 refs=1` | `7c162e3000+1196032`，`nodelete=emutls` |
 
-同一进程再次从主线程注入 Binder 线程已加载的同一路径时，返回同一 `image=1`、
+同一进程再次从主线程加载 Binder 线程此前已加载的同一路径时，返回同一 `image=1`、
 `refs=2`，不重跑构造函数。随后 `release,10517,1,wake` 按设计失败：
 
 ```text
@@ -134,8 +134,8 @@ err="manual: image 1 is NODELETE (emutls); resident until the process exits"
 ```
 
 构造证据不依赖 App 日志（该 App 把 `__android_log_print` 的首 16 字节改写成
-`ldr x16,#8; br x16; <shield-address>`，所以 `Perfare` 输出被目标自身的 hook
-吞掉，这不是加载器失败）。直接从 `/proc/<pid>/mem` 读取注入镜像：
+`ldr x16,#8; br x16; <shield-address>`，所以 `Perfare` 输出被目标自身的改写
+吞掉，这不是加载器失败）。直接从 `/proc/<pid>/mem` 读取加载后的镜像：
 
 - `_ZZ10start_dumpvE7started` 从 0 变为 1；
 - `game_path` 缓冲区由构造函数写成 `/data/user/0/cn.gov.tax.its`。
@@ -150,7 +150,7 @@ err="manual: image 1 is NODELETE (emutls); resident until the process exits"
 
 ## 范围与边界
 
-- 本文只认证这台 Pixel 6 / Android 16 / 6.1.134 / 4K 设备上的这一个 payload 和
+- 本文只认证这台 Pixel 6 / Android 16 / 6.1.134 / 4K 设备上的这一个模块和
   `cn.gov.tax.its`；其他 5.x/6.x、16K/64K 页和第三方 App 仍需同一产物回归。
 - 提供库 SONAME、`DT_NEEDED`、符号版本名仍受 `KE_NAME=256` 限制；符号名本身不再
   受该限制。
@@ -158,12 +158,12 @@ err="manual: image 1 is NODELETE (emutls); resident until the process exits"
   目标进程，再 `reap` 并确认 `quiesce=idle`。这是 compiler-rt emutls key
   destructor 的生命周期要求，不是可忽略的引用计数。
 - emutls 判定依赖动态符号表中的 `__emutls_get_address` / `__emutls_v.*`。如果
-  payload 用 hidden/local 可见性把这些符号完全从 `.dynsym` 移除，加载器无法识别；
+  模块把符号可见性设为本地并完全从 `.dynsym` 移除，加载器无法识别；
   此时使用方仍须在释放前确认没有线程析构残留，或不要 release。
 - 目标 App 对 `__android_log_print` 等函数的改写属于 App 自身加固；框架只按映射
-  内存解析已加载提供库，不恢复、不绕过这些 hook。
-- 未验证目标的反注入检测、non-dumpable、ptrace 或 SELinux 策略变化；框架仍不
-  承诺“不可检测”。
+  内存解析已加载提供库，不恢复、也不忽略这些改写。
+- 未验证目标侧的加载识别、non-dumpable、ptrace 或 SELinux 策略变化；框架也不
+  承诺目标侧无法观测到这类加载。
 
 ## 发布前独立复核（2026-11-01，Asia/Shanghai）
 
@@ -176,9 +176,9 @@ EL0 生成器、共享参数 ABI 的源码与 main 基线一致。
 
 执行链仍为：superkey 控制命令 → 目标线程 prepare task_work → 文件快照和
 ELF 映射 → emutls 策略预扫描 → 已驻留依赖闭包/重定位 → 权限和调用表 →
-hijack task_work 修改 pt_regs → EL0 初始化/恢复/token → 完成观察和 cleanup。
+重定向 task_work 修改 pt_regs → EL0 初始化/恢复/token → 完成观察和 cleanup。
 名称分配、GUP 字符串读取、预扫描和回滚都在原有可睡眠 prepare 路径，不进入
-普通 syscall hook 的不可睡眠完成观察路径。
+普通 syscall 回调的不可睡眠完成观察路径。
 
 ### 跨内核兼容性结论
 
@@ -195,7 +195,7 @@ hijack task_work 修改 pt_regs → EL0 初始化/恢复/token → 完成观察�
 | 生命周期 | 本地 emutls 在初始化前标记 NODELETE；首次 unload 和显式 release 被拒绝，失败准备可回滚，目标 mm 退出后沿原有 reap 路径释放登记 |
 
 ELF 字符串规范没有 255 字节通用上限，完整名称读取有其依据；compiler-rt
-使用 pthread key 注册 emutls 析构函数，因此保留 payload 代码到 mm 退出是必要
+使用 pthread key 注册 emutls 析构函数，因此保留模块代码到 mm 退出是必要
 的生命周期约束。参考 [ELF 字符串表规范](https://gabi.xinuos.com/elf/04-strtab.html)
 和 [LLVM compiler-rt emutls 实现](https://github.com/llvm/llvm-project/blob/main/compiler-rt/lib/builtins/emutls.c)。
 
@@ -243,5 +243,5 @@ little-endian AArch64 ET_REL；SHA-256 与前文正式 1.5.7 完全一致：
 尚存限制：本轮没有其他 5.x/6.x 或 16K/64K 真机；回退测试仍是在 6.1 上。
 新增预扫描会遍历动态符号表，完整名称最多 64 MiB（含 NUL），累计字符串读预算
 256 MiB；预算耗尽或额外内存不足会明确失败，不能宣称任意大小合法 ELF 均可加载。
-SONAME/NEEDED/版本名仍限制为 255 字节。隐藏且不在 dynsym 中的 emutls 无法自动
+SONAME/NEEDED/版本名仍限制为 255 字节。对外不可见且不在 dynsym 中的 emutls 无法自动
 识别；驻留依赖必须由调用者保证；x16、异步锁重入、强制卸载等原有风险没有消失。

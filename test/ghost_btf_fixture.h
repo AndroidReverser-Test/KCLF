@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "btf_fixture.h"
+static unsigned gf_func(struct btf_fixture *f, const char *name, unsigned ret,
+                        unsigned n, const unsigned *args)
+{
+    unsigned e[12] = {0};
+    for (unsigned i=0;i<n;i++) e[i*2+1]=args[i];
+    unsigned p=bf_type(f,"",13,ret,n,e,n*2);
+    if (name) bf_type(f,name,12,p,1,NULL,0);
+    return p;
+}
+static unsigned gf_struct(struct btf_fixture *f,const char *name,unsigned size,
+                          const char *member,unsigned type,unsigned off)
+{
+    unsigned e[]={bf_string(f,member),type,off*8};
+    unsigned t=bf_type(f,name,4,size,1,e,3);
+    return bf_type(f,"",2,t,0,NULL,0);
+}
+/* Six source ABI profiles: 5.4, 5.10, 5.15, 6.1 (maple), 6.6 (iterator),
+ * 6.12 (__get_unmapped_area + vm_flags; no mm.get_unmapped_area). */
+static size_t gf_build(struct btf_fixture *f,int profile)
+{
+    struct kclf_btf_header h={.magic=0xeb9f,.version=1,.hdr_len=sizeof(h)};
+    unsigned bits=32, integer, word, ptr, mm, vma, mn, tlb, file, a[6], release, cb;
+    memset(f,0,sizeof(*f)); f->used=sizeof(h); f->string_used=1;
+    integer=bf_type(f,"int",1,4,0,&bits,1); bits=64;
+    word=bf_type(f,"long unsigned int",1,8,0,&bits,1);
+    ptr=bf_type(f,"",2,0,0,NULL,0);
+    mm=gf_struct(f,"mm_struct",128,"mm_users",integer,16);
+    vma=gf_struct(f,"vm_area_struct",32,"vm_mm",mm,0);
+    mn=gf_struct(f,"mmu_notifier",64,"ops",ptr,0);
+    tlb=gf_struct(f,"mmu_gather",128,"mm",mm,0);
+    file=bf_type(f,"file",4,32,0,NULL,0); file=bf_type(f,"",2,file,0,NULL,0);
+    a[0]=mn; a[1]=mm; release=gf_func(f,NULL,0,2,a);
+    release=bf_type(f,"",2,release,0,NULL,0);
+    gf_struct(f,"mmu_notifier_ops",128,"release",release,0);
+    gf_func(f,"mmu_notifier_register",integer,2,a);
+    gf_func(f,"mmu_notifier_unregister",0,2,a);
+    a[0]=tlb; a[1]=mm; a[2]=a[3]=word;
+    gf_func(f,"tlb_gather_mmu",0,profile<=1?4:2,a);
+    a[1]=a[2]=word; gf_func(f,"tlb_finish_mmu",0,profile<=1?3:1,a);
+    a[0]=tlb; for(int i=1;i<5;i++) a[i]=word;
+    gf_func(f,"free_pgd_range",0,5,a);
+    a[0]=file; for(int i=1;i<6;i++) a[i]=word;
+    gf_func(f,profile==5?"__get_unmapped_area":"get_unmapped_area",word,profile==5?6:5,a);
+    gf_func(f,"arch_get_unmapped_area",word,profile==5?6:5,a);
+    gf_func(f,"arch_get_unmapped_area_topdown",word,profile==5?6:5,a);
+    a[0]=file; a[1]=a[2]=a[3]=a[4]=word;
+    a[5]=gf_struct(f,"list_head",16,"next",ptr,0);
+    gf_func(f,"mmap_region",word,6,a);
+    a[0]=bf_type(f,"",2,vma,0,NULL,0); a[1]=a[2]=a[3]=word;
+    bits=8; a[4]=bf_type(f,"_Bool",1,1,0,&bits,1); a[4]=bf_type(f,"",2,a[4],0,NULL,0);
+    gf_func(f,"copy_vma",vma,5,a);
+    a[0]=vma; a[1]=word; gf_func(f,"expand_downwards",integer,2,a);
+    if(profile>=3) {
+        a[0]=bf_type(f,profile==3?"ma_state":"vma_iterator",4,32,0,NULL,0);
+        a[0]=bf_type(f,"",2,a[0],0,NULL,0); a[1]=vma; a[2]=a[3]=a[4]=word;
+        gf_func(f,"do_brk_flags",integer,5,a);
+    } else { a[0]=a[1]=a[2]=word; gf_func(f,"do_brk_flags",integer,3,a); }
+    a[0]=ptr; gf_func(f,"vmalloc_to_pfn",word,1,a);
+    a[0]=bf_type(f,"",4,8,0,NULL,0); a[0]=bf_type(f,"",2,a[0],0,NULL,0);
+    a[1]=profile==0?ptr:word; a[2]=profile==0?word:ptr; a[3]=ptr;
+    cb=gf_func(f,NULL,integer,profile==0?4:3,a); cb=bf_type(f,"",2,cb,0,NULL,0);
+    a[0]=mm;a[1]=a[2]=word;a[3]=cb;a[4]=ptr;
+    gf_func(f,"apply_to_page_range",integer,5,a);
+    h.type_len=f->used-sizeof(h);h.str_off=h.type_len;h.str_len=f->string_used;
+    memcpy(f->bytes,&h,sizeof(h));memcpy(f->bytes+f->used,f->strings,f->string_used);
+    return f->used+f->string_used;
+}

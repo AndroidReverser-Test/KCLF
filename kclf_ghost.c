@@ -1,0 +1,685 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* VMA-less memory: registry -> alias chunks -> owned user leaves.
+ * mmap lock precedes registry trylock. No allocation or sleep under registry
+ * lock. A slot stays reserved throughout MUTATING/RETIRING; pins are released
+ * atomically. Notifiers retain mm_count, never a lifetime mm_users reference. */
+#ifdef KCLF_GHOST_HOST
+#include "test/ghost_host.h"
+#else
+#include "kclf_internal.h"
+#include <pgtable.h>
+#include <cache.h>
+#include <linux/string.h>
+#include <linux/kernel.h>
+#include <uapi/asm-generic/errno.h>
+#endif
+#include "kclf_btf.h"
+#define KCLF_GHOST_SLOTS 128
+#define KCLF_GHOST_CHUNK_BYTES (1024UL * 1024UL)
+#define KCLF_GHOST_MAX_CHUNKS 192
+#define KCLF_GHOST_MAX_BYTES (192UL * 1024 * 1024)
+#ifndef KCLF_GHOST_TOTAL_BYTES
+#define KCLF_GHOST_TOTAL_BYTES (256UL * 1024 * 1024)
+#endif
+#define KCLF_GHOST_SCAN_PAGES 262144
+#define KCLF_PTE_ATTR_MASK 0x33cUL
+#define GHOST_FREE 0
+#define GHOST_LIVE 1
+#define GHOST_MUTATING 2
+#define GHOST_RETIRING 3
+struct kclf_ghost_leaf { u64 pa, value; u64 *pte; };
+struct kclf_ghost_chunk {
+    u64 vaddr, kva;
+    struct kclf_ghost_leaf *leaf;
+    u32 npages, installed;
+};
+struct kclf_ghost {
+    u64 vaddr, npages;
+    struct mm_struct *mm;
+    struct kclf_ghost_chunk *chunk;
+    u32 nchunk, cap, busy, state;
+    int dead, unmapped, registered, detached;
+    void *tlb;
+    u64 notifier[32]; /* BTF-checked size and ops offset, including vendor ABI */
+};
+static struct kclf_ghost ghosts[KCLF_GHOST_SLOTS];
+static int ghost_lock, ghost_count, ghost_detached;
+static u64 ghost_bytes;
+int kclf_ghost_ok;
+static int ghost_broken, ghost_shift, ghost_cb_old, ghost_verified;
+static u64 ghost_pgd, ghost_pa_mask;
+static inline u64 ghost_page(void) { return (u64)kclf_page_size; }
+static void ghost_irq_restore(unsigned long flags)
+{
+#ifndef KCLF_GHOST_HOST
+    asm volatile("msr daif, %0" : : "r"(flags) : "memory");
+#else
+    (void)flags;
+#endif
+}
+static int ghost_lock_take(unsigned long *flags)
+{
+#ifndef KCLF_GHOST_HOST
+    asm volatile("mrs %0, daif\nmsr daifset, #2" : "=r"(*flags) : : "memory");
+#else
+    *flags = 0;
+#endif
+    if (!__atomic_exchange_n(&ghost_lock, 1, __ATOMIC_ACQUIRE)) return 1;
+    ghost_irq_restore(*flags);
+    return 0;
+}
+static void ghost_lock_drop(unsigned long flags)
+{
+    __atomic_store_n(&ghost_lock, 0, __ATOMIC_RELEASE);
+    ghost_irq_restore(flags);
+}
+/* MM guards cannot skip checks or reclamation on transient contention.
+ * Every holder has IRQs disabled, never sleeps and never calls this guard. */
+static void ghost_lock_wait(unsigned long *flags)
+{
+    while (!ghost_lock_take(flags)) {
+#ifndef KCLF_GHOST_HOST
+        asm volatile("yield" : : : "memory");
+#endif
+    }
+}
+static int ghost_known(const struct kclf_ghost *g)
+{
+    return (u64)g >= (u64)ghosts && (u64)g < (u64)(ghosts + KCLF_GHOST_SLOTS) &&
+           ((u64)g - (u64)ghosts) % sizeof(*g) == 0;
+}
+static int ghost_kernel_va(u64 addr)
+{
+#ifdef KCLF_GHOST_HOST
+    return addr && !(addr & (ghost_page() - 1));
+#else
+    return addr >= 0xffff000000000000ULL && !(addr & (ghost_page() - 1));
+#endif
+}
+static u64 *ghost_user_pte(struct mm_struct *mm, u64 va)
+{
+    u64 pgd = *(u64 *)((char *)mm + kclf_mm_pgd_off);
+    return ghost_kernel_va(pgd) ? pgtable_entry(pgd, va) : 0;
+}
+static void ghost_flush(u64 start, u64 npages)
+{
+#ifdef KCLF_GHOST_HOST
+    ghost_host_flush(start, npages);
+#else
+    u64 i;
+    if (npages > 32) { flush_tlb_all(); return; }
+    /* VAs across ASIDs also cover KPTI, without guessing mm->context layout. */
+    dsb(ishst);
+    for (i = 0; i < npages; i++) {
+        u64 operand = ((start + i * ghost_page()) >> 12) & ((1ULL << 44) - 1);
+        tlbi_1(vaae1is, operand);
+    }
+    dsb(ish);
+    isb();
+#endif
+}
+static void ghost_clean_alias(void *addr, unsigned long len)
+{
+#ifdef KCLF_GHOST_HOST
+    __flush_dcache_area(addr, len);
+#else
+    u64 ctr, at, line, end = (u64)addr + len;
+    asm volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    line = 4UL << ((ctr >> 16) & 15);
+    /* CIVAC also covers cores requiring ARM64_WORKAROUND_CLEAN_CACHE.
+     * Do not import a non-exported KernelPatch cache helper into the KPM ABI. */
+    for (at = (u64)addr & ~(line - 1); at < end; at += line)
+        asm volatile("dc civac, %0" : : "r"(at) : "memory");
+    dsb(ish);
+#endif
+}
+static int ghost_clear_chunks(struct kclf_ghost *g, u32 first)
+{
+    u32 i, j;
+    int rc = 0, changed = 0;
+    for (i = first; i < g->nchunk; i++) {
+        struct kclf_ghost_chunk *c = &g->chunk[i];
+        for (j = 0; j < c->installed; j++) {
+            struct kclf_ghost_leaf *l = &c->leaf[j];
+            u64 expected = l->value;
+            u64 *pte;
+            if (!l->pte) continue;
+            pte = ghost_user_pte(g->mm, c->vaddr + j * ghost_page());
+            /* Never dereference a cached table address after a kernel MM
+             * operation. Rewalk under mmap_lock (or final mm exit). */
+            if (!pte || !__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                rc = -ESTALE; /* keep possibly aliased RAM; never erase foreign PTEs */
+                continue;
+            }
+            l->pte = 0;
+            changed = 1;
+        }
+    }
+    if (changed) ghost_flush(g->vaddr, g->npages);
+    return rc;
+}
+static int ghost_charge(u64 bytes)
+{
+    u64 old = __atomic_load_n(&ghost_bytes, __ATOMIC_RELAXED);
+    do {
+        if (old > KCLF_GHOST_TOTAL_BYTES || bytes > KCLF_GHOST_TOTAL_BYTES - old) return -ENOMEM;
+    } while (!__atomic_compare_exchange_n(&ghost_bytes, &old, old + bytes, 0,
+                                          __ATOMIC_ACQ_REL, __ATOMIC_RELAXED));
+    return 0;
+}
+static void ghost_drop_chunks(struct kclf_ghost *g, u32 first)
+{
+    while (g->nchunk > first) {
+        struct kclf_ghost_chunk *c = &g->chunk[--g->nchunk];
+        if (c->kva) {
+            kclf_ks.vfree((void *)c->kva);
+            __atomic_sub_fetch(&ghost_bytes, c->npages * ghost_page(), __ATOMIC_RELEASE);
+        }
+        if (c->leaf) kclf_ks.vfree(c->leaf);
+        memset(c, 0, sizeof(*c));
+    }
+}
+#include "kclf_ghost_mm.h"
+static int ghost_pin(struct kclf_ghost *g)
+{
+    unsigned long irq;
+    int rc = 0;
+    if (!ghost_known(g)) return -EINVAL;
+    if (!ghost_lock_take(&irq)) return -EAGAIN;
+    if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE) rc = -EAGAIN;
+    else if (__atomic_load_n(&g->detached, __ATOMIC_ACQUIRE)) rc = -ESRCH;
+    else if (__atomic_load_n(&g->dead, __ATOMIC_ACQUIRE)) rc = -ESRCH;
+    else __atomic_add_fetch(&g->busy, 1, __ATOMIC_ACQUIRE);
+    ghost_lock_drop(irq);
+    return rc;
+}
+static void ghost_put(struct kclf_ghost *g) { __atomic_sub_fetch(&g->busy, 1, __ATOMIC_RELEASE); }
+static int ghost_exclusive(struct kclf_ghost *g, u32 state)
+{
+    unsigned long irq;
+    int rc = 0;
+    if (!ghost_known(g)) return -EINVAL;
+    if (!ghost_lock_take(&irq)) return -EAGAIN;
+    if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE ||
+        __atomic_load_n(&g->busy, __ATOMIC_ACQUIRE)) rc = -EAGAIN;
+    else if (state == GHOST_MUTATING && (__atomic_load_n(&g->detached, __ATOMIC_ACQUIRE) ||
+             __atomic_load_n(&g->dead, __ATOMIC_ACQUIRE))) rc = -ESRCH;
+    else __atomic_store_n(&g->state, state, __ATOMIC_RELEASE);
+    ghost_lock_drop(irq);
+    return rc;
+}
+static void ghost_live(struct kclf_ghost *g) { __atomic_store_n(&g->state, GHOST_LIVE, __ATOMIC_RELEASE); }
+static int ghost_prot_ok(u32 prot) { return !(prot & ~7U) && (!prot || (prot & KCLF_GHOST_R)); }
+static u64 ghost_pte_value(u64 attr, u64 pa, u32 prot)
+{
+    u64 v = (attr & KCLF_PTE_ATTR_MASK) | pa | PTE_TYPE_PAGE | PTE_AF | PTE_USER |
+            PTE_NG | PTE_PXN | PTE_SPECIAL;
+    if (!(prot & KCLF_GHOST_W)) v |= PTE_RDONLY;
+    if (!(prot & KCLF_GHOST_X)) v |= PTE_UXN;
+    if (!prot) v = (v & ~PTE_VALID) | PTE_PROT_NONE;
+    return v;
+}
+static u64 ghost_alias_desc(u64 kva)
+{
+    u64 *p = pgtable_entry(ghost_pgd, kva);
+    u64 desc = p ? __atomic_load_n(p, __ATOMIC_RELAXED) : 0;
+    return (desc & PTE_TYPE_MASK) == PTE_TYPE_PAGE ? desc : 0;
+}
+u64 kclf_ghost_near(struct mm_struct *mm)
+{
+    return mm && kclf_mm_mmap_base_off >= 0 ? *(u64 *)((char *)mm + kclf_mm_mmap_base_off) : 0;
+}
+static u64 ghost_reserved_slot(struct mm_struct *mm, u64 npages)
+{
+    u64 page = ghost_page(), need = npages * page;
+    u64 start = kclf_ghost_near(mm), scanned = 0;
+    unsigned steps;
+    if (!start || start >= kclf_user_limit || start > ~0UL - (page - 1)) return 0;
+    start = (start + page - 1) & ~(page - 1);
+    for (steps = 0; steps < 4096 && start < kclf_user_limit; steps++) {
+        struct vm_area_struct *vma;
+        u64 next = start, i;
+        int rc;
+        if (need > kclf_user_limit - start) break;
+        vma = kclf_find_vma(mm, start);
+        /* VMA ownership applies even when no PTE is resident. The guards keep
+         * subsequent mappings disjoint in both top-down and legacy layouts. */
+        if (vma && kclf_vma_start(vma) < start + need) {
+            u64 stop = kclf_vma_end(vma);
+            if (stop <= start || stop >= kclf_user_limit) break;
+            start = stop;
+            continue;
+        }
+        rc = ghost_conflict(mm, start, start + need, &next);
+        if (rc < 0) break;
+        if (rc) { start = next; continue; }
+        if (npages > KCLF_GHOST_SCAN_PAGES - scanned) break;
+        for (i = 0; i < npages; i++) {
+            u64 *pte = ghost_user_pte(mm, start + i * page);
+            scanned++;
+            if (pte && __atomic_load_n(pte, __ATOMIC_RELAXED)) break;
+        }
+        if (i == npages) return start;
+        start += (i + 1) * page;
+    }
+    return 0;
+}
+long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_ghost **out)
+{
+    unsigned long irq;
+    struct kclf_ghost *g = 0;
+    u64 base;
+    int i, rc;
+    (void)near;
+    if (!out) return -EINVAL;
+    *out = 0;
+    if (!kclf_ghost_available()) return -EOPNOTSUPP;
+    if (!mm || !npages || npages > KCLF_GHOST_MAX_BYTES / ghost_page()) return -EINVAL;
+    /* The caller owns an mm reference. Also pin mm_users through notifier
+     * registration, which requires a still-live address space. */
+    if (!ghost_mmget(mm)) return -ESRCH;
+    if (!ghost_lock_take(&irq)) { kclf_ks.mmput_async(mm); return -EAGAIN; }
+    for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
+        if (__atomic_load_n(&ghosts[i].state, __ATOMIC_ACQUIRE)) continue;
+        g = &ghosts[i];
+        memset(g, 0, sizeof(*g));
+        __atomic_store_n(&g->mm, mm, __ATOMIC_RELEASE);
+        __atomic_store_n(&g->state, GHOST_MUTATING, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&ghost_count, 1, __ATOMIC_RELEASE);
+        break;
+    }
+    ghost_lock_drop(irq);
+    if (!g) { kclf_ks.mmput_async(mm); return -ENOSPC; }
+    g->tlb = kclf_ks.vmalloc(ghost_tlb_size);
+    if (!g->tlb) { rc = -ENOMEM; goto fail; }
+    *(void **)((char *)g->notifier + ghost_notifier_ops_off) = ghost_notifier_ops;
+    rc = ghost_notifier_register(g->notifier, mm);
+    if (rc) goto fail;
+    g->registered = 1;
+    if (!kclf_mmap_write_lock(mm)) { rc = -EAGAIN; goto fail; }
+    base = ghost_reserved_slot(mm, npages);
+    if (!base) rc = -ENOSPC;
+    else if (!ghost_lock_take(&irq)) rc = -EAGAIN;
+    else {
+        g->vaddr = base;
+        g->npages = npages;
+        __atomic_store_n(&g->state, GHOST_LIVE, __ATOMIC_RELEASE);
+        ghost_lock_drop(irq);
+        rc = 0;
+    }
+    kclf_mmap_write_unlock(mm);
+    if (!rc) { *out = g; kclf_ks.mmput_async(mm); return 0; }
+fail:
+    if (g->registered) ghost_notifier_unregister(g->notifier, mm);
+    if (g->tlb) kclf_ks.vfree(g->tlb);
+    g->tlb = 0;
+    __atomic_sub_fetch(&ghost_count, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&g->state, GHOST_FREE, __ATOMIC_RELEASE);
+    kclf_ks.mmput_async(mm);
+    return rc;
+}
+static int ghost_grow(struct kclf_ghost *g, u32 need)
+{
+    struct kclf_ghost_chunk *p;
+    u32 cap = g->cap ? g->cap : 8;
+    if (need > KCLF_GHOST_MAX_CHUNKS) return -E2BIG;
+    if (need <= g->cap) return 0;
+    while (cap < need) cap *= 2;
+    if (cap > KCLF_GHOST_MAX_CHUNKS) cap = KCLF_GHOST_MAX_CHUNKS;
+    p = kclf_ks.vmalloc((unsigned long)cap * sizeof(*p));
+    if (!p) return -ENOMEM;
+    memset(p, 0, (unsigned long)cap * sizeof(*p));
+    if (g->nchunk) memcpy(p, g->chunk, (unsigned long)g->nchunk * sizeof(*p));
+    if (g->chunk) kclf_ks.vfree(g->chunk);
+    g->chunk = p;
+    g->cap = cap;
+    return 0;
+}
+static int ghost_install_cb(u64 *ptep, unsigned long addr, void *data)
+{
+    struct kclf_ghost_chunk *c = data;
+    struct kclf_ghost_leaf *l;
+    u64 expected = 0;
+    if (c->installed >= c->npages || addr != c->vaddr + c->installed * ghost_page()) return -EFAULT;
+    l = &c->leaf[c->installed];
+    if (!__atomic_compare_exchange_n(ptep, &expected, l->value, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+        return -EEXIST;
+    l->pte = ptep;
+    c->installed++;
+    return 0;
+}
+static int ghost_install_cb_old(u64 *ptep, void *token, unsigned long addr, void *data)
+{
+    (void)token;
+    return ghost_install_cb(ptep, addr, data);
+}
+static void ghost_sort(struct kclf_ghost *g)
+{
+    u32 i;
+    for (i = 1; i < g->nchunk; i++) {
+        struct kclf_ghost_chunk c = g->chunk[i];
+        u32 j = i;
+        while (j && g->chunk[j - 1].vaddr > c.vaddr) { g->chunk[j] = g->chunk[j - 1]; j--; }
+        g->chunk[j] = c;
+    }
+}
+long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
+{
+    u64 page = ghost_page(), start, end, done = 0;
+    u32 first, i;
+    int rc, pinned = 0, locked = 0;
+    if (!ghost_prot_ok(prot)) return -EINVAL;
+    rc = ghost_exclusive(g, GHOST_MUTATING);
+    if (rc) return rc;
+    first = g->nchunk;
+    if (off > g->npages || npages > g->npages - off) { rc = -EINVAL; goto out; }
+    if (!npages) goto out;
+    if (!kclf_ghost_available()) { rc = -EOPNOTSUPP; goto out; }
+    if (!ghost_mmget(g->mm)) { rc = -ESRCH; goto out; }
+    pinned = 1;
+    start = g->vaddr + off * page;
+    end = start + npages * page;
+    for (i = 0; i < first; i++) {
+        struct kclf_ghost_chunk *c = &g->chunk[i];
+        if (start < c->vaddr + c->npages * page && c->vaddr < end) { rc = -EEXIST; goto out; }
+    }
+    rc = ghost_grow(g, first + (u32)((npages * page + KCLF_GHOST_CHUNK_BYTES - 1) / KCLF_GHOST_CHUNK_BYTES));
+    if (rc) goto out;
+    /* Allocate backing and leaf metadata BEFORE taking the mmap write lock. */
+    while (done < npages) {
+        struct kclf_ghost_chunk *c = &g->chunk[g->nchunk++];
+        u64 left = npages - done, j, attr;
+        c->npages = (u32)(left > KCLF_GHOST_CHUNK_BYTES / page ? KCLF_GHOST_CHUNK_BYTES / page : left);
+        c->vaddr = start + done * page;
+        rc = ghost_charge(c->npages * page);
+        if (rc) goto rollback;
+        c->kva = (u64)kclf_ks.vzalloc(c->npages * page);
+        if (!c->kva) {
+            __atomic_sub_fetch(&ghost_bytes, c->npages * page, __ATOMIC_RELEASE);
+            rc = -ENOMEM;
+            goto rollback;
+        }
+        c->leaf = kclf_ks.vmalloc((unsigned long)c->npages * sizeof(*c->leaf));
+        if (!c->kva || !c->leaf) { rc = -ENOMEM; goto rollback; }
+        memset(c->leaf, 0, (unsigned long)c->npages * sizeof(*c->leaf));
+        attr = ghost_alias_desc(c->kva);
+        if (!attr || !ghost_normal_attr(attr)) { rc = -EOPNOTSUPP; goto rollback; }
+        for (j = 0; j < c->npages; j++) {
+            u64 pa = ghost_vmalloc_to_pfn((void *)(c->kva + j * page)) << ghost_shift;
+            if (!pa || (pa & ~ghost_pa_mask) || (!j && pa != (attr & ghost_pa_mask))) {
+                rc = -EFAULT; goto rollback;
+            }
+            c->leaf[j].pa = pa;
+            c->leaf[j].value = ghost_pte_value(attr, pa, prot);
+        }
+        done += c->npages;
+    }
+    if (!kclf_mmap_write_lock(g->mm)) { rc = -EAGAIN; goto rollback; }
+    locked = 1;
+    {
+        struct vm_area_struct *v = kclf_find_vma(g->mm, start);
+        if (v && kclf_vma_start(v) < end) { rc = -EEXIST; goto rollback; }
+    }
+    for (i = first; i < g->nchunk; i++) {
+        struct kclf_ghost_chunk *c = &g->chunk[i];
+        rc = kclf_ks.apply_to_page_range(g->mm, c->vaddr, c->npages * page,
+                ghost_cb_old ? (void *)ghost_install_cb_old : (void *)ghost_install_cb, c);
+        if (rc || c->installed != c->npages) { if (!rc) rc = -EFAULT; goto rollback; }
+    }
+    ghost_flush(start, npages);
+    if (prot && !__atomic_load_n(&ghost_verified, __ATOMIC_ACQUIRE)) {
+        struct kclf_ghost_chunk *c = &g->chunk[first];
+        u64 magic = 0x4b434c46474f5354ULL, back = 0;
+        memcpy((void *)c->kva, &magic, sizeof(magic));
+        rc = (int)kclf_ks.copy_from_user_nofault(&back, (void *)start, sizeof(back));
+        memset((void *)c->kva, 0, sizeof(magic));
+        if (rc || back != magic) {
+            __atomic_store_n(&ghost_broken, 1, __ATOMIC_RELEASE);
+            kclf_ghost_ok = 0;
+            rc = -EFAULT;
+            goto rollback;
+        }
+        __atomic_store_n(&ghost_verified, 1, __ATOMIC_RELEASE);
+    }
+    kclf_mmap_write_unlock(g->mm);
+    locked = 0;
+    ghost_sort(g);
+    goto out;
+rollback:
+    if (locked) {
+        int clear_rc = ghost_clear_chunks(g, first);
+        if (clear_rc) {
+            rc = clear_rc; /* retain backing on ownership anomaly */
+            kclf_mmap_write_unlock(g->mm);
+            ghost_sort(g);
+            goto out;
+        }
+        kclf_mmap_write_unlock(g->mm);
+    }
+    /* Successful earlier installs are untouched, including higher addresses. */
+    ghost_drop_chunks(g, first);
+out:
+    if (pinned) kclf_ks.mmput_async(g->mm);
+    ghost_live(g);
+    return rc;
+}
+static int ghost_chunk_index(struct kclf_ghost *g, u64 va)
+{
+    u32 lo = 0, hi = g->nchunk;
+    while (lo < hi) {
+        u32 mid = lo + (hi - lo) / 2;
+        struct kclf_ghost_chunk *c = &g->chunk[mid];
+        if (va < c->vaddr) hi = mid;
+        else if (va - c->vaddr >= (u64)c->npages * ghost_page()) lo = mid + 1;
+        else return (int)mid;
+    }
+    return -1;
+}
+static int ghost_span(struct kclf_ghost *g, u64 off, u64 n)
+{
+    u64 size = g->npages * ghost_page(), cursor, end;
+    int idx;
+    if (off > size || n > size - off) return -EINVAL;
+    if (!n) return 0;
+    cursor = g->vaddr + off;
+    end = cursor + n;
+    idx = ghost_chunk_index(g, cursor);
+    if (idx < 0) return -EFAULT;
+    while (cursor < end) {
+        struct kclf_ghost_chunk *c;
+        if ((u32)idx >= g->nchunk) return -EFAULT;
+        c = &g->chunk[idx++];
+        if (cursor < c->vaddr || c->installed != c->npages) return -EFAULT;
+        cursor = c->vaddr + c->npages * ghost_page();
+    }
+    return 0;
+}
+static long ghost_copy(struct kclf_ghost *g, u64 off, void *buf, unsigned long n, int write)
+{
+    u64 va = g->vaddr + off;
+    unsigned long done = 0;
+    int idx, rc;
+    if (!buf && n && !write) return -EINVAL;
+    rc = ghost_span(g, off, n);
+    if (rc || !n) return rc;
+    idx = ghost_chunk_index(g, va);
+    while (done < n) {
+        struct kclf_ghost_chunk *c = &g->chunk[idx++];
+        unsigned long take = (unsigned long)(c->vaddr + c->npages * ghost_page() - va);
+        void *alias = (void *)(c->kva + va - c->vaddr);
+        if (take > n - done) take = n - done;
+        if (!buf) memset(alias, 0, take);
+        else if (write) memcpy(alias, (u8 *)buf + done, take);
+        else memcpy((u8 *)buf + done, alias, take);
+        /* Clean the alias before the caller's instruction-cache invalidation.
+         * ARM64 cores without IDC must not execute stale data from PoU. */
+        if (write) ghost_clean_alias(alias, take);
+        done += take;
+        va += take;
+    }
+    return 0;
+}
+long kclf_ghost_write(struct kclf_ghost *g, u64 off, const void *buf, unsigned long n)
+{
+    long rc = ghost_pin(g);
+    if (rc) return rc;
+    rc = ghost_copy(g, off, (void *)buf, n, 1);
+    ghost_put(g);
+    return rc;
+}
+long kclf_ghost_read(struct kclf_ghost *g, u64 off, void *buf, unsigned long n)
+{
+    long rc = ghost_pin(g);
+    if (rc) return rc;
+    rc = ghost_copy(g, off, buf, n, 0);
+    ghost_put(g);
+    return rc;
+}
+static int ghost_find_pin(u64 addr, u64 len, struct kclf_ghost **out)
+{
+    unsigned long irq;
+    struct mm_struct *mm;
+    int i, rc = 0;
+    *out = 0;
+    if (!len || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE)) return 0;
+    if (len > ~0UL - addr) return -EINVAL;
+    mm = kclf_task_mm(current);
+    if (!mm) return -ESRCH;
+    if (!ghost_lock_take(&irq)) return -EAGAIN;
+    for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
+        struct kclf_ghost *g = &ghosts[i];
+        u64 end = g->vaddr + g->npages * ghost_page();
+        if (!__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) || g->mm != mm || !g->npages || addr >= end || addr + len <= g->vaddr) continue;
+        if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE) rc = -EAGAIN;
+        else if (__atomic_load_n(&g->detached, __ATOMIC_ACQUIRE) || __atomic_load_n(&g->dead, __ATOMIC_ACQUIRE)) rc = -ESRCH;
+        else if (addr < g->vaddr || addr + len > end) rc = -EFAULT;
+        else { __atomic_add_fetch(&g->busy, 1, __ATOMIC_ACQUIRE); *out = g; rc = 1; }
+        break;
+    }
+    ghost_lock_drop(irq);
+    return rc;
+}
+int kclf_ghost_access(u64 addr, void *buf, unsigned long n, int write)
+{
+    struct kclf_ghost *g;
+    int rc;
+    if (n && !buf) return -EINVAL;
+    rc = ghost_find_pin(addr, n, &g);
+    if (rc <= 0) return rc;
+    rc = (int)ghost_copy(g, addr - g->vaddr, buf, n, write);
+    ghost_put(g);
+    return rc ? rc : 1;
+}
+static long ghost_protect_pinned(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
+{
+    u64 page = ghost_page(), i;
+    int rc;
+    if (!npages || !ghost_prot_ok(prot) || off > g->npages || npages > g->npages - off) return -EINVAL;
+    rc = ghost_span(g, off * page, npages * page);
+    if (rc) return rc;
+    if (!ghost_mmget(g->mm)) return -ESRCH;
+    if (!kclf_mmap_write_lock(g->mm)) { rc = -EAGAIN; goto out; }
+    for (i = 0; i < npages; i++) {
+        u64 va = g->vaddr + (off + i) * page;
+        struct kclf_ghost_chunk *c = &g->chunk[ghost_chunk_index(g, va)];
+        struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
+        u64 *pte = ghost_user_pte(g->mm, va);
+        if (!l->pte || !pte || __atomic_load_n(pte, __ATOMIC_ACQUIRE) != l->value) { rc = -ESTALE; break; }
+        l->pte = pte;
+    }
+    if (!rc) {
+        if (prot & KCLF_GHOST_X) flush_icache_all();
+        for (i = 0; i < npages; i++) {
+            u64 va = g->vaddr + (off + i) * page;
+            struct kclf_ghost_chunk *c = &g->chunk[ghost_chunk_index(g, va)];
+            struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
+            l->value = ghost_pte_value(l->value, l->pa, prot);
+            __atomic_store_n(l->pte, l->value, __ATOMIC_RELEASE);
+        }
+        ghost_flush(g->vaddr + off * page, npages);
+    }
+    kclf_mmap_write_unlock(g->mm);
+out:
+    kclf_ks.mmput_async(g->mm);
+    return rc;
+}
+long kclf_ghost_protect(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
+{
+    long rc = ghost_pin(g);
+    if (rc) return rc;
+    rc = ghost_protect_pinned(g, off, npages, prot);
+    ghost_put(g);
+    return rc;
+}
+int kclf_ghost_protect_range(u64 addr, u64 len, u32 prot)
+{
+    struct kclf_ghost *g;
+    int rc;
+    if (!len || ((addr | len) & (ghost_page() - 1))) return -EINVAL;
+    rc = ghost_find_pin(addr, len, &g);
+    if (rc <= 0) return rc;
+    rc = (int)ghost_protect_pinned(g, (addr - g->vaddr) / ghost_page(), len / ghost_page(), prot);
+    ghost_put(g);
+    return rc ? rc : 1;
+}
+long kclf_ghost_release(struct kclf_ghost *g)
+{
+    struct mm_struct *mm;
+    int rc, pinned;
+    if (!g) return 0;
+    rc = ghost_exclusive(g, GHOST_RETIRING);
+    if (rc) return rc;
+    mm = g->mm;
+    pinned = ghost_mmget(mm);
+    if (!pinned && !__atomic_load_n(&g->dead, __ATOMIC_ACQUIRE)) { rc = -EAGAIN; goto retry; }
+    if (pinned) {
+        if (!kclf_mmap_write_lock(mm)) { rc = -EAGAIN; goto retry; }
+        rc = ghost_clear_chunks(g, 0);
+        if (!rc) {
+            __atomic_store_n(&g->unmapped, 1, __ATOMIC_RELEASE);
+            ghost_free_tables(g);
+        }
+        kclf_mmap_write_unlock(mm);
+        if (rc) goto retry;
+    }
+    /* Synchronize exit callback before freeing backing or dropping mm_count. */
+    if (g->registered) ghost_notifier_unregister(g->notifier, mm);
+    g->registered = 0;
+    ghost_drop_chunks(g, 0);
+    if (g->chunk) kclf_ks.vfree(g->chunk);
+    if (g->tlb) kclf_ks.vfree(g->tlb);
+    g->chunk = 0;
+    g->tlb = 0;
+    if (pinned) kclf_ks.mmput_async(mm);
+    if (__atomic_load_n(&g->detached, __ATOMIC_ACQUIRE))
+        __atomic_sub_fetch(&ghost_detached, 1, __ATOMIC_RELEASE);
+    __atomic_sub_fetch(&ghost_count, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&g->state, GHOST_FREE, __ATOMIC_RELEASE);
+    return 0;
+retry:
+    if (pinned) kclf_ks.mmput_async(mm);
+    ghost_live(g);
+    return rc;
+}
+/* ctl0 can run under host RCU and a caller's registry lock. Do not sleep here.
+ * An exited task is insufficient evidence: another task may share this mm. */
+long kclf_ghost_discard(struct kclf_ghost *g)
+{
+    unsigned long irq;
+    int rc = 0;
+    if (!g) return 0;
+    if (!ghost_known(g)) return -EINVAL;
+    if (!ghost_lock_take(&irq)) return -EAGAIN;
+    if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE) rc = -EAGAIN;
+    else if (!__atomic_load_n(&g->detached, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&g->detached, 1, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&ghost_detached, 1, __ATOMIC_RELEASE);
+    }
+    ghost_lock_drop(irq);
+    return rc;
+}
+u64 kclf_ghost_base(const struct kclf_ghost *g) { return g ? g->vaddr : 0; }
+u64 kclf_ghost_length(const struct kclf_ghost *g) { return g ? g->npages * ghost_page() : 0; }
+int kclf_ghost_available(void) { return kclf_ghost_ok && !__atomic_load_n(&ghost_broken, __ATOMIC_ACQUIRE); }
+int kclf_ghost_busy(void) { return __atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) != 0; }
+u64 kclf_ghost_allocated(void) { return __atomic_load_n(&ghost_bytes, __ATOMIC_ACQUIRE); }

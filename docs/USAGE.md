@@ -29,10 +29,10 @@ Android SDK platform 35 或更新、build-tools 和 NDK：
 ```
 
 生成 `build/kclf-apptest/app.apk`，包名 `com.kclf.apptest`，包含普通、FP 状态破坏、
-延时构造和 ELF TLS 四种 payload。可用 `-OutDir` 指定输出目录；调试签名密钥会在输出目录复用。
+延时构造和 ELF TLS 四种测试模块。可用 `-OutDir` 指定输出目录；调试签名密钥会在输出目录复用。
 
 ELF TLS / TLSDESC 回归的构建和设备步骤见
-[TLS 回归 / TLS regression](TLS_TESTING.md)；端到端 payload 必须用
+[TLS 回归 / TLS regression](TLS_TESTING.md)；端到端模块必须用
 `-fno-emulated-tls` 编译，否则 Android clang 会使用 compiler-rt emutls。
 
 ### 使用
@@ -55,12 +55,12 @@ adb push kclf.kpm /data/local/tmp/kclf.kpm
 ```sh
 adb shell /data/local/tmp/kpatch "$KEY" kpm load /data/local/tmp/kclf.kpm
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf probe
-adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "inject,$TID,$LIBDIR/libkclfapp_payload.so,wake"
+adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "load,$TID,$LIBDIR/libkclfapp_payload.so,wake"
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf status
 adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$TID
 ```
 
-此例注入主线程，因此 marker 文件后缀也是 PID。重复查看 `status`，
+此例加载到主线程，因此 marker 文件后缀也是 PID。重复查看 `status`，
 直到出现 `state=done`、`via=manual`、`refs=1` 且没有 `pending=` / `map=`。
 此例让 SO 保持驻留；需要卸载时按下文 `images` / `release` 流程释放。
 命令返回 `queued` 只表示已排队。追加 `,linker` 可选择 bionic 后端。
@@ -70,7 +70,7 @@ adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$T
 `,$LIBDIR/libkclfapp_payload.so` 中的逗号是命令参数分隔符，后面才是 SO 路径。
 `LIBDIR` 是**设备上的目录**，由主机 shell 展开；本示例应填写测试 App 日志中的
 `libdir`，例如 `/data/app/~~.../com.kclf.apptest-.../lib/arm64`，并确认其中已有
-由测试 APK 安装的 `libkclfapp_payload.so`。注入其他 SO 时替换为实际完整路径。
+由测试 APK 安装的 `libkclfapp_payload.so`。加载其他 SO 时替换为实际完整路径。
 
 - 展开后的路径必须是设备端绝对路径，最多 255 字节，不能包含逗号、空格、制表符、
   换行等分隔符；给命令加引号也不能让这些字符成为路径的一部分。
@@ -81,7 +81,14 @@ adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$T
   `/data/user/0/<包名>/files/<模块>.so`；依赖仍需预先加载，映射权限仍受设备策略限制。
   `linker` 还要求路径属于目标 linker namespace 允许的范围，并允许文件的可执行映射；
   本示例使用安装后的 native library 目录。
-- 默认 `manual` 会自动为 `/data/local/tmp/` 下可读的 SO 合成目标凭据下的匿名文件，
+- 默认使用 **VMA-less 映射**：目标的页表里为镜像各段、临时区、跳板页和
+  TLS 页安装页表项，但**不创建 VMA**，所以 `/proc/<pid>/maps` 中不包含框架内存对应的 VMA。
+  `probe` 显示 `ghost=on` 即已启用；`images` 显示 `backing=none shared=no ghost=yes`。
+  内核不满足前提（BTF 布局、`pgtable_entry`、可验证的 `apply_to_page_range`、
+  `copy_from_user_nofault`）时 `ghost=off`，框架回落到下面的文件布局。
+  VMA-less 区间**不会**被目标 `fork()` 继承，子进程要执行模块需重新加载。
+  详见 [VMA-less 映射](VMA_LESS_MAPPING.md)。
+- 回落布局：默认 `manual` 会自动为 `/data/local/tmp/` 下可读的 SO 合成目标凭据下的匿名文件，
   PT_LOAD、TLS 代码与跳板统一使用这个文件，无需手动复制到 App 目录或修改标签。
   文件名为随机 `memfd:<9..19 个小写 ASCII 字母>`，各段以 `MAP_SHARED` 和最终权限
   （`r--s`/`r-xs`/`rw-s`）映射。`probe` 显示 `tmp_load=shmem`、`sme=shared` 时可用，
@@ -100,7 +107,7 @@ adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$T
 
 | 命令 | 含义 |
 | --- | --- |
-| `inject,<tid>,<绝对路径>[,manual\|linker][,wake][,unload][,keepelf][,borrowstack][,force]` | 默认 manual 与独立临时栈；设备端路径最多 255 字节，不支持逗号或空白分隔符 |
+| `load,<tid>,<绝对路径>[,manual\|linker][,wake][,unload][,keepelf][,borrowstack][,force]` | 默认 manual 与独立临时栈；设备端路径最多 255 字节，不支持逗号或空白分隔符 |
 | `status` / `probe` / `sym` | 请求状态 / 兼容性 / 内核符号诊断 |
 | `images[,cursor]` | 枚举 manual 驻留镜像；有 `next=N` 时继续 `images,N` |
 | `release,<tid>,<image-id>[,wake][,force]` | 释放一个 manual 引用；最后一次执行析构并解除映射 |
@@ -112,32 +119,32 @@ adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$T
 `wake` 可唤醒可中断睡眠；省略时等待线程自然返回用户态。
 `unload` 用于一次性加载：manual 新镜像在构造函数返回后执行析构并解除映射；
 linker 在加载后调用 `dlclose` 释放本次引用，实际卸载取决于 linker 的引用计数等规则。
-省略 `unload` 则保持驻留。它控制的是注入 SO 的生命周期。
+省略 `unload` 则保持驻留。它控制的是已加载 SO 的生命周期。
 
 **`unload` 的副作用：框架不会自动等待 SO 创建的后台线程退出，也不会注销其异步回调、
-定时器或 hook。** 构造函数返回时这些任务可能仍在执行；解除映射后继续使用其中的代码、
+定时器或入口回调。** 构造函数返回时这些任务可能仍在执行；解除映射后继续使用其中的代码、
 数据或函数指针，可能导致崩溃、死锁或 App 卡住。仅在所有工作已同步完成、没有后续使用者时
-使用 `unload`。需要后台任务或持续回调的 SO 应保持驻留，先通过 payload 自身的机制停止任务、
+使用 `unload`。需要后台任务或持续回调的 SO 应保持驻留，先通过模块自身的机制停止任务、
 注销回调并确认不再执行，再释放。已有 manual 驻留镜像应通过 `release` 释放引用；
-重复 `inject,...,unload` 不会替代这一步。
+重复 `load,...,unload` 不会替代这一步。
 
 `keepelf` 只用于 manual，保留内存 ELF 头。
-`borrowstack` 让 payload 在被打断线程自己的栈上运行（1.6.1 及更早的默认行为）；它
-会把 payload 栈帧留在目标线程栈里，并且不再做 EL0 栈擦除，仅在确需兼容旧行为时使用。
+`borrowstack` 让模块在被打断线程自己的栈上运行（1.6.1 及更早的默认行为）；它
+会把模块栈帧留在目标线程栈里，并且不再做 EL0 栈擦除，仅在确需兼容旧行为时使用。
 `force` 仅跳过安全点启发式。**恢复路径会改写 x16/IP0，必须选择 x16 不再使用的协作边界**；
 系统调用白名单无法证明这一点，也无法证明目标未持有锁。
-manual 要求全部依赖已加载且在 payload 存活期间保持加载。payload 本地 ELF TLS 在
+manual 要求全部依赖已加载且在模块存活期间保持加载。模块本地 ELF TLS 在
 支持的 bionic 上注册到 libc 动态 TLS 表（每线程块、DTV 和解析都由 libc 负责），
 找不到对应内部入口时才回退到每线程匿名块加私有 pthread key；两种路径首次加载后
 镜像都为 `nodelete=tls`。不注册 bionic soinfo，也不支持完整 C++/JNI loader 集成。
 详见[实现与限制](IMPLEMENTATION.md)。
 
 `nodelete=emutls` / `nodelete=tls` / `nodelete=elf` 镜像在目标 mm 存活期间不能 release；必须先让
-目标进程退出，再 `reap` 并确认 `quiesce=idle`。完全不在 dynsym 中的隐藏 emutls
-无法自动识别，payload 使用方仍需自行保证生命周期安全。
+目标进程退出，再 `reap` 并确认 `quiesce=idle`。完全不在 dynsym 中的 emutls
+无法自动识别，模块使用方仍需自行保证生命周期安全。
 
 卸载前先 `quiesce`；驻留模式需要通过 `images` / `release` 排空所有引用，
-并先停止 payload 线程和异步回调。再执行：
+并先停止模块线程和异步回调。再执行：
 
 ```sh
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf reap
@@ -189,11 +196,11 @@ Android SDK platform 35 or newer, build-tools and an NDK:
 ```
 
 Output: `build/kclf-apptest/app.apk`, package `com.kclf.apptest`.
-It includes normal, FP-clobbering, delayed-constructor and ELF TLS payloads.
+It includes normal, FP-clobbering, delayed-constructor and ELF TLS modules.
 `-OutDir` changes the output location; the debug signing key is reused there.
 
 The ELF TLS / TLSDESC regression build and device steps are in
-[TLS 回归 / TLS regression](TLS_TESTING.md). Build the end-to-end payload with
+[TLS 回归 / TLS regression](TLS_TESTING.md). Build the end-to-end module with
 `-fno-emulated-tls`; otherwise Android clang emits compiler-rt emutls.
 
 ### Use
@@ -218,7 +225,7 @@ For the host-shell commands below, set `KEY` to your superkey (never commit it),
 ```sh
 adb shell /data/local/tmp/kpatch "$KEY" kpm load /data/local/tmp/kclf.kpm
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf probe
-adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "inject,$TID,$LIBDIR/libkclfapp_payload.so,wake"
+adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf "load,$TID,$LIBDIR/libkclfapp_payload.so,wake"
 adb shell /data/local/tmp/kpatch "$KEY" kpm ctl0 kclf status
 adb shell run-as com.kclf.apptest cat /data/user/0/com.kclf.apptest/files/hit_$TID
 ```
@@ -236,7 +243,7 @@ SO path follows it. `LIBDIR` is a **directory on the device**, expanded by the
 host shell. For this example, use the test app's logged `libdir`, such as
 `/data/app/~~.../com.kclf.apptest-.../lib/arm64`, and verify that it contains
 `libkclfapp_payload.so` installed by the test APK. Replace the full path when
-injecting another SO.
+loading another SO.
 
 - The expanded path must be absolute on the device, at most 255 bytes, and
   contain no commas, spaces, tabs, newlines or other argument separators.
@@ -253,7 +260,18 @@ injecting another SO.
   requires an allowed path in the target linker namespace and permission for
   executable file mappings. This example uses the installed native library
   directory.
-- Default `manual` loading synthesizes readable `/data/local/tmp/` payloads into a
+- Target memory is **VMA-less by default**: the target page tables receive
+  entries for the image segments, the transient region, the trampoline and the
+  TLS pages, and no VMA is created, so a VMA-based listing of
+  `/proc/<pid>/maps` contains no framework ranges. `probe` reports `ghost=on`
+  when the backend is active and `images` reports
+  `backing=none shared=no ghost=yes`. Devices missing a prerequisite (BTF layouts,
+  `pgtable_entry`, a verifiable `apply_to_page_range`, `copy_from_user_nofault`)
+  report `ghost=off` and use the file layout below. VMA-less ranges are **not**
+  inherited across `fork()`; load the module again in the child if it must run there.
+  See [VMA-less mapping](VMA_LESS_MAPPING.md).
+- Fallback layout: default `manual` loading synthesizes readable
+  `/data/local/tmp/` modules into a
   target-credential anonymous file shared by PT_LOAD, TLS code and trampolines. The
   file is named `memfd:<9..19 lowercase ASCII letters>` and every segment is mapped `MAP_SHARED` with its
   final protection (`r--s`/`r-xs`/`rw-s`). No disk copy or relabeling is needed.
@@ -275,7 +293,7 @@ Common control strings, passed as the last argument to `kpm ctl0 kclf`:
 
 | Command | Meaning |
 | --- | --- |
-| `inject,<tid>,<absolute-path>[,manual\|linker][,wake][,unload][,keepelf][,borrowstack][,force]` | Defaults to manual and to the dedicated transient stack; device path is at most 255 bytes and cannot contain commas or whitespace separators |
+| `load,<tid>,<absolute-path>[,manual\|linker][,wake][,unload][,keepelf][,borrowstack][,force]` | Defaults to manual and to the dedicated transient stack; device path is at most 255 bytes and cannot contain commas or whitespace separators |
 | `status` / `probe` / `sym` | Requests / compatibility / kernel-symbol diagnostics |
 | `images[,cursor]` | List resident manual images; follow `next=N` with `images,N` |
 | `release,<tid>,<image-id>[,wake][,force]` | Release one manual reference; the last release runs finalizers and unmaps |
@@ -289,26 +307,26 @@ Common control strings, passed as the last argument to `kpm ctl0 kclf`:
 constructors return and is then unmapped. The linker backend calls `dlclose` to
 release this load's reference; actual unloading depends on linker reference
 counts and other rules. Omitting `unload` keeps the SO resident. This option
-controls the injected SO's lifetime.
+controls the loaded SO's lifetime.
 
 **Side effects of `unload`: the framework does not automatically wait for SO-created
-threads to exit or unregister asynchronous callbacks, timers or hooks.** These may
+threads to exit or unregister asynchronous callbacks, timers or other entry points.** These may
 outlive the constructors. Accessing unmapped code, data or function pointers can
 crash, deadlock or freeze the app. Use `unload` only when all work has completed
 synchronously and no later users remain. Keep SOs with background work or persistent
-callbacks resident; stop their work and unregister callbacks through the payload's
+callbacks resident; stop their work and unregister callbacks through the module's
 own mechanism, then confirm execution has ended before releasing them. Use
-`release` for existing resident manual references; repeating `inject,...,unload`
+`release` for existing resident manual references; repeating `load,...,unload`
 does not release those references.
 
 `keepelf` retains in-memory ELF headers for manual images.
-`borrowstack` runs the payload on the interrupted thread's own stack (the 1.6.1 and
-earlier default). It leaves payload frames in the target thread's stack and skips the
-EL0 stack wipe; use it only for payloads that need the historical behaviour.
-`force` only bypasses safe-point heuristics. **The restore tail overwrites x16/IP0:
+`borrowstack` runs the module on the interrupted thread's own stack (the 1.6.1 and
+earlier default). It leaves module frames in the target thread's stack and skips the
+EL0 stack wipe; use it only for modules that need the historical behaviour.
+`force` only skips safe-point heuristics. **The restore tail overwrites x16/IP0:
 use a cooperative boundary where x16 is dead.** The syscall allowlist cannot prove
 this or the absence of held locks. Manual loading requires every dependency to
-already be loaded and remain resident. Payload-local ELF TLS is registered in libc's
+already be loaded and remain resident. Module-local ELF TLS is registered in libc's
 dynamic TLS table when the supported bionic entry points are present, so libc owns the
 per-thread blocks, DTV and resolution; older systems fall back to per-thread anonymous
 blocks behind a private pthread key. Either path marks the image `nodelete=tls`; the
@@ -317,11 +335,11 @@ See [implementation and limits](IMPLEMENTATION.md).
 
 Images marked `nodelete=emutls`, `nodelete=tls` or `nodelete=elf` cannot be released while their
 target mm is alive. Let the target process exit, then `reap` and confirm
-`quiesce=idle` before unloading the module. Hidden emutls absent from dynsym
-cannot be detected automatically; callers still own payload lifetime safety.
+`quiesce=idle` before unloading the module. Emutls entries absent from dynsym
+cannot be identified automatically; callers still own module lifetime safety.
 
 Before unloading, issue `quiesce`. For resident manual images, drain every
-reference using `images` / `release`, after stopping payload threads and callbacks.
+reference using `images` / `release`, after stopping module threads and callbacks.
 Then:
 
 ```sh

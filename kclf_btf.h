@@ -299,6 +299,64 @@ static inline int kclf_btf_file_abi(const struct kclf_btf *b)
     return found == 2 ? 1 : 0;
 }
 
+/* apply_to_page_range() installs page-table entries through a pte_fn_t
+ * callback.  Upstream 5.8 dropped that callback's pgtable token argument, so the
+ * same symbol has two incompatible ABIs. Validate scalar widths and pointer
+ * positions too; pte_t itself is an anonymous eight-byte struct in BTF.
+ *   -2: no prototype and no function, 0: three-argument callback (>= 5.8),
+ *   1: four-argument callback (< 5.8), -1: unknown/incompatible. */
+static inline int kclf_btf_apply_pt_abi(const struct kclf_btf *b)
+{
+    const struct kclf_btf_type *p = kclf_btf_func_proto(b, "apply_to_page_range"), *cb, *ret;
+    const uint32_t *params, *cbparams;
+    unsigned int n;
+
+    if (!p) return kclf_btf_func(b, "apply_to_page_range") ? -1 : -2;
+    if ((p->info & 0xffff) != 5) return -1;
+    params = (const void *)(p + 1);
+    ret = kclf_btf_resolve(b, p->size);
+    if (!ret || ((ret->info >> 24) & 31) != 1 || ret->size != 4) return -1;
+    if (!kclf_btf_points_to(b, kclf_btf_resolve(b, params[1]), "mm_struct")) return -1;
+    for (n = 1; n <= 2; n++) {
+        ret = kclf_btf_resolve(b, params[2 * n + 1]);
+        if (!ret || ((ret->info >> 24) & 31) != 1 || ret->size != 8) return -1;
+    }
+    ret = kclf_btf_resolve(b, params[9]);
+    if (!ret || ((ret->info >> 24) & 31) != 2 || ret->size) return -1;
+    cb = kclf_btf_resolve(b, params[7]);
+    if (!cb || ((cb->info >> 24) & 31) != 2) return -1;
+    cb = kclf_btf_resolve(b, cb->size);
+    if (!cb || ((cb->info >> 24) & 31) != 13) return -1;
+    n = cb->info & 0xffff;
+    cbparams = (const void *)(cb + 1);
+    if (n != 3 && n != 4) return -1;
+    ret = kclf_btf_resolve(b, cbparams[1]);
+    if (!ret || ((ret->info >> 24) & 31) != 2) return -1;
+    ret = kclf_btf_resolve(b, ret->size);
+    if (!ret || ((ret->info >> 24) & 31) != 4 || ret->size != 8) return -1;
+    if (n == 4) {
+        ret = kclf_btf_resolve(b, cbparams[3]);
+        if (!ret || ((ret->info >> 24) & 31) != 2) return -1;
+    }
+    ret = kclf_btf_resolve(b, cbparams[2 * (n - 2) + 1]);
+    if (!ret || ((ret->info >> 24) & 31) != 1 || ret->size != 8) return -1;
+    ret = kclf_btf_resolve(b, cbparams[2 * (n - 1) + 1]);
+    if (!ret || ((ret->info >> 24) & 31) != 2 || ret->size) return -1;
+    if (n == 3) {
+        /* (pte_t *pte, unsigned long addr, void *data) */
+        ret = kclf_btf_resolve(b, cb->size);
+        if (!ret || ((ret->info >> 24) & 31) != 1 || ret->size != 4) return -1;
+        return kclf_btf_resolve(b, cbparams[1]) ? 0 : -1;
+    }
+    if (n == 4) {
+        /* (pte_t *pte, pgtable_t token, unsigned long addr, void *data) */
+        ret = kclf_btf_resolve(b, cb->size);
+        if (!ret || ((ret->info >> 24) & 31) != 1 || ret->size != 4) return -1;
+        return kclf_btf_resolve(b, cbparams[1]) ? 1 : -1;
+    }
+    return -1;
+}
+
 /* task_work_cancel has two incompatible ABIs under the SAME symbol name.
  * 0: no prototype; -1: unknown prototype; 1: function -> pointer; 2: work -> bool. */
 static inline int kclf_btf_cancel_abi(const struct kclf_btf *b)
