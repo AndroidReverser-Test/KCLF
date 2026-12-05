@@ -2,11 +2,13 @@
 
 [项目首页 / Project](../README.md) · [下载 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
-当前源码版本为 1.7.0。从使用说明开始，再按需要查看实现或测试细节。
-Current source version: 1.7.0. Start with usage, then consult implementation and test details.
+当前源码版本为 1.7.1。从使用说明开始，再按需要查看实现或测试细节。
+Current source version: 1.7.1. Start with usage, then consult implementation and test details.
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
+| [1.7.1 接续内存审计](MEMORY_CONTINUATION_1.7.1.md) | PROT_NONE、Android 5.15/BTI、native TLS 修复、最终产物和验证边界 |
+| [1.7.1 证据索引](EVIDENCE_MEMORY_1.7.1.json) | 最终产物、源码和本地验证日志的 SHA-256 |
 | [2026-12-05 内存优化](MEMORY_OPTIMIZATION_2026-12-05.md) | G01–G10 修复、并发故障定位、当前产物及兼容性验证边界 |
 | [编译与使用 / Build and use](USAGE.md) | 工具链、测试 App、控制命令、路径要求、清理与卸载 / Toolchains, app, commands, paths and cleanup |
 | [VMA-less 映射 / VMA-less mapping](VMA_LESS_MAPPING.md) | 默认后端：分块分配、MM guards、notifier、配额与回收 / Default backend: allocation, MM guards, lifetime and reclamation |

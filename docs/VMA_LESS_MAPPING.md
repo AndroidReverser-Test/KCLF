@@ -1,7 +1,8 @@
 # VMA-less 内存后端
 
 本文描述 2026-12-05 优化后的实现。修复依据、产物及测试范围见
-[内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md)；旧实现的缺陷保留在
+[1.7.1 接续审计](MEMORY_CONTINUATION_1.7.1.md)及
+[1.7.0 内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md)；旧实现的缺陷保留在
 [2026-12-04 审计](VMA_LESS_MEMORY_AUDIT_2026-12-04.md)中。
 
 ## 地址与所有权
@@ -43,6 +44,9 @@ ENOMEM 或 EEXIST。mremap 的原地扩展和迁移选址也经过这些内核�
 在获取 mmap 写锁之前分配；每个 chunk 调用一次 `apply_to_page_range`。
 例如 4K 页的 1 MiB chunk 使用一次页表遍历入口，而不是 256 次入口调用。
 chunk 排序后使用二分查找；复制前验证整个跨度，越界或存在 hole 时不进行部分写入。
+权限修改和回收也按 chunk 使用同一内核 visitor，能访问 VALID 位清零的 PROT_NONE
+条目，不再逐页调用 KP 的地址翻译 walker。权限修改先完整检查，再写入；回收按实际
+清除的最小/最大 VA 刷新 TLB，即使遍历部分失败，也不会跳过已改动部分的失效。
 
 物理 PFN 来自 `vmalloc_to_pfn`。内核别名 PTE 只用于验证属性和首个 PFN，
 MAIR 必须为普通 write-back 内存。页表 walker 支持的物理地址范围限定为 ≤48 位，
@@ -70,6 +74,8 @@ MM guards 等待短暂锁竞争；可睡眠用户访问最多重试 8 次 EAGAIN
 2. 清除自己拥有的 PTE，再完成用户 TLB 失效；≤32 页用按 VA 的广播，较大区间用全局刷新。
 3. 通过 BTF 验证的 `tlb_gather_mmu/free_pgd_range/tlb_finish_mmu` 回收空表。
    floor/ceiling 同时考虑相邻 VMA 和其他 ghost，不能释放仍被它们使用的中间页表。
+   旧 KP hook 会覆盖原函数的 PAC/BTI 入口；通过 `kclf_entry.S` 保留 LR 的 return-type
+   转接进入 `free_pgd_range`，避免 BLR 在被改写入口触发 BTI。
 4. 同步注销 notifier，释放 backing/元数据和 mm 引用，最后才将槽位置为 FREE。
 
 一次失败安装只回滚本次新增 chunk，保留早先已成功安装的块，包括更高地址的块。
@@ -87,7 +93,7 @@ reaper 等 notifier 确认最终 mm release 后才回收。ctl0 可以处于宿�
 ## 能力检查与限制
 
 5.x/6.x 采用 BTF 验证结构成员宽度、偏移、notifier ops、mmu_gather 大小和函数原型。
-同时支持旧/新 pte callback、TLB gather、brk 和五/六参数选址接口；未知 ABI 不猜测。
+同时支持旧/新 pte callback、TLB gather、三/四/五参数 brk 和五/六参数选址接口；未知 ABI 不猜测。
 能力不满足时初始化关闭 ghost，使用已有 VMA 后端。已启用 ghost 后的单次镜像失败
 默认按 `KCLF_GHOST_FALLBACK=0` 拒绝；显式设置为 1 才尝试 VMA 镜像回退。
 
@@ -101,6 +107,8 @@ reaper 等 notifier 确认最终 mm release 后才回收。ctl0 可以处于宿�
   不允许用“exit 返回 EBUSY”替代 quiesce 协议。宿主 hook trampoline 的并发回收也不能
   仅由本分配器的页生命周期证明安全，需在所用 KernelPatch 版本上单独核验。
 
-当前真机验证仅覆盖 Pixel 6 / Android 16 / Linux 6.1.134 / 4K / 39 位用户 VA。
-5.4、5.10、5.15、6.1、6.6、6.12 ABI profile 和 4K/16K/64K 分配器路径有主机模拟；
+1.7.1 当前真机为 Xiaomi 13 / Android 13 / Linux 5.15.74 / 4K / 39 位用户 VA。
+1.7.0 的 Pixel 6 / Android 16 / Linux 6.1.134 记录保留为历史证据。
+5.4、5.10、5.15、Android 5.15 四参数 brk、6.1、6.6、6.12 共七组 ABI profile
+和 4K/16K/64K 路径通过主机模拟；另以真实 5.15/6.1 BTF 验证初始化。
 这不构成所有 5.x/6.x、所有页大小或厂商配置的设备认证。

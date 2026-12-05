@@ -162,13 +162,13 @@ try:
     (evidence / 'dmesg-before.txt').write_text(before, encoding='utf-8')
     log('KPM SHA256=' + hashlib.sha256(args.kpm.read_bytes()).hexdigest())
     adb('shell', 'mkdir', '-p', remote)
-    for name in ['tls-runtime', 'tls-elf', 'tls-host', 'libtls-payload.so',
+    for name in ['tls-runtime', 'tls-native', 'tls-elf', 'tls-host', 'libtls-payload.so',
                  'libtlsinspect.so', 'tls-inspect-host']:
         adb('push', args.fixtures / name, remote + '/' + name)
     adb('push', args.kpm, remote + '/kclf.kpm')
     adb('shell', 'chmod', '755', remote + '/tls-runtime', remote + '/tls-elf',
-        remote + '/tls-host', remote + '/tls-inspect-host')
-    for name in ['tls-elf', 'tls-runtime']:
+        remote + '/tls-native', remote + '/tls-host', remote + '/tls-inspect-host')
+    for name in ['tls-elf', 'tls-runtime', 'tls-native']:
         result = adb('shell', remote + '/' + name)
         log(result)
         check('PASS ' in result, name + ' passed')

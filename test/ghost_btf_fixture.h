@@ -16,8 +16,8 @@ static unsigned gf_struct(struct btf_fixture *f,const char *name,unsigned size,
     unsigned t=bf_type(f,name,4,size,1,e,3);
     return bf_type(f,"",2,t,0,NULL,0);
 }
-/* Six source ABI profiles: 5.4, 5.10, 5.15, 6.1 (maple), 6.6 (iterator),
- * 6.12 (__get_unmapped_area + vm_flags; no mm.get_unmapped_area). */
+/* Source ABI profiles: 5.4, 5.10, 5.15, 6.1 (maple), 6.6 (iterator),
+ * 6.12 (__get_unmapped_area + vm_flags), Android 5.15 (userfaultfd brk). */
 static size_t gf_build(struct btf_fixture *f,int profile)
 {
     struct kclf_btf_header h={.magic=0xeb9f,.version=1,.hdr_len=sizeof(h)};
@@ -52,11 +52,15 @@ static size_t gf_build(struct btf_fixture *f,int profile)
     bits=8; a[4]=bf_type(f,"_Bool",1,1,0,&bits,1); a[4]=bf_type(f,"",2,a[4],0,NULL,0);
     gf_func(f,"copy_vma",vma,5,a);
     a[0]=vma; a[1]=word; gf_func(f,"expand_downwards",integer,2,a);
-    if(profile>=3) {
+    if(profile>=3 && profile<6) {
         a[0]=bf_type(f,profile==3?"ma_state":"vma_iterator",4,32,0,NULL,0);
         a[0]=bf_type(f,"",2,a[0],0,NULL,0); a[1]=vma; a[2]=a[3]=a[4]=word;
         gf_func(f,"do_brk_flags",integer,5,a);
-    } else { a[0]=a[1]=a[2]=word; gf_func(f,"do_brk_flags",integer,3,a); }
+    } else {
+        a[0]=a[1]=a[2]=word;
+        a[3]=gf_struct(f,"list_head",16,"next",ptr,0);
+        gf_func(f,"do_brk_flags",integer,profile==6?4:3,a);
+    }
     a[0]=ptr; gf_func(f,"vmalloc_to_pfn",word,1,a);
     a[0]=bf_type(f,"",4,8,0,NULL,0); a[0]=bf_type(f,"",2,a[0],0,NULL,0);
     a[1]=profile==0?ptr:word; a[2]=profile==0?word:ptr; a[3]=ptr;

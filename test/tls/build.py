@@ -13,6 +13,7 @@ args.out.mkdir(parents=True, exist_ok=True)
 common = [args.clang, '--target=aarch64-linux-android29', '-Wall', '-Wextra', '-Werror', '-O2', '-I.']
 for name, flags, sources in [
     ('tls-runtime', [], ['test/tls/runtime.c', 'test/tls/registers.S', 'kclf_tls.S']),
+    ('tls-native', [], ['test/tls/native.c', 'test/tls/registers.S', 'kclf_tls.S']),
     ('tls-elf', ['-DKCLF_ELF_HOST'], ['test/tls/elf.c', 'kclf_elf.c']),
     ('tls-host', [], ['test/tls/host.c']),
     ('libtls-payload.so', ['-shared', '-fPIC', '-fno-emulated-tls', '-Wl,-z,max-page-size=16384'], ['test/tls/payload.c']),

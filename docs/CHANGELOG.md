@@ -2,6 +2,23 @@
 
 [文档目录 / Documentation](README.md) · [发布产物 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
+## 1.7.1（2026-12-05 接续优化）
+
+- 页表权限修改和回收统一使用每 chunk 一次的内核 visitor，修复 KP 地址翻译器
+  无法找到 PROT_NONE PTE 的问题。先验证完整区间再改权限，部分失败也刷新已清除范围。
+- BTF 验证支持 Android 5.15 四参数 `do_brk_flags`；保留三/五参数布局和未知 ABI 拒绝。
+- 修复旧 KP hook 覆盖 `free_pgd_range` 入口后触发的 ARM64 BTI 异常，使用保持 LR 的汇编转接。
+- native TLS 从 linker 指令验证 32/40 字节 TlsSegment 和全局偏移，移除猜测偏移。
+  表读取持 bionic rwlock 并阻塞信号，注册前发布保留标记，避免失败时释放已注册模板。
+- native 准备失败但清理未完成时，保留四类状态/代码映射句柄交给共同清理重试，
+  阻止 legacy 回退覆盖尚在使用的所有权。
+- 旧 bionic 的大对齐/first-byte skew 采用 libc 所有的带 padding TLS 块，保留专用对齐
+  resolver 到进程退出；不额外占 pthread key，继续由 libc 回收线程块。
+- 增加旧/新 native TLS、失败所有权和布局负例测试；23 个主机套件，七组 MM ABI
+  profile，真实 5.15/6.1 BTF，以及当前 5.15 的内存、manual/linker、TLS 和回退实测。
+
+详见[接续审计与证据](MEMORY_CONTINUATION_1.7.1.md)。6.x 的最终构建尚未进行新一轮真机复测。
+
 ## 1.7.0（2026-12-05 内存优化）
 
 - 保留 VMA-less 默认方案，重构为独立 reservation、分块 backing、leaf 元数据和

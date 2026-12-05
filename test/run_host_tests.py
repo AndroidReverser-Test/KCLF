@@ -26,6 +26,7 @@ def main():
         ("test_ghost", []),
         ("test_codegen", ["-DKCLF_CODEGEN_HOST", str(module / "kclf_codegen.c")]),
         ("tls/elf", ["-DKCLF_ELF_HOST", "-I" + str(module), str(module / "kclf_elf.c")]),
+        ("tls/layout", []),
         ("test_app_self_check", ["-ldl"]),
     )
     with tempfile.TemporaryDirectory(prefix="kclf-host-") as directory:

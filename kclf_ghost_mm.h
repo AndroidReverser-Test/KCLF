@@ -13,7 +13,7 @@ struct ghost_area_target { void *fn; unsigned argc; };
 static struct ghost_area_target ghost_areas[10];
 static unsigned ghost_narea;
 static unsigned ghost_hooks;
-static int ghost_brk_new, ghost_area_new;
+static int ghost_brk_new, ghost_brk_argc, ghost_area_new;
 static struct task_struct *ghost_reaper;
 static struct pid *ghost_reaper_pid;
 static int ghost_reaper_stop;
@@ -25,6 +25,13 @@ static void (*ghost_tlb_gather_old)(void *, struct mm_struct *, unsigned long, u
 static void (*ghost_tlb_finish)(void *);
 static void (*ghost_tlb_finish_old)(void *, unsigned long, unsigned long);
 static void (*ghost_free_pgd)(void *, unsigned long, unsigned long, unsigned long, unsigned long);
+#ifndef KCLF_GHOST_HOST
+/* Old KP hooks overwrite the original PAC/BTI landing instruction. A BLR to
+ * such an entry traps on BTI CPUs. Use the same return-type transfer as KP's
+ * relocation tail; keep LR intact so the kernel signs/authenticates it once. */
+extern void kclf_ghost_call_free_pgd(void *, unsigned long, unsigned long,
+                                    unsigned long, unsigned long, void *);
+#endif
 
 static int ghost_mmget(struct mm_struct *mm)
 {
@@ -211,7 +218,11 @@ static void ghost_free_tables(struct kclf_ghost *g)
     memset(g->tlb, 0, (unsigned long)ghost_tlb_size);
     if (ghost_tlb_old) ghost_tlb_gather_old(g->tlb, g->mm, g->vaddr, end);
     else ghost_tlb_gather(g->tlb, g->mm);
+#ifdef KCLF_GHOST_HOST
     ghost_free_pgd(g->tlb, g->vaddr, end, floor, ceiling);
+#else
+    kclf_ghost_call_free_pgd(g->tlb, g->vaddr, end, floor, ceiling, (void *)ghost_free_pgd);
+#endif
     if (ghost_tlb_old) ghost_tlb_finish_old(g->tlb, g->vaddr, end);
     else ghost_tlb_finish(g->tlb);
 }
@@ -353,6 +364,7 @@ int kclf_ghost_init(void)
     const char *area[] = {"file", "u", "u", "u", "u", "u"};
     const char *stack[] = {"vm_area_struct", "u"};
     const char *brk[] = {"u", "u", "u"};
+    const char *brk_uf[] = {"u", "u", "u", "list_head"};
     const char *brk_mas[] = {"ma_state", "vm_area_struct", "u", "u", "u"};
     const char *brk_vmi[] = {"vma_iterator", "vm_area_struct", "u", "u", "u"};
     const char *gather[] = {"mmu_gather", "mm_struct", "u", "u"};
@@ -397,6 +409,11 @@ int kclf_ghost_init(void)
     ghost_tlb_old = p && (p->info & 65535) == 4;
     ghost_brk_new = ghost_btf_func(&b, "do_brk_flags", "i", 5, brk_mas) ||
                     ghost_btf_func(&b, "do_brk_flags", "i", 5, brk_vmi);
+    /* Android 5.15 also passes the userfaultfd unmap list. The address and
+     * length retain the old positions; preserve all four arguments. */
+    ghost_brk_argc = ghost_brk_new ? 5 :
+        ghost_btf_func(&b, "do_brk_flags", "i", 4, brk_uf) ? 4 :
+        ghost_btf_func(&b, "do_brk_flags", "i", 3, brk) ? 3 : 0;
     /* Prefer the new out-of-line core, even if an old wrapper also exists. */
     ghost_area_new = kclf_btf_func(&b, "__get_unmapped_area") != 0;
     if (!ghost_btf_func(&b, "mmu_notifier_register", "i", 2, notifier) ||
@@ -407,7 +424,7 @@ int kclf_ghost_init(void)
         !ghost_btf_func(&b, ghost_area_new ? "__get_unmapped_area" : "get_unmapped_area", "u",
                         ghost_area_new ? 6 : 5, area) ||
         !ghost_btf_func(&b, "expand_downwards", "i", 2, stack) ||
-        (!ghost_brk_new && !ghost_btf_func(&b, "do_brk_flags", "i", 3, brk)) ||
+        !ghost_brk_argc ||
         !ghost_btf_func(&b, "vmalloc_to_pfn", "u", 1, pfn) ||
         !ghost_btf_proto(&b, p, "v", ghost_tlb_old ? 4 : 2, gather) ||
         !ghost_btf_func(&b, "tlb_finish_mmu", "v", ghost_tlb_old ? 3 : 1, finish)) return -EOPNOTSUPP;
@@ -456,7 +473,7 @@ int kclf_ghost_init(void)
     ghost_hooks |= 2;
     if (hook_wrap(ghost_stack_hook, 2, ghost_stack_before, 0, 0)) goto fail;
     ghost_hooks |= 4;
-    if (hook_wrap(ghost_brk_hook, ghost_brk_new ? 5 : 3, ghost_brk_before, 0, 0)) goto fail;
+    if (hook_wrap(ghost_brk_hook, ghost_brk_argc, ghost_brk_before, 0, 0)) goto fail;
     ghost_hooks |= 8;
     if (hook_wrap(ghost_mmap_hook, 6, ghost_mmap_before, 0, 0)) goto fail;
     ghost_hooks |= 16;

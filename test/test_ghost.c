@@ -9,6 +9,7 @@ struct table { struct mm_struct *mm; u64 base; u64 *ptes; } tables[128];
 struct allocation { void *p; size_t n; int backing; } allocations[2048];
 static int nalloc, alloc_step, alloc_fail, apply_step, apply_fail, apply_calls;
 static int flushes, dirty_tlb, hooks, hook_calls, hook_fail, old_cb, old_tlb, clean_tables;
+static u64 last_flush_pages;
 static unsigned char *btf_data;
 static size_t btf_size;
 static unsigned char init_bytes[8192] __attribute__((aligned(65536)));
@@ -60,30 +61,39 @@ static struct table *host_table(struct mm_struct *mm, u64 va, int create)
     assert(tables[empty].ptes);
     return &tables[empty];
 }
-static u64 *pgtable_entry(u64 pgd, u64 va)
+static u64 *host_leaf_pte(u64 pgd, u64 va)
 {
     static u64 alias;
     if (pgd == 0x10000) { alias = (va & ghost_pa_mask) | 0x310 | 3; return &alias; }
     struct table *t = host_table((void *)(uintptr_t)pgd, va, 0);
     return t ? &t->ptes[(va - t->base) / kclf_page_size] : NULL;
 }
+static u64 *pgtable_entry(u64 pgd, u64 va)
+{
+    u64 *pte = host_leaf_pte(pgd, va);
+    /* KernelPatch's translation walker returns NULL for invalid leaves,
+     * including the software-present ARM64 PROT_NONE descriptor. */
+    return pte && (*pte & PTE_VALID) ? pte : NULL;
+}
 static int host_apply(void *mm, unsigned long addr, unsigned long len, void *fn, void *data)
 {
-    assert(((struct mm_struct *)mm)->locked && !ghost_lock);
+    assert((((struct mm_struct *)mm)->locked || !((struct mm_struct *)mm)->users) && !ghost_lock);
     apply_calls++;
     for (u64 off = 0; off < len; off += kclf_page_size) {
         struct table *t = host_table(mm, addr + off, 1);
         u64 *p = &t->ptes[(addr + off - t->base) / kclf_page_size];
+        u64 before = *p;
         int rc;
         if (++apply_step == apply_fail) return -ENOMEM;
         if (old_cb) rc = ((int (*)(u64 *, void *, unsigned long, void *))fn)(p, NULL, addr + off, data);
         else rc = ((int (*)(u64 *, unsigned long, void *))fn)(p, addr + off, data);
         if (rc) return rc;
-        dirty_tlb = 1;
+        if (*p != before) dirty_tlb = 1;
     }
     return 0;
 }
-static void ghost_host_flush(u64 addr, u64 n) { assert(addr && n); dirty_tlb = 0; flushes++; }
+static void ghost_host_flush(u64 addr, u64 n)
+{ assert(addr && n); dirty_tlb = 0; flushes++; last_flush_pages = n; }
 static unsigned long host_pfn(void *p) { return (unsigned long)p >> ghost_shift; }
 static long host_read(void *out, const void *at, unsigned long n)
 {
@@ -217,6 +227,9 @@ static void exercise(int page, int old)
     assert(!kclf_ghost_reserve(&m, 0, 1024 * 1024 / page + 16, &g));
     assert(!kclf_ghost_install(g, 0, 1024 * 1024 / page + 8, 3));
     assert(apply_calls == 2); /* one walk per chunk, not one per page */
+    int calls = apply_calls;
+    assert(!kclf_ghost_protect(g, 0, 1024 * 1024 / page + 8, 3));
+    assert(apply_calls - calls == 2); /* protection also batches the walk */
     assert(!kclf_ghost_write(g, 1024 * 1024 - 16, src, 32));
     assert(!kclf_ghost_read(g, 1024 * 1024 - 16, dst, 32) && !memcmp(src,dst,32));
     assert(kclf_ghost_read(g, kclf_ghost_length(g)-16,dst,32) == -EINVAL);
@@ -226,7 +239,8 @@ static void exercise(int page, int old)
     assert(kclf_ghost_install(g,0,1,3) == -EEXIST);
     assert(kclf_ghost_install(g,10,1,2) == -EINVAL);
     assert(!kclf_ghost_protect(g,0,1,0));
-    assert(!(*pgtable_entry(m.pgd,g->vaddr) & PTE_VALID));
+    assert(!(*host_leaf_pte(m.pgd,g->vaddr) & PTE_VALID));
+    assert(!pgtable_entry(m.pgd,g->vaddr));
     assert(kclf_ghost_protect_range(g->vaddr,page,1) == 1);
     assert(kclf_ghost_access(g->vaddr-1,dst,2,0) == -EFAULT);
     other=m; other.pgd=(u64)&other; host_current=&other;
@@ -239,7 +253,29 @@ static void exercise(int page, int old)
     assert(!ghost_pin(g)); ghost_lock=1; ghost_put(g); ghost_lock=0;
     assert(!g->busy); /* put cannot lose the reference on lock contention */
     assert(!ghost_pin(g) && kclf_ghost_release(g)==-EAGAIN); ghost_put(g);
-    assert(!kclf_ghost_release(g)); drained(&m);
+    calls = apply_calls;
+    assert(!kclf_ghost_release(g) && apply_calls - calls == 2); drained(&m);
+
+    /* PROT_NONE is software-present: restore, direct release and final mm
+     * exit must all find it even though the KP translation walker cannot. */
+    setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,64,&g));
+    assert(!kclf_ghost_install(g,8,1,0));
+    assert(!pgtable_entry(m.pgd,g->vaddr+8*page));
+    assert(!kclf_ghost_release(g) && last_flush_pages==1); drained(&m);
+    setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,2,&g));
+    assert(!kclf_ghost_install(g,0,2,3));
+    u64 first_value=*host_leaf_pte(m.pgd,g->vaddr);
+    apply_fail=apply_step+2;
+    assert(kclf_ghost_protect(g,0,2,0)==-ENOMEM);
+    assert(*host_leaf_pte(m.pgd,g->vaddr)==first_value); /* preflight is atomic */
+    apply_fail=0; assert(!kclf_ghost_protect(g,0,2,0));
+    apply_fail=apply_step+2;
+    assert(kclf_ghost_release(g)==-ENOMEM && ghost_bytes==2*(u64)page && !dirty_tlb);
+    apply_fail=0; assert(!kclf_ghost_release(g)); drained(&m);
+    setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,2,&g));
+    assert(!kclf_ghost_install(g,0,2,0));
+    assert(!kclf_ghost_discard(g)); m.users=0;
+    ghost_mm_release(g->notifier,&m); ghost_reap(); m.users=1; drained(&m);
 
     /* Earlier high-address installation survives every failed lower install. */
     for (int failure=1; failure<=6; failure++) {
@@ -322,7 +358,7 @@ static void exercise(int page, int old)
 int main(int argc, char **argv)
 {
     for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) exercise(p,old);
-    for(int profile=0;profile<6;profile++) {
+    for(int profile=0;profile<7;profile++) {
         struct btf_fixture fixture; struct kclf_btf b;
         btf_size=gf_build(&fixture,profile);btf_data=fixture.bytes;
         assert(!kclf_btf_open(&b,btf_data,btf_size));
@@ -335,7 +371,8 @@ int main(int argc, char **argv)
             if(fail) assert(rc && !ghost_hooks && !hooks && !kclf_ghost_ok);
             else {
                 assert(!rc && ghost_cb_old==(profile==0) && ghost_tlb_old==(profile<=1));
-                assert(ghost_brk_new==(profile>=3) && ghost_area_new==(profile==5));
+                assert(ghost_brk_new==(profile>=3 && profile<6) && ghost_area_new==(profile==5));
+                assert(ghost_brk_argc==(profile==6?4:profile>=3?5:3));
                 assert(kclf_ghost_quiesce()); /* flag alone is NOT proof of thread exit */
                 assert(!ghost_reaper_fn(NULL));
                 assert(kclf_ghost_quiesce()); /* function returned, kernel exit still pending */
@@ -345,7 +382,15 @@ int main(int argc, char **argv)
             }
         }
         struct kclf_btf_type *proto=(void *)kclf_btf_func_proto(&b,"apply_to_page_range");
+        u32 apply_return_type=proto->size;
         proto->size=0;assert(kclf_btf_apply_pt_abi(&b)==-1);
+        proto->size=apply_return_type;
+        /* Wrong brk parameter count must never be treated as the Android
+         * userfaultfd variant just because the first three parameters fit. */
+        proto=(void *)kclf_btf_func_proto(&b,"do_brk_flags");
+        proto->info=(proto->info & ~65535U) | 2;
+        hooks=hook_calls=hook_fail=0;
+        assert(kclf_ghost_init()==-EOPNOTSUPP && !hooks);
         printf("BTF MM profile %d + hook-install failure rollback: PASS\n",profile);
     }
     btf_data=NULL;btf_size=0;
@@ -356,7 +401,7 @@ int main(int argc, char **argv)
         kclf_mm_pgd_off=kclf_btf_member_range(&b,"mm_struct","pgd",8,8);
         kclf_mm_mmap_base_off=kclf_btf_member_range(&b,"mm_struct","mmap_base",8,8);
         *(u64 *)(init_bytes+kclf_mm_pgd_off)=0x10000; hooks=hook_calls=hook_fail=0;
-        int rc=kclf_ghost_init(); printf("device BTF allocator init=%d hooks=%x brk=%s\n",rc,ghost_hooks,ghost_brk_new?"new":"old");
+        int rc=kclf_ghost_init(); printf("device BTF allocator init=%d hooks=%x brk=%s argc=%d\n",rc,ghost_hooks,ghost_brk_new?"new":"old",ghost_brk_argc);
         assert(!rc); kclf_ghost_shutdown(); assert(!hooks); free(btf_data);
     }
     return 0;

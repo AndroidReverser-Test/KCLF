@@ -66,7 +66,8 @@ struct km_context {
     u64 values[2], fixups[64][3];
 };
 /* The host fault-injection suite exercises the compatibility path directly. */
-static int prepare_tls_native(struct km_context *c) { (void)c; return -EOPNOTSUPP; }
+static int native_result = -EOPNOTSUPP;
+static int prepare_tls_native(struct km_context *c) { (void)c; return native_result; }
 static unsigned char code[64], memory[262144], payload[8192], codepage[65536];
 #define kclf_tls_start code
 #define kclf_tls_end (code + sizeof(code))
@@ -163,6 +164,7 @@ static struct kclf_manual_image image;
 static struct km_provider provider;
 static struct km_tls_fixup fixup;
 static void reset(unsigned page, int shared) {
+    native_result = -EOPNOTSUPP;
     memset(&c, 0, sizeof(c)); memset(&request, 0, sizeof(request)); memset(&image, 0, sizeof(image));
     memset(memory, 0, sizeof(memory)); memset(payload, 0, sizeof(payload));
     kclf_page_size = page; c.r = &request; request.image = &image; request.image_action = KM_NEW;
@@ -248,6 +250,39 @@ int main(void) {
     reset(4096, 0); assert(!prepare_tls_runtime(&c)); request.state = KCLF_DONE; request.handle = image.id;
     assert(!kclf_manual_finish(&request) && !unmaps && image.refs == 1 && image.state == KM_LIVE);
     assert(!file_puts && image.backing == &backing && !request.code_file);
+    /* A native publication transfers the template lifetime to libc. The
+     * alignment adapter must survive success, failed registration and reuse. */
+    for (unsigned mode = 1; mode <= 2; mode++) {
+        reset(4096, 0); assert(!prepare_tls_runtime(&c));
+        image.tls_native = mode; request.saved_valid = 1;
+        request.unload_rc = 1; ((u64 *)memory)[KT_MODULE_ID/8] = ~0ULL;
+        assert(!kclf_manual_finish(&request) && abandoned == 1 && image.map && !image.tls_map);
+        assert(unmaps == (mode == 1 ? 2 : 1));
+        assert(!!image.tls_code == (mode == 2));
+        reset(4096, 0); assert(!prepare_tls_runtime(&c));
+        image.tls_native = mode; request.saved_valid = 1; request.unload_rc = 1;
+        assert(!kclf_manual_finish(&request) && !abandoned && !image.map && unmaps == 3);
+        reset(4096, 0); assert(!prepare_tls_runtime(&c));
+        image.tls_native = mode; request.saved_valid = 1;
+        request.state = KCLF_DONE; request.handle = image.id;
+        assert(!kclf_manual_finish(&request) && image.map && !image.tls_map);
+        assert(!!image.tls_code == (mode == 2) && unmaps == (mode == 1 ? 2 : 1));
+        request.image = &image; request.image_action = KM_GET; request.saved_valid = 0;
+        assert(!kclf_manual_finish(&request) && image.refs == 2);
+        assert(!!image.tls_code == (mode == 2) && unmaps == (mode == 1 ? 2 : 1));
+    }
+    for (unsigned retained = 0; retained < 4; retained++) {
+        reset(4096, 0); native_result = -ENOMEM;
+        if (retained == 0) image.tls_map = (uintptr_t)memory;
+        if (retained == 1) image.tls_code = (uintptr_t)codepage;
+        if (retained == 2) image.tls_map_ghost = (void *)1;
+        if (retained == 3) image.tls_code_ghost = (void *)1;
+        struct kclf_manual_image saved = image;
+        assert(prepare_tls_runtime(&c) == -ENOMEM && !code_maps && !copies && !unmaps);
+        assert(!memcmp(&saved, &image, sizeof image));
+    }
+    reset(4096, 0); native_result = -ENOMEM; /* no retained ownership: fallback is safe */
+    assert(!prepare_tls_runtime(&c) && image.tls_map && image.tls_code);
     reset(4096, 0); assert(defer_ifunc(&c, (uintptr_t)payload + 128, 0, 0) == -EOPNOTSUPP);
     assert(defer_ifunc(&c, (uintptr_t)payload + 144, 0, 0) == -EOPNOTSUPP);
     assert(!defer_ifunc(&c, (uintptr_t)payload + 152, 0, 0));

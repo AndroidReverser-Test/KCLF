@@ -26,7 +26,7 @@
 #define KT_ABORT 72
 
 /* Native mode. All values are 64-bit. */
-#define KT_MODE 80           /* 0 = legacy pthread-key runtime, 1 = native */
+#define KT_MODE 80           /* 0 = pthread-key, 1 = native, 2 = native aligned */
 #define KT_REGISTER 88       /* linker register_tls_module(soinfo*, SIZE_MAX) */
 #define KT_GLOBALS 96        /* __loader_shared_globals() */
 #define KT_CALLOC 104        /* libc calloc(1, bytes) */
@@ -45,16 +45,23 @@
 #define KT_TABLE 208         /* output: module_table after registration */
 #define KT_BLOCK 216         /* output: single heap block base */
 #define KT_SOINFO_OFF 224    /* offsetof(soinfo, tls), validated from linker code */
-#define KT_SIZE 232
+#define KT_SEG_SIZE 232      /* sizeof(TlsSegment): 32 or 40, validated */
+#define KT_RDLOCK 240        /* libc pthread_rwlock_rdlock */
+#define KT_UNLOCK 248        /* libc pthread_rwlock_unlock */
+#define KT_LOCK_OFF 256      /* offsetof(libc_shared_globals, tls_modules.rwlock) */
+#define KT_ARG_STRIDE 264    /* 24 normally, 40 for the old-bionic alignment adapter */
+#define KT_ADAPT_RESOLVER 272 /* persistent EL0 resolver for native mode 2 */
+#define KT_SIZE 280
 
 /* Layout consumed by the native EL0 initializer, built by the kernel. */
-#define KT_NATIVE_SOINFO_TLS 0x228 /* offsetof(soinfo, tls) in bionic */
 #define KT_NATIVE_FAKE_SI_SIZE 0x300
 #define KT_NATIVE_FAKE_TLS_SIZE 0x40
-#define KT_NATIVE_BLOCK_HEADER (KT_NATIVE_FAKE_SI_SIZE + KT_NATIVE_FAKE_TLS_SIZE)
+#define KT_NATIVE_META_SIZE 0x40
+#define KT_NATIVE_BLOCK_HEADER (KT_NATIVE_FAKE_SI_SIZE + KT_NATIVE_FAKE_TLS_SIZE + KT_NATIVE_META_SIZE)
 
 #ifndef __ASSEMBLER__
 extern const unsigned char kclf_tls_start[], kclf_tls_end[];
 extern const unsigned char kclf_tls_init[], kclf_tls_resolve[];
+extern const unsigned char kclf_tls_native_resolve[];
 #endif
 #endif

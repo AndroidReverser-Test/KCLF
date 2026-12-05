@@ -1,26 +1,27 @@
-# KCLF 1.7.0 实现说明 / Implementation
+# KCLF 1.7.1 实现说明 / Implementation
 
 [中文](#中文) · [English](#english) · [编译与使用 / Build and use](USAGE.md)
 
 本文描述当前源码。版本变更见 [更新记录](CHANGELOG.md)，本轮测试依据见
-[2026-12-05 内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md) 与
+[1.7.1 接续审计](MEMORY_CONTINUATION_1.7.1.md) 与
 [VMA-less 映射实现](VMA_LESS_MAPPING.md)。
 1.7.0 把目标进程内的框架内存改成 **VMA-less**：页表项存在、VMA 不存在，
 `/proc/<pid>/maps` 里没有镜像、临时区或跳板页。页表后端不可用的设备继续使用
 memfd/SME 或私有文件映射。
-1.6.6 把模块本地 ELF TLS 改为优先注册到 bionic 的动态 TLS 表，普通 App 不再
-能看到 pthread key、TLS 专用匿名映射或自定义 resolver；旧 EL0 运行时只作为
-缺少相应 linker 入口时的兼容回退。
+1.6.6 把模块本地 ELF TLS 改为优先注册到 bionic 的动态 TLS 表，避免额外 pthread key。
+普通 native TLS 使用系统 resolver；1.7.1 对旧 bionic 的大对齐/skew 使用 libc TLS
+块内的对齐适配 resolver，代码驻留到进程退出。旧 pthread-key 运行时作为缺少
+可验证 linker ABI 时的兼容回退。
 This document describes the current implementation; see the [changelog](CHANGELOG.md)
-for history, the [memory optimization report](MEMORY_OPTIMIZATION_2026-12-05.md) and
+for history, the [continuation audit](MEMORY_CONTINUATION_1.7.1.md) and
 [VMA-less mapping](VMA_LESS_MAPPING.md) for current evidence. Version 1.7.0 maps every
 piece of framework memory in the target **without VMAs**: page-table entries exist,
 the VMA tree does not, and `/proc/<pid>/maps` lists neither the image nor the
 transient region nor the trampoline. Devices that cannot prove the page-table
 prerequisites keep the memfd/SME or private file layout. Version 1.6.6
-registers module-local ELF TLS in bionic's dynamic TLS table when available, removing
-the pthread key, TLS-specific private mappings and custom resolver from the observable
-footprint; the old EL0 runtime is retained only as a compatibility fallback.
+registers module-local ELF TLS in bionic's dynamic TLS table when available. Version
+1.7.1 adapts old bionic alignment inside libc-owned blocks, retaining an adapter code
+page until process exit. The pthread-key runtime remains a compatibility fallback.
 
 ## 中文
 

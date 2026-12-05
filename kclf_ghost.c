@@ -133,30 +133,68 @@ static void ghost_clean_alias(void *addr, unsigned long len)
     dsb(ish);
 #endif
 }
+/* Use the kernel's PTE visitor for owned leaves, including PROT_NONE. The KP
+ * translation walker returns NULL for those descriptors and also cleans the
+ * root cache on every call. One visitor per chunk avoids both problems. */
+struct ghost_walk {
+    int (*fn)(u64 *, unsigned long, void *);
+    void *data;
+};
+static int ghost_walk_old(u64 *pte, void *token, unsigned long addr, void *data)
+{
+    struct ghost_walk *walk = data;
+    (void)token;
+    return walk->fn(pte, addr, walk->data);
+}
+static int ghost_walk_range(struct kclf_ghost *g, u64 addr, u64 pages,
+                            int (*fn)(u64 *, unsigned long, void *), void *data)
+{
+    struct ghost_walk walk = {fn, data};
+    return kclf_ks.apply_to_page_range(g->mm, addr, pages * ghost_page(),
+            ghost_cb_old ? (void *)ghost_walk_old : (void *)fn,
+            ghost_cb_old ? &walk : data);
+}
+struct ghost_clear {
+    struct kclf_ghost_chunk *chunk;
+    u64 low, high;
+    int error;
+};
+static int ghost_clear_cb(u64 *pte, unsigned long addr, void *data)
+{
+    struct ghost_clear *clear = data;
+    struct kclf_ghost_chunk *c = clear->chunk;
+    struct kclf_ghost_leaf *leaf;
+    u64 index = (addr - c->vaddr) / ghost_page(), expected;
+    if (addr < c->vaddr || index >= c->installed) return -EFAULT;
+    leaf = &c->leaf[index];
+    if (!leaf->pte) return 0;
+    expected = leaf->value;
+    if (!__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        clear->error = -ESTALE; /* keep RAM on mismatch; never erase foreign PTEs */
+        return 0;
+    }
+    leaf->pte = 0;
+    if (addr < clear->low) clear->low = addr;
+    if (addr + ghost_page() > clear->high) clear->high = addr + ghost_page();
+    return 0;
+}
 static int ghost_clear_chunks(struct kclf_ghost *g, u32 first)
 {
-    u32 i, j;
-    int rc = 0, changed = 0;
+    struct ghost_clear clear = {.low = ~0ULL};
+    u32 i;
+    int rc = 0;
     for (i = first; i < g->nchunk; i++) {
         struct kclf_ghost_chunk *c = &g->chunk[i];
-        for (j = 0; j < c->installed; j++) {
-            struct kclf_ghost_leaf *l = &c->leaf[j];
-            u64 expected = l->value;
-            u64 *pte;
-            if (!l->pte) continue;
-            pte = ghost_user_pte(g->mm, c->vaddr + j * ghost_page());
-            /* Never dereference a cached table address after a kernel MM
-             * operation. Rewalk under mmap_lock (or final mm exit). */
-            if (!pte || !__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-                rc = -ESTALE; /* keep possibly aliased RAM; never erase foreign PTEs */
-                continue;
-            }
-            l->pte = 0;
-            changed = 1;
-        }
+        int err;
+        if (!c->installed) continue;
+        clear.chunk = c;
+        err = ghost_walk_range(g, c->vaddr, c->installed, ghost_clear_cb, &clear);
+        if (err) rc = err;
     }
-    if (changed) ghost_flush(g->vaddr, g->npages);
-    return rc;
+    /* A partially failed visitor must still invalidate every changed leaf
+     * before any backing can be released. Flush touched pages, not holes. */
+    if (clear.high) ghost_flush(clear.low, (clear.high - clear.low) / ghost_page());
+    return clear.error ? clear.error : rc;
 }
 static int ghost_charge(u64 bytes)
 {
@@ -348,11 +386,6 @@ static int ghost_install_cb(u64 *ptep, unsigned long addr, void *data)
     c->installed++;
     return 0;
 }
-static int ghost_install_cb_old(u64 *ptep, void *token, unsigned long addr, void *data)
-{
-    (void)token;
-    return ghost_install_cb(ptep, addr, data);
-}
 static void ghost_sort(struct kclf_ghost *g)
 {
     u32 i;
@@ -422,8 +455,7 @@ long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
     }
     for (i = first; i < g->nchunk; i++) {
         struct kclf_ghost_chunk *c = &g->chunk[i];
-        rc = kclf_ks.apply_to_page_range(g->mm, c->vaddr, c->npages * page,
-                ghost_cb_old ? (void *)ghost_install_cb_old : (void *)ghost_install_cb, c);
+        rc = ghost_walk_range(g, c->vaddr, c->npages, ghost_install_cb, c);
         if (rc || c->installed != c->npages) { if (!rc) rc = -EFAULT; goto rollback; }
     }
     ghost_flush(start, npages);
@@ -570,33 +602,49 @@ int kclf_ghost_access(u64 addr, void *buf, unsigned long n, int write)
     ghost_put(g);
     return rc ? rc : 1;
 }
+static int ghost_protect_check(u64 *pte, unsigned long addr, void *data)
+{
+    struct kclf_ghost_chunk *c = data;
+    struct kclf_ghost_leaf *leaf;
+    u64 index = (addr - c->vaddr) / ghost_page();
+    if (addr < c->vaddr || index >= c->installed) return -EFAULT;
+    leaf = &c->leaf[index];
+    if (!leaf->pte || __atomic_load_n(pte, __ATOMIC_ACQUIRE) != leaf->value) return -ESTALE;
+    leaf->pte = pte; /* valid only until we drop mmap_lock */
+    return 0;
+}
 static long ghost_protect_pinned(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
 {
-    u64 page = ghost_page(), i;
-    int rc;
+    u64 page = ghost_page(), start = g->vaddr + off * page, end, va;
+    int rc, idx, first;
     if (!npages || !ghost_prot_ok(prot) || off > g->npages || npages > g->npages - off) return -EINVAL;
     rc = ghost_span(g, off * page, npages * page);
     if (rc) return rc;
     if (!ghost_mmget(g->mm)) return -ESRCH;
     if (!kclf_mmap_write_lock(g->mm)) { rc = -EAGAIN; goto out; }
-    for (i = 0; i < npages; i++) {
-        u64 va = g->vaddr + (off + i) * page;
-        struct kclf_ghost_chunk *c = &g->chunk[ghost_chunk_index(g, va)];
-        struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
-        u64 *pte = ghost_user_pte(g->mm, va);
-        if (!l->pte || !pte || __atomic_load_n(pte, __ATOMIC_ACQUIRE) != l->value) { rc = -ESTALE; break; }
-        l->pte = pte;
+    end = start + npages * page;
+    first = ghost_chunk_index(g, start);
+    for (idx = first, va = start; va < end; idx++) {
+        struct kclf_ghost_chunk *c = &g->chunk[idx];
+        u64 stop = c->vaddr + c->npages * page;
+        if (stop > end) stop = end;
+        rc = ghost_walk_range(g, va, (stop - va) / page, ghost_protect_check, c);
+        if (rc) break;
+        va = stop;
     }
     if (!rc) {
         if (prot & KCLF_GHOST_X) flush_icache_all();
-        for (i = 0; i < npages; i++) {
-            u64 va = g->vaddr + (off + i) * page;
-            struct kclf_ghost_chunk *c = &g->chunk[ghost_chunk_index(g, va)];
-            struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
-            l->value = ghost_pte_value(l->value, l->pa, prot);
-            __atomic_store_n(l->pte, l->value, __ATOMIC_RELEASE);
+        for (idx = first, va = start; va < end; idx++) {
+            struct kclf_ghost_chunk *c = &g->chunk[idx];
+            u64 stop = c->vaddr + c->npages * page;
+            if (stop > end) stop = end;
+            for (; va < stop; va += page) {
+                struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
+                l->value = ghost_pte_value(l->value, l->pa, prot);
+                __atomic_store_n(l->pte, l->value, __ATOMIC_RELEASE);
+            }
         }
-        ghost_flush(g->vaddr + off * page, npages);
+        ghost_flush(start, npages);
     }
     kclf_mmap_write_unlock(g->mm);
 out:

@@ -21,6 +21,14 @@ registration in bionic's dynamic TLS table, the compatibility EL0 runtime
 - `prepare.py`: ASan/UBSan fault tests against the production preparation and
   rollback functions: relocated templates, 4K/16K/64K metadata, mapping/copy/protection
   errors, retry ownership, failed key initialization, abandoned execution and IFUNC rejection.
+- `layout.c`: old/new private ABI discovery, relocated globals and rejection of
+  missing, contradictory or truncated instruction evidence.
+- `native.c` + `registers.S` + `kclf_tls.S`: the copied native initializer, both
+  segment sizes, empty/reallocated tables, lock/signal balance, allocation failure,
+  publication retention and eight-thread aligned sub-block resolution.
+  `prepare.py` also checks adapter lifetime after registration failure and image reuse.
+  A failed native preparation with any retained mapping must not enter the legacy
+  preparer and overwrite its ownership; all four mapping handles are fault-tested.
 - `host.c` + `payload.c`: end-to-end load target and TLS module. Build the
   module with `-fno-emulated-tls` on Android; otherwise clang emits compiler-rt
   emutls and the ELF TLS path is not used.
@@ -30,7 +38,7 @@ registration in bionic's dynamic TLS table, the compatibility EL0 runtime
 
 ## Automated regression
 
-Run `make test` on Linux/WSL for all 21 host suites (GCC, G++ and Python 3 required). Build Android fixtures with:
+Run `make test` on Linux/WSL for all 23 host suites (GCC, G++ and Python 3 required). Build Android fixtures with:
 
 ```powershell
 python test/tls/build.py --clang D:/androidSDK/ndk/27.0.12077973/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe
@@ -52,8 +60,15 @@ Use `--root-context <context>` if the controller's root shell needs an explicit
 SELinux context; this does not change the loaded app's credentials or policy.
 
 Runtime timings are local samples including test call overhead; they are sensitive to
-device load/frequency and are not a cross-device performance promise. The native path
-uses bionic's stock TLSDESC resolver and allocator; the legacy fallback resolver keeps
+device load/frequency and are not a cross-device performance promise. Plain native TLS
+uses bionic's stock TLSDESC resolver and allocator. Old bionic limits alignment to one
+page and cannot encode first-byte skew: `tls=native-aligned` keeps one code page with
+the NODELETE image and resolves an aligned sub-block inside a padded libc-owned TLS
+allocation. The warm adapter saves the TLSDESC registers and calls the stock resolver;
+first access blocks signals and copies the relocated template. libc still owns the
+DTV and frees each thread's allocation. The state page is released after initialization.
+Unknown linker layouts use the existing pthread-key compatibility path.
+The legacy fallback resolver keeps
 its 800-byte frame, calls pthread_getspecific on the warm path, and makes syscalls
 only on first access and thread teardown. SVE/SME callers, raw-clone threads and TLS
 use from other pthread-key destructors are outside the legacy contract.

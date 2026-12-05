@@ -2,10 +2,10 @@
 
 Kernel Controlled Loading Framework — Android ARM64 / KernelPatch KPM
 
-2026-12-05 已接续完成 VMA-less 内存重构：事务回滚、mm notifier 生命周期、
-并发访问、MM 区间保护、页表回收及全局配额。实现与验证边界见
-[内存优化报告](docs/MEMORY_OPTIMIZATION_2026-12-05.md)。
-5.x/6.x 按能力和 ABI 选择后端；当前真机证据限于下述 6.1 设备。
+1.7.1 继续完善 VMA-less 内存机制：修复 PROT_NONE 回收、批量页表遍历、
+Android 5.15 brk ABI、旧 KernelPatch 的 BTI 入口兼容及 Android 13 native TLS。
+实现、设备故障定位和验证范围见[接续审计报告](docs/MEMORY_CONTINUATION_1.7.1.md)。
+5.x/6.x 按能力和 ABI 选择后端；本轮真机为 5.15，6.1 有历史实测和本轮 BTF 验证。
 
 KCLF 通过内核 `task_work` 借用目标线程，在 EL0 执行 SO 的构造与析构函数。
 默认 `manual` 后端映射并重定位 ELF；可显式选择 `linker` 后端调用目标 bionic loader。
@@ -44,12 +44,12 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 
 - 仅支持 ARM64 64 位目标和 Linux 5.x / 6.x；兼容性取决于运行时 ABI 和设备配置。
   ARM64 targets on Linux 5.x / 6.x only; runtime ABI and device configuration still apply.
-- 1.7.0 实测为 Pixel 6 / Android 16 / Linux 6.1.134 / 4K / 39 位用户 VA /
-  KernelPatch 0.12.0；5.15 的记录属于历史版本。其他内核、16K/64K 真机和
-  legacy（bottom-up）mmap 布局未认证。
-  Current device validation covers Pixel 6 / Android 16 / Linux 6.1.134 / 4K /
-  39-bit user VA / KernelPatch 0.12.0; historical 5.15 results and host simulations
-  do not certify other kernels, 16K/64K page sizes or the legacy bottom-up layout.
+- 1.7.1 实测为 Xiaomi 13 / Android 13 / Linux 5.15.74 / 4K / 39 位用户 VA /
+  KernelPatch 0.12.0。Pixel 6 / Android 16 / Linux 6.1.134 的真机记录属于 1.7.0；
+  本轮另用其真实 BTF 验证 ABI。其他内核、16K/64K 真机和 legacy mmap 布局尚未验证。
+  Current device validation covers Xiaomi 13 / Android 13 / Linux 5.15.74.
+  The earlier 6.1 device evidence and current BTF/model checks do not certify
+  this binary on every 5.x/6.x kernel or on 16K/64K devices.
 - VMA-less 映射在目标 `fork()` 后不继承；模块若要在子进程执行，需要在子进程
   重新加载。`quiesce=idle`（全部镜像已释放）仍是卸载前提。
   A VMA-less range is not inherited across `fork()`; load the module again in the
