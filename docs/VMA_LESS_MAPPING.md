@@ -22,9 +22,20 @@ manual 镜像、临时参数/栈、跳板及框架 TLS 映射使用此后端；l
 区间（包括尚未驻留的 VMA）、ghost 注册表和已有 PTE。搜索最多 4096 步、检查
 262144 个候选页；找不到窗口返回错误，不把未证明安全的空洞当作成功。
 
-MM guards 检查 mmap hint、MAP_FIXED/NOREPLACE、stack/brk 扩展和共享页表释放。
-普通 hint 冲突时保留原始参数、改 hint 后调用原始选址函数；固定映射冲突返回
-ENOMEM 或 EEXIST。mremap 的原地扩展和迁移选址也经过这些内核选址接口。
+MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。普通 hint
+冲突时保留原始参数、改 hint 后调用原始选址函数；带有效 `MAP_TYPE` 的固定映射
+在 `get_unmapped_area()` 阶段完全不检查，先让 `do_mmap()` 完成自己的
+`NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同），只有在
+`mmap_region()` 即将创建 VMA 时才按已安装 PTE 的 extent 拒绝，返回 `EEXIST`。
+无效 `MAP_TYPE` 的非固定请求交给 `do_mmap()` 返回与普通空洞相同的 `EINVAL`；
+无效 `MAP_TYPE` 的固定请求在选址阶段按已安装 span 检查，并按内核优先级返回
+与空洞一致的 `EEXIST`（`MAP_FIXED_NOREPLACE` 且与 VMA 相交）或 `EINVAL`，让
+`vma_expandable()`/`check_brk_limits()` 等内部调用 fail-closed（否则 `mremap`
+原地扩展可以把普通 VMA 扩到隐藏页上并读取其内容）。未安装的 pad/段间空洞按
+普通空洞处理。非固定分配、stack/brk 和 `copy_vma` 仍保护整个预留窗口，避免
+普通 VMA 插入 owner 页之间。实现和残余边界见
+[固定 mmap 选址顺序去除](VMA_LESS_FIXED_MMAP_ORDERING.md)。
+mremap 的原地扩展和迁移选址也经过这些内核选址接口。
 除 `get_unmapped_area` / `__get_unmapped_area` 外，还检查并保护实际架构选址函数、
 可用的 shmem/THP/hugetlb 回调，避免只 hook 一个可能被 LTO 内联的分发函数。
 `mmap_region`（以及存在时的 `__mmap_region`）和 `copy_vma` 在实际创建/迁移 VMA

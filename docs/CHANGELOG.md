@@ -2,6 +2,27 @@
 
 [文档目录 / Documentation](README.md) · [发布产物 / Releases](https://github.com/AndroidReverser-Test/KCLF/releases)
 
+## 未发布 / Unreleased
+
+- 去除 manual+ghost 的选址特征（第一轮）：无效 `MAP_TYPE` 的非固定请求不再
+  触发 ghost 冲突，由 `do_mmap()` 返回普通空洞的 `EINVAL`；
+  `MAP_FIXED`/`MAP_FIXED_NOREPLACE` 只与已安装 PTE 的 extent 冲突，随机 pad
+  和段间空洞按普通空洞处理。已安装 leaf、非固定分配、stack/brk 和 `copy_vma`
+  的保护不变，未新增 VMA/文件/fd/线程/syscall。真机 App 自检在镜像驻留时
+  不再产生候选。见[选址特征去除](VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)。
+- 进一步把固定请求的判定整体移到 `mmap_region()`：`get_unmapped_area()` 不再
+  检查带有效 `MAP_TYPE` 的固定请求，先让 `do_mmap()` 完成 `NOREPLACE`、类型、
+  文件权限和文件操作检查。只写 fd、共享写只读 fd、`MAP_SHARED_VALIDATE` 等
+  在空洞上会失败的请求，在 ghost 已安装页上得到完全相同的错误码；只有
+  `MAP_PRIVATE|MAP_ANONYMOUS` 一类会在空洞上成功的固定请求仍返回 `EEXIST`。
+  非固定 hint、stack/brk、`copy_vma` 和窗口保护不变，未新增内核对象。
+- 修复 `vma_expandable()`/`check_brk_limits()` 的无效 `MAP_TYPE` 固定请求绕过：
+  `mremap` 原地扩展曾能把放在 pad 页上的普通 VMA 扩到已安装 leaf 上并读取隐藏
+  镜像（真机读到 ELF 头）。冲突时按 `do_mmap()` 的错误优先级返回与空洞一致的
+  `EEXIST`（`NOREPLACE` 且与 VMA 相交）或 `EINVAL`，内部校验 fail-closed，
+  不再泄漏镜像内容。
+  见[固定 mmap 选址顺序去除](VMA_LESS_FIXED_MMAP_ORDERING.md)。
+
 ## 1.7.1（2026-12-05 接续优化）
 
 - 页表权限修改和回收统一使用每 chunk 一次的内核 visitor，修复 KP 地址翻译器

@@ -18,6 +18,12 @@
 #define KCLF_GHOST_CHUNK_BYTES (1024UL * 1024UL)
 #define KCLF_GHOST_MAX_CHUNKS 192
 #define KCLF_GHOST_MAX_BYTES (192UL * 1024 * 1024)
+/* Embedded, never reallocated view of installed extents.  Guards run under the
+ * target's mmap lock; ghost_install publishes a span under the same lock, so a
+ * lock-free scan of this array is race-free.  Overflow (or a future install
+ * path that cannot add a span) falls back to the whole reservation. */
+#define KCLF_GHOST_SPANS 64 /* KE_PHNUM: at most one span per PT_LOAD */
+struct kclf_ghost_span { u64 start, end; };
 #ifndef KCLF_GHOST_TOTAL_BYTES
 #define KCLF_GHOST_TOTAL_BYTES (256UL * 1024 * 1024)
 #endif
@@ -41,6 +47,8 @@ struct kclf_ghost {
     int dead, unmapped, registered, detached;
     void *tlb;
     u64 notifier[32]; /* BTF-checked size and ops offset, including vendor ABI */
+    struct kclf_ghost_span spans[KCLF_GHOST_SPANS];
+    u32 nspan, span_overflow;
 };
 static struct kclf_ghost ghosts[KCLF_GHOST_SLOTS];
 static int ghost_lock, ghost_count, ghost_detached;
@@ -288,7 +296,7 @@ static u64 ghost_reserved_slot(struct mm_struct *mm, u64 npages)
             start = stop;
             continue;
         }
-        rc = ghost_conflict(mm, start, start + need, &next);
+        rc = ghost_conflict(mm, start, start + need, &next, 1);
         if (rc < 0) break;
         if (rc) { start = next; continue; }
         if (npages > KCLF_GHOST_SCAN_PAGES - scanned) break;
@@ -472,6 +480,12 @@ long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
             goto rollback;
         }
         __atomic_store_n(&ghost_verified, 1, __ATOMIC_RELEASE);
+    }
+    /* Publish the installed extent while the mmap write lock still excludes
+     * every guard reader.  Overflow keeps the saved whole-window fallback. */
+    if (!g->span_overflow) {
+        if (g->nspan == KCLF_GHOST_SPANS) g->span_overflow = 1;
+        else g->spans[g->nspan++] = (struct kclf_ghost_span){start, end};
     }
     kclf_mmap_write_unlock(g->mm);
     locked = 0;

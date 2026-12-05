@@ -2,6 +2,7 @@
 /* Runs only in the controller-owned native fixture with ghost=on required. */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,11 +13,137 @@
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
 #endif
+#ifndef MAP_SHARED_VALIDATE
+#define MAP_SHARED_VALIDATE 0x03
+#endif
 static volatile uint64_t sentinel = 0x6b636c666d656d31ULL;
 static uintptr_t code_page;
 static size_t page;
 static unsigned rounds = 64;
 static int backing_fd = -1;
+static int read_fd = -1, write_fd = -1;
+/* Errno produced by a request that do_mmap() rejects before it creates a VMA.
+ * The same request must produce the same errno on a ghost leaf: the reservation
+ * is invisible to address selection, and the VMA-creation guard is never
+ * reached. */
+static int hole_wo_private, hole_shared_write, hole_shared_validate;
+/* A one-page fixed probe; cleanup is only safe on a disposable hole.  A
+ * mapping over the live ghost image must never be unmapped: that would zap the
+ * image's PTEs while this constructor is executing from it. */
+static int fd_probe(uintptr_t at, int fd, int prot, int flags, int cleanup)
+{
+    void *p;
+    errno = 0;
+    p = mmap((void *)at, page, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
+    if (p == MAP_FAILED) return errno;
+    if (cleanup && munmap(p, page)) return -2;
+    return 0;
+}
+/* An ordinary hole must reject an invalid MAP_TYPE with EINVAL, accept the
+ * valid fixed NOREPLACE form, and produce the kernel's own file-permission
+ * error for requests that cannot create a mapping.  These results are sampled
+ * before the ghost probes so a kernel that orders the checks differently
+ * fails loudly. */
+static int calibrate_hole(void)
+{
+    void *range = mmap(NULL, 3 * page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    uintptr_t middle;
+    int valid = 0;
+    if (range == MAP_FAILED) return -1;
+    middle = (uintptr_t)range + page;
+    if (munmap((void *)middle, page)) goto out;
+    errno = 0;
+    void *bad = mmap((void *)middle, page, PROT_NONE,
+                     MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    valid = bad == MAP_FAILED && errno == EINVAL;
+    if (bad != MAP_FAILED) munmap(bad, page);
+    errno = 0;
+    void *good = mmap((void *)middle, page, PROT_NONE,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (good != MAP_FAILED) {
+        if (good != (void *)middle) valid = 0;
+        munmap(good, page);
+    } else {
+        valid = 0;
+    }
+    /* These requests are rejected by do_mmap() after address selection and
+     * before mmap_region().  The documented App probe is the write-only
+     * private mapping. */
+    hole_wo_private = fd_probe(middle, write_fd, PROT_NONE, MAP_PRIVATE, 1);
+    hole_shared_write = fd_probe(middle, read_fd, PROT_READ | PROT_WRITE, MAP_SHARED, 1);
+    hole_shared_validate = fd_probe(middle, read_fd, PROT_READ | PROT_WRITE,
+                                    MAP_SHARED_VALIDATE, 1);
+    valid = valid && hole_wo_private == EACCES && hole_shared_write == EACCES;
+out:
+    munmap(range, 3 * page);
+    return valid ? 0 : -1;
+}
+/* A ghost leaf must answer those do_mmap()-level rejections with exactly the
+ * errno an ordinary hole produced. */
+static int probe_rejected_requests(void)
+{
+    int failed = 0;
+    if (fd_probe(code_page, write_fd, PROT_NONE, MAP_PRIVATE, 0) != hole_wo_private) failed++;
+    if (fd_probe(code_page, read_fd, PROT_READ | PROT_WRITE, MAP_SHARED, 0) != hole_shared_write) failed++;
+    if (hole_shared_validate &&
+        fd_probe(code_page, read_fd, PROT_READ | PROT_WRITE, MAP_SHARED_VALIDATE, 0) != hole_shared_validate)
+        failed++;
+    return failed;
+}
+/* vma_expandable() and check_brk_limits() validate with MAP_FIXED but no
+ * MAP_TYPE.  Those selectors must refuse an installed leaf: otherwise a normal
+ * VMA can be grown over the hidden image and its present PTE becomes readable
+ * through that VMA. */
+static int probe_expand(void)
+{
+    int i;
+    for (i = 1; i <= 64; i++) {
+        uintptr_t at = code_page - (uintptr_t)i * page;
+        void *p, *q, *r;
+        p = mmap((void *)at, page, PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (p == MAP_FAILED) continue;
+        q = mmap((void *)(at + page), page, PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (q == MAP_FAILED) {
+            /* at is an uninstalled pad directly below an installed leaf. */
+            r = mremap(p, page, (size_t)(code_page - at) + page, 0);
+            if (r != MAP_FAILED) return -1; /* do not unmap: it covers the image */
+            if (munmap(p, page)) return -1;
+            return 0;
+        }
+        if (munmap(q, page) || munmap(p, page)) return -1;
+    }
+    return 0; /* no pad below an installed leaf in this direction */
+}
+/* The page below the payload's own text is normally the random pad or a
+ * segment hole: it belongs to the image reservation but has no PTE.  Both the
+ * fixed-NOREPLACE and fixed forms must succeed exactly like an ordinary hole,
+ * and the image must still be executable afterwards. */
+static int probe_uninstalled(void)
+{
+    uintptr_t at = 0;
+    int i, failed = 0;
+    void *p;
+    for (i = 1; i <= 64; i++) {
+        at = code_page - (uintptr_t)i * page;
+        errno = 0;
+        p = mmap((void *)at, page, PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (p == (void *)at) {
+            if (munmap(p, page)) failed++;
+            break;
+        }
+        if (!(p == MAP_FAILED && errno == EEXIST)) return -1;
+    }
+    if (i > 64) return -1;
+    errno = 0;
+    p = mmap((void *)at, page, PROT_NONE,
+             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (p != (void *)at) failed++;
+    if (p != MAP_FAILED && munmap(p, page)) failed++;
+    return failed;
+}
 static void *exercise(void *unused)
 {
     unsigned failed = 0;
@@ -36,7 +163,8 @@ static void *exercise(void *unused)
         *(volatile uint64_t *)p=sentinel;
         errno=0;
         void *fixed=mremap(p,page,page,MREMAP_MAYMOVE|MREMAP_FIXED,(void *)code_page);
-        if(fixed!=MAP_FAILED || errno!=ENOMEM || *(volatile uint64_t *)p!=sentinel) failed++;
+        if(fixed!=MAP_FAILED || (errno!=ENOMEM && errno!=EINVAL) ||
+           *(volatile uint64_t *)p!=sentinel) failed++;
         STEP("mremap");
         void *q=mremap(p,page,2*page,MREMAP_MAYMOVE);
         if(q==MAP_FAILED) { failed++; munmap(p,page); }
@@ -46,7 +174,15 @@ static void *exercise(void *unused)
             if(munmap(q,2*page)) failed++;
         }
         errno=0;
+        STEP("fd-rejected");
+        /* do_mmap()-level rejections must be identical on a ghost leaf and on
+         * an ordinary hole; the address-selection guard must not answer first. */
+        if (probe_rejected_requests()) failed++;
+        errno=0;
         STEP("noreplace");
+        /* A valid fixed request that would create a VMA is stopped at final
+         * admission.  That residual needs the address and keeps the kernel's
+         * NOREPLACE collision errno. */
         p=mmap((void *)code_page,page,PROT_READ|PROT_WRITE,
                MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
         if(p!=MAP_FAILED || errno!=EEXIST) failed++;
@@ -54,7 +190,15 @@ static void *exercise(void *unused)
         STEP("fixed");
         p=mmap((void *)code_page,page,PROT_READ|PROT_WRITE,
                MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED,-1,0);
-        if(p!=MAP_FAILED || errno!=ENOMEM) failed++;
+        if(p!=MAP_FAILED || errno!=EEXIST) failed++;
+        /* An invalid MAP_TYPE over an owned ghost page must look exactly like
+         * an ordinary hole: do_mmap() selects the address and then returns
+         * EINVAL before any mapping exists. */
+        errno=0;
+        STEP("vma-less-type");
+        p=mmap((void *)code_page,page,PROT_NONE,
+               MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
+        if(p!=MAP_FAILED || errno!=EINVAL) failed++;
         if(sentinel!=0x6b636c666d656d31ULL) failed++;
         /* There is no VMA to unmap at the payload; this must not free a shared
          * intermediate table or remove the ghost PTEs. */
@@ -73,6 +217,28 @@ __attribute__((constructor)) static void memory_checks(void)
     page=(size_t)sysconf(_SC_PAGESIZE);code_page=(uintptr_t)memory_checks & ~(page-1);
     backing_fd=(int)syscall(__NR_memfd_create,"kclf-memory-test",1);
     if(backing_fd<0 || ftruncate(backing_fd,2*page)) failed++;
+    {
+        /* Three independent opens of one disposable file: a write-only fd, a
+         * read-only fd, and the read-write backing for the relocation tests.
+         * Avoid /proc/self/fd, whose reopen is filtered in some sandboxes. */
+        const char *dir=getenv("KCLF_TLS_DIR");
+        char path[256];
+        int rw;
+        if(!dir) dir="/data/local/tmp";
+        snprintf(path,sizeof(path),"%s/fdprobe-%d",dir,getpid());
+        rw=open(path,O_CREAT|O_RDWR|O_CLOEXEC,0600);
+        if(rw>=0) {
+            read_fd=open(path,O_RDONLY|O_CLOEXEC);
+            write_fd=open(path,O_WRONLY|O_CLOEXEC);
+            unlink(path);
+            close(rw);
+        }
+        if(read_fd<0 || write_fd<0) failed++;
+    }
+    if(calibrate_hole()) { dprintf(2,"hole calibration failed\n"); failed++; }
+    if(probe_uninstalled()) { dprintf(2,"uninstalled-page probe failed\n"); failed++; }
+    if(probe_expand()) { dprintf(2,"mremap expansion probe failed\n"); failed++; }
+    if(sentinel!=0x6b636c666d656d31ULL) failed++;
     dprintf(2,"constructor threads=%u rounds=%u\n",n,rounds);
     for(unsigned i=0;i<n;i++) {
         if(pthread_create(&threads[created],NULL,exercise,(void *)(uintptr_t)i)) failed++;
@@ -83,6 +249,8 @@ __attribute__((constructor)) static void memory_checks(void)
         if(pthread_join(threads[i],&result)) failed++;
         else failed+=(unsigned)(uintptr_t)result;
     }
+    if(read_fd>=0) close(read_fd);
+    if(write_fd>=0) close(write_fd);
     if(backing_fd>=0) close(backing_fd);
     char name[256];const char *dir=getenv("KCLF_TLS_DIR");
     if(!dir) return;

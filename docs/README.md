@@ -12,6 +12,8 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 | [2026-12-05 内存优化](MEMORY_OPTIMIZATION_2026-12-05.md) | G01–G10 修复、并发故障定位、当前产物及兼容性验证边界 |
 | [编译与使用 / Build and use](USAGE.md) | 工具链、测试 App、控制命令、路径要求、清理与卸载 / Toolchains, app, commands, paths and cleanup |
 | [VMA-less 映射 / VMA-less mapping](VMA_LESS_MAPPING.md) | 默认后端：分块分配、MM guards、notifier、配额与回收 / Default backend: allocation, MM guards, lifetime and reclamation |
+| [VMA-less 选址特征去除 / Address feature removal](VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) | manual+ghost 的无效类型与未安装页冲突加固、残余边界和真机证据 / Invalid-type and untouched-page conflict hardening, residual limits and device evidence |
+| [固定 mmap 选址顺序去除 / Fixed mmap guard ordering](VMA_LESS_FIXED_MMAP_ORDERING.md) | 固定请求后移到 `mmap_region`：只写 fd/共享写等早期失败与空洞一致、行为矩阵和真机证据 / Deferred fixed-request guard, probe matrix and device evidence |
 | [实现说明 / Implementation](IMPLEMENTATION.md) | 执行模型、状态机、ELF/TLS、内核适配及能力边界 / Execution, states, ELF/TLS, kernel compatibility and limits |
 | [映射布局设计 / Mapping layout](MAPPING_LAYOUT_DESIGN.md) | 旧默认：manual + tmp/shmem 的系统映射包络（现为回落路径）/ Former default system mapping envelope, now the fallback layout |
 | [TLS 测试 / TLS testing](TLS_TESTING.md) | 主机与设备回归步骤 / Host and device regression instructions |

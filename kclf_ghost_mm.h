@@ -3,7 +3,10 @@
  * mmu_notifier_register holds mm_count until unregister. release runs before
  * exit_mmap can free page tables. No struct layout is inferred from kver.
  * get_unmapped_area/stack/brk guards keep kernel VMA ownership disjoint, and
- * free_pgd_range excludes live ghost windows from page-table reclamation. */
+ * free_pgd_range excludes live ghost windows from page-table reclamation.
+ * Fixed mmap requests are not touched during address selection: they must
+ * reach do_mmap()'s own permission/type checks unchanged and are stopped only
+ * at mmap_region(), right before a VMA would be created. */
 static int ghost_mm_users_off, ghost_vma_mm_off;
 static int ghost_notifier_ops_off, ghost_tlb_mm_off, ghost_tlb_size, ghost_tlb_old;
 static u64 ghost_notifier_ops[32];
@@ -66,7 +69,30 @@ static int ghost_mm_present(struct mm_struct *mm)
             __atomic_load_n(&ghosts[i].mm, __ATOMIC_ACQUIRE) == mm) return 1;
     return 0;
 }
-static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next)
+/* Linux uapi/mman.h values, kept local to avoid pulling user ABI headers into
+ * the KPM.  MAP_TYPE must be one of these three; do_mmap() rejects every other
+ * value with EINVAL after address selection, without creating a mapping. */
+#define GHOST_MAP_TYPE_MASK 0xfUL
+#define GHOST_MAP_SHARED 0x1UL
+#define GHOST_MAP_PRIVATE 0x2UL
+#define GHOST_MAP_SHARED_VALIDATE 0x3UL
+#define GHOST_MAP_FIXED 0x10UL
+#define GHOST_MAP_FIXED_NOREPLACE 0x100000UL
+static int ghost_mmap_type_ok(u64 flags)
+{
+    u64 type = flags & GHOST_MAP_TYPE_MASK;
+    return type == GHOST_MAP_SHARED || type == GHOST_MAP_PRIVATE ||
+           type == GHOST_MAP_SHARED_VALIDATE;
+}
+/* `whole' also treats the untouched padding and segment holes of a reservation
+ * as owned.  Internal placement needs that to keep two reservations disjoint,
+ * and ordinary (non-fixed) allocation must never place a VMA between owned
+ * leaves.  Explicit MAP_FIXED/MAP_FIXED_NOREPLACE requests use owned leaves
+ * only: an uninstalled page inside a reservation must behave like an ordinary
+ * hole, while an installed leaf still refuses to be replaced.  Fixed requests
+ * are checked exclusively by ghost_mmap_before(): address selection must not
+ * reveal ownership before do_mmap() has validated the request. */
+static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next, int whole)
 {
     unsigned long irq;
     int i, found = 0;
@@ -75,30 +101,93 @@ static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next)
     for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
         struct kclf_ghost *g = &ghosts[i];
         u64 ge;
+        u32 k;
         if (!__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) || g->mm != mm ||
             __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE) || !g->npages) continue;
-        ge = g->vaddr + g->npages * ghost_page();
-        if (start < ge && g->vaddr < end) {
-            if (next && *next < ge) *next = ge;
-            found = 1;
+        if (whole || g->span_overflow) {
+            ge = g->vaddr + g->npages * ghost_page();
+            if (start < ge && g->vaddr < end) {
+                if (next && *next < ge) *next = ge;
+                found = 1;
+            }
+            continue;
+        }
+        for (k = 0; k < g->nspan; k++) {
+            ge = g->spans[k].end;
+            if (start < ge && g->spans[k].start < end) {
+                if (next && *next < ge) *next = ge;
+                found = 1;
+            }
         }
     }
     ghost_lock_drop(irq);
     return found;
 }
+/* True when a real VMA intersects [start,end).  do_mmap() runs this check for
+ * MAP_FIXED_NOREPLACE before MAP_TYPE validation, so a ghost conflict must
+ * reproduce the same error priority: EEXIST when a VMA also overlaps the
+ * request, EINVAL (the kernel's invalid-type error) otherwise. */
+static int ghost_vma_overlap(struct mm_struct *mm, u64 start, u64 end)
+{
+    struct vm_area_struct *prev = 0;
+    struct vm_area_struct *v = kclf_ks.find_vma_prev(mm, start, &prev);
+    return v && kclf_vma_start(v) < end;
+}
+/* Address selection must stay invisible for every fixed request do_mmap() can
+ * still reject.  The architecture/file selector runs before the kernel's own
+ * MAP_FIXED_NOREPLACE check and before MAP_TYPE, file-permission and
+ * file-operation validation.  Returning a ghost-specific error here turns a
+ * request that would fail with EINVAL, EACCES, EOPNOTSUPP or ENODEV on any
+ * ordinary hole into an EEXIST on a reservation, which is the address-free
+ * signal an ordinary App uses to find VMA-less pages.
+ *
+ * Fixed requests with a valid MAP_TYPE are therefore left completely
+ * untouched here and are stopped by ghost_mmap_before() only after do_mmap()
+ * accepted them and is about to create a VMA.
+ *
+ * An invalid MAP_TYPE normally reaches do_mmap()'s EINVAL untouched.  A fixed
+ * request still has to be checked against installed leaves, because the same
+ * flag shape (MAP_FIXED without MAP_TYPE) is used by vma_expandable() and
+ * check_brk_limits(), which do not go through mmap_region(): letting them pass
+ * would let mremap grow an ordinary VMA over the hidden image and read it.
+ * The answer mirrors the kernel's priority: MAP_FIXED_NOREPLACE over a VMA
+ * yields EEXIST, everything else yields EINVAL.  Both are exactly what the
+ * same request produces on an ordinary hole, so no new signal is introduced,
+ * while the internal selectors fail closed.
+ *
+ * Non-fixed allocation still has to avoid the whole reservation: the kernel
+ * chooses that address, and a VMA between owned leaves would break the
+ * page-table ownership model.  Retain the original arguments and retry the
+ * original selector with a hint after the window; the kernel revalidates it. */
 static void ghost_area_after(hook_fargs6_t *a, void *abi)
 {
     struct mm_struct *mm;
-    u64 addr = a->ret, len = a->arg2;
+    u64 addr = a->ret, len = a->arg2, flags = a->arg4;
+    int fixed = !!(flags & (GHOST_MAP_FIXED | GHOST_MAP_FIXED_NOREPLACE));
     int rc, retry;
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || addr >= (u64)-4095 || !len) return;
+    if (!ghost_mmap_type_ok(flags)) {
+        /* A non-fixed invalid-type request is rejected by do_mmap() with
+         * EINVAL regardless of address; leave the hint alone. */
+        if (!fixed) return;
+        mm = kclf_task_mm(current);
+        if (!mm || addr > ~0UL - len) return;
+        if (!ghost_conflict(mm, addr, addr + len, 0, 0)) return;
+        if ((flags & GHOST_MAP_FIXED_NOREPLACE) &&
+            ghost_vma_overlap(mm, addr, addr + len))
+            a->ret = (u64)(long)-EEXIST;
+        else
+            a->ret = (u64)(long)-EINVAL;
+        return;
+    }
+    if (fixed) return;
     mm = kclf_task_mm(current);
     if (!mm || addr > ~0UL - len) return;
     for (retry = 0; retry <= KCLF_GHOST_SLOTS; retry++) {
         u64 next = addr;
-        rc = ghost_conflict(mm, addr, addr + len, &next);
+        rc = ghost_conflict(mm, addr, addr + len, &next, 1);
         if (!rc) { a->ret = addr; return; }
-        if (rc < 0 || (a->arg4 & (0x10UL | 0x100000UL))) break;
+        if (rc < 0) break;
         /* Retain every original argument, including vm_flags on new kernels.
          * The kernel validates the new hint against VMAs and address limits. */
         if ((unsigned long)abi == 6) {
@@ -113,7 +202,7 @@ static void ghost_area_after(hook_fargs6_t *a, void *abi)
         if (addr >= (u64)-4095) { a->ret = addr; return; }
         if (addr > ~0UL - len) break;
     }
-    a->ret = (u64)(long)(rc < 0 ? rc : ((a->arg4 & 0x100000UL) ? -EEXIST : -ENOMEM));
+    a->ret = (u64)(long)(rc < 0 ? rc : -ENOMEM);
 }
 static void ghost_stack_before(hook_fargs2_t *a, void *unused)
 {
@@ -126,7 +215,7 @@ static void ghost_stack_before(hook_fargs2_t *a, void *unused)
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     end = kclf_vma_start(vma);
     if (start >= end) return;
-    rc = ghost_conflict(mm, start, end, 0);
+    rc = ghost_conflict(mm, start, end, 0, 1);
     if (rc) { a->skip_origin = 1; a->ret = (u64)(long)(rc < 0 ? rc : -ENOMEM); }
 }
 static void ghost_brk_before(hook_fargs5_t *a, void *unused)
@@ -139,19 +228,29 @@ static void ghost_brk_before(hook_fargs5_t *a, void *unused)
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !len) return;
     mm = kclf_task_mm(current);
     if (!mm || addr > ~0UL - len) return;
-    rc = ghost_conflict(mm, addr, addr + len, 0);
+    rc = ghost_conflict(mm, addr, addr + len, 0, 1);
     if (rc) { a->skip_origin = 1; a->ret = (u64)(long)(rc < 0 ? rc : -ENOMEM); }
 }
-/* Final admission checks also cover a file driver's private get_unmapped_area
- * callback. Never create/merge a VMA over backing owned by this allocator. */
+/* Final admission check and the only guard for valid fixed requests.  do_mmap()
+ * has already performed its MAP_FIXED_NOREPLACE conflict check, MAP_TYPE check,
+ * file-permission checks and file-operation checks, and is now about to
+ * unmap/create a VMA.  Refuse before anything is modified, so an installed
+ * leaf is never replaced and an uninstalled page inside the window remains a
+ * normal hole.  EEXIST matches what the kernel reports when a
+ * MAP_FIXED_NOREPLACE request collides with a real VMA; the reservation has no
+ * VMA, so only the installed leaves and this late check can produce it.  It
+ * also keeps every request that do_mmap() rejects earlier (EINVAL, EACCES,
+ * EOPNOTSUPP, ENODEV) free of ghost-specific errors, because this hook is
+ * never reached for them.  Covers a file driver's private get_unmapped_area
+ * callback as well. */
 static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
 {
     u64 start = a->arg1, len = a->arg2;
     int rc;
     (void)unused;
     if (!len || start > ~0UL - len) return;
-    rc = ghost_conflict(kclf_task_mm(current), start, start + len, 0);
-    if (rc) { a->skip_origin = 1; a->ret = (u64)(long)-ENOMEM; }
+    rc = ghost_conflict(kclf_task_mm(current), start, start + len, 0, 0);
+    if (rc) { a->skip_origin = 1; a->ret = (u64)(long)-EEXIST; }
 }
 static void ghost_copy_before(hook_fargs5_t *a, void *unused)
 {
@@ -162,7 +261,7 @@ static void ghost_copy_before(hook_fargs5_t *a, void *unused)
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !len || start > ~0UL - len) return;
     vma = *(struct vm_area_struct **)a->arg0;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
-    if (ghost_conflict(mm, start, start + len, 0)) { a->skip_origin = 1; a->ret = 0; }
+    if (ghost_conflict(mm, start, start + len, 0, 1)) { a->skip_origin = 1; a->ret = 0; }
 }
 /* The kernel rounds free_pgd_range down to table boundaries. Ghost windows
  * must act as floor/ceiling constraints, even just OUTSIDE [addr,end). */

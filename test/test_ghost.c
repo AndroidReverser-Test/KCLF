@@ -9,6 +9,8 @@ struct table { struct mm_struct *mm; u64 base; u64 *ptes; } tables[128];
 struct allocation { void *p; size_t n; int backing; } allocations[2048];
 static int nalloc, alloc_step, alloc_fail, apply_step, apply_fail, apply_calls;
 static int flushes, dirty_tlb, hooks, hook_calls, hook_fail, old_cb, old_tlb, clean_tables;
+static int area_calls;
+static unsigned long area_flags;
 static u64 last_flush_pages;
 static unsigned char *btf_data;
 static size_t btf_size;
@@ -147,7 +149,8 @@ static unsigned long host_area_new(void *file, unsigned long hint, unsigned long
                                     unsigned long off, unsigned long flags, unsigned long vmflags)
 {
     assert(file == (void *)0x1234 && hint && len == (unsigned long)kclf_page_size);
-    assert(off == 17 && !flags && vmflags == 0xabcdef);
+    assert(off == 17 && flags == area_flags && vmflags == 0xabcdef);
+    area_calls++;
     return hint;
 }
 static unsigned long host_area_old(void *file, unsigned long hint, unsigned long len,
@@ -245,7 +248,8 @@ static void exercise(int page, int old)
     assert(kclf_ghost_access(g->vaddr-1,dst,2,0) == -EFAULT);
     other=m; other.pgd=(u64)&other; host_current=&other;
     ghost_lock=1;
-    assert(!ghost_conflict(&other,g->vaddr,g->vaddr+page,NULL));
+    assert(!ghost_conflict(&other,g->vaddr,g->vaddr+page,NULL,0));
+    assert(!ghost_conflict(&other,g->vaddr,g->vaddr+page,NULL,1));
     ghost_lock=0;
     assert(!kclf_ghost_access(g->vaddr,dst,1,0));
     assert(!kclf_ghost_reserve(&other,0,1,&h) && h->vaddr==g->vaddr);
@@ -329,16 +333,73 @@ static void exercise(int page, int old)
     assert(!kclf_ghost_release(g)); drained(&m);
     m.nvma=0; assert(!kclf_ghost_reserve(&m,0,4,&g));
     assert(!kclf_ghost_install(g,0,4,3));
+    assert(ghost_conflict(&m,g->vaddr,g->vaddr+page,NULL,0)==1);
+    assert(ghost_conflict(&m,g->vaddr,g->vaddr+page,NULL,1)==1);
     for (unsigned abi=5;abi<=6;abi++) {
+        area_flags=GHOST_MAP_PRIVATE; area_calls=0;
         hook_fargs6_t hint={.ret=g->vaddr,.arg0=0x1234,.arg1=g->vaddr,.arg2=page,
-            .arg3=17,.arg4=0,.arg5=0xabcdef,.origin=abi==6?(void *)host_area_new:(void *)host_area_old};
+            .arg3=17,.arg4=GHOST_MAP_PRIVATE,.arg5=0xabcdef,
+            .origin=abi==6?(void *)host_area_new:(void *)host_area_old};
         ghost_area_after(&hint,(void *)(unsigned long)abi);
         assert(hint.ret==g->vaddr+4*page); /* ordinary hint relocates, all ABI arguments survive */
+        assert(area_calls);
     }
-    hook_fargs5_t a={.ret=g->vaddr,.arg2=page,.arg4=0x100000};
-    ghost_area_after(&a,NULL); assert((long)a.ret==-EEXIST);
+    area_flags=0; area_calls=0;
+    hook_fargs5_t a={.ret=g->vaddr,.arg2=page,.arg4=GHOST_MAP_FIXED_NOREPLACE};
+    ghost_area_after(&a,NULL);
+    /* do_mmap() returns EINVAL for an invalid MAP_TYPE; an installed leaf must
+     * answer EINVAL too, not a ghost EEXIST.  vma_expandable() and
+     * check_brk_limits() use the same shape and must be refused. */
+    assert((long)a.ret==-EINVAL && !area_calls);
+    /* do_mmap()'s NOREPLACE check runs before the MAP_TYPE check: a VMA over
+     * the same range must keep EEXIST, while a plain MAP_FIXED invalid-type
+     * request stays EINVAL.  This preserves the hole's error priority. */
+    m.vma[0]=(struct vm_area_struct){g->vaddr,g->vaddr+page,&m}; m.nvma=1;
+    a=(hook_fargs5_t){.ret=g->vaddr,.arg2=page,.arg4=GHOST_MAP_FIXED_NOREPLACE};
+    ghost_area_after(&a,NULL); assert((long)a.ret==-EEXIST && !area_calls);
+    a=(hook_fargs5_t){.ret=g->vaddr,.arg2=page,.arg4=GHOST_MAP_FIXED};
+    ghost_area_after(&a,NULL); assert((long)a.ret==-EINVAL && !area_calls);
+    m.nvma=0;
+    a=(hook_fargs5_t){.ret=g->vaddr,.arg2=page,
+        .arg4=GHOST_MAP_FIXED_NOREPLACE|GHOST_MAP_PRIVATE,.origin=(void *)host_area_new};
+    ghost_area_after(&a,NULL);
+    /* Address selection must not observe the reservation: the kernel's own
+     * do_mmap() checks run first and may still reject this request. */
+    assert(a.ret==g->vaddr && !area_calls);
     a=(hook_fargs5_t){.arg1=g->vaddr,.arg2=page};
-    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
+    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    /* Uninstalled padding and segment holes carry no PTE and must not collide
+     * with a user mapping; only the whole-window internal view sees them. */
+    assert(!kclf_ghost_reserve(&m,0,8,&h));
+    assert(!kclf_ghost_install(h,0,4,3));
+    assert(!ghost_conflict(&m,h->vaddr+6*page,h->vaddr+7*page,NULL,0));
+    assert(ghost_conflict(&m,h->vaddr+6*page,h->vaddr+7*page,NULL,1));
+    area_flags=0; area_calls=0;
+    a=(hook_fargs5_t){.ret=h->vaddr+6*page,.arg2=page,
+        .arg4=GHOST_MAP_FIXED_NOREPLACE|GHOST_MAP_PRIVATE,.origin=(void *)host_area_new};
+    ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+6*page && !area_calls);
+    a=(hook_fargs5_t){.ret=h->vaddr+6*page,.arg2=page,.arg4=GHOST_MAP_FIXED_NOREPLACE};
+    ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+6*page && !area_calls);
+    a=(hook_fargs5_t){.ret=h->vaddr+page,.arg2=page,
+        .arg4=GHOST_MAP_FIXED_NOREPLACE|GHOST_MAP_PRIVATE,.origin=(void *)host_area_new};
+    ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+page && !area_calls);
+    a=(hook_fargs5_t){.ret=h->vaddr+page,.arg2=page,.arg4=GHOST_MAP_FIXED_NOREPLACE};
+    ghost_area_after(&a,NULL); assert((long)a.ret==-EINVAL && !area_calls);
+    a=(hook_fargs5_t){.arg1=h->vaddr+page,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    /* A non-fixed hint still sees the whole reservation: the kernel must not
+     * place an ordinary VMA between owned leaves. */
+    area_flags=GHOST_MAP_PRIVATE; area_calls=0;
+    a=(hook_fargs5_t){.ret=h->vaddr+6*page,.arg0=0x1234,.arg1=h->vaddr+6*page,
+        .arg2=page,.arg3=17,.arg4=GHOST_MAP_PRIVATE,.origin=(void *)host_area_old};
+    ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+8*page && area_calls);
+    a=(hook_fargs5_t){.arg1=h->vaddr+6*page,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
+    a=(hook_fargs5_t){.arg1=h->vaddr+page,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    assert(!kclf_ghost_release(h));
+    a=(hook_fargs5_t){.arg1=g->vaddr,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
     a=(hook_fargs5_t){.arg1=g->vaddr+4*page,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
     struct vm_area_struct source={g->vaddr-2*page,g->vaddr-page,&m}, *sp=&source;
@@ -353,6 +414,14 @@ static void exercise(int page, int old)
     ghost_stack_before(&a,NULL); assert(a.skip_origin);
     assert(!kclf_ghost_discard(g)); ghost_reap(); assert(ghost_bytes); /* shared mm still live */
     m.users=0; ghost_mm_release(g->notifier,&m); ghost_reap(); m.users=1; drained(&m);
+
+    /* Span overflow is conservative: the reservation falls back to the whole
+     * window instead of silently losing an installed extent. */
+    setup(&m,page,old); assert(!kclf_ghost_reserve(&m,0,(KCLF_GHOST_SPANS+1)*2,&g));
+    for (unsigned i=0;i<=KCLF_GHOST_SPANS;i++) assert(!kclf_ghost_install(g,i*2,1,3));
+    assert(g->span_overflow && g->nspan==KCLF_GHOST_SPANS);
+    assert(ghost_conflict(&m,g->vaddr+page,g->vaddr+2*page,NULL,0)==1);
+    assert(!kclf_ghost_release(g)); drained(&m);
     printf("ghost allocator page=%d callback=%s gather=%s: PASS\n",page,old?"old":"new",old?"old":"new");
 }
 int main(int argc, char **argv)
