@@ -118,6 +118,28 @@ static struct vm_area_struct *host_vma_prev(struct mm_struct *m, unsigned long v
 }
 static struct vm_area_struct *kclf_find_vma(struct mm_struct *m, u64 va)
 { struct vm_area_struct *prev; return host_vma_prev(m, va, &prev); }
+/* Test double for the rollback path: remove the simulated kernel VMA and zap
+ * the PTEs its unmap would clear.  The real kernel holds the mmap write lock. */
+static int host_do_munmap(struct mm_struct *m, unsigned long start, unsigned long len, void *uf)
+{
+    int n = 0;
+    (void)uf;
+    for (int i = 0; i < m->nvma; i++) {
+        u64 lo, hi;
+        struct vm_area_struct v = m->vma[i];
+        if (v.end <= start || v.start >= start + len) { m->vma[n++] = v; continue; }
+        lo = v.start > start ? v.start : start;
+        hi = v.end < start + len ? v.end : start + len;
+        for (u64 a = lo; a < hi; a += kclf_page_size) {
+            u64 *p = host_leaf_pte(m->pgd, a);
+            if (p && *p) { *p = 0; dirty_tlb = 1; }
+        }
+    }
+    m->nvma = n;
+    if (dirty_tlb) ghost_host_flush(start, 1);
+    return 0;
+}
+static void host_unmap_page_range(void) {}
 static int host_may_expand(struct mm_struct *m, unsigned long flags, unsigned long npages)
 { (void)flags; (void)npages; assert(m == host_current); return !host_expand_fail; }
 static int host_register(void *n, struct mm_struct *m) { (void)n; assert(m->users); m->count++; return 0; }
@@ -191,6 +213,8 @@ static unsigned long kclf_lookup(const char *name)
     SYM("mmu_notifier_register", host_register); SYM("mmu_notifier_unregister", host_unregister);
     SYM("vmalloc_to_pfn", host_pfn); SYM("free_pgd_range", host_free_pgd);
     SYM("tlb_gather_mmu", host_gather); SYM("tlb_finish_mmu", host_finish);
+    SYM("do_munmap", host_do_munmap); SYM("unmap_page_range", host_unmap_page_range);
+    SYM("may_expand_vm", host_may_expand);
 #undef SYM
     return 0x1000;
 }
@@ -207,8 +231,9 @@ static void setup(struct mm_struct *m, int page, int old)
     ghost_mm_users_off = offsetof(struct mm_struct, users);
     ghost_vma_mm_off = offsetof(struct vm_area_struct, mm);
     ghost_notifier_ops_off = ghost_tlb_mm_off = 0; ghost_tlb_size = 128;
-    ghost_file_mapping_off = ghost_mapping_writable_off = 0;
+    ghost_do_munmap = host_do_munmap; ghost_defer = 1;
     ghost_may_expand_vm = host_may_expand; host_expand_fail = 0;
+    ghost_unmap_hook = host_unmap_page_range; ghost_unmap_hooked = 1;
     ghost_notifier_register = host_register; ghost_notifier_unregister = host_unregister;
     ghost_vmalloc_to_pfn = host_pfn; ghost_free_pgd = host_free_pgd;
     ghost_tlb_gather = host_gather; ghost_tlb_finish = host_finish;
@@ -373,50 +398,81 @@ static void exercise(int page, int old)
     /* Address selection must not observe the reservation: the kernel's own
      * do_mmap() checks run first and may still reject this request. */
     assert(a.ret==g->vaddr && !area_calls);
-    /* The admission hook must reproduce the failures mmap_region() performs
-     * before do_mas_munmap(): a write-sealed shared mapping is EPERM and an
-     * exhausted RLIMIT_AS/RLIMIT_DATA is ENOMEM, exactly as on a hole.  These
-     * pins are what an address-free fixed request otherwise turns into EEXIST. */
+    /* The admission hook defers a conflicting file request without an
+     * ordinary VMA to the kernel: every rejection is the kernel's own answer
+     * and a successful request is rolled back to EEXIST. */
     {
         hook_fargs6_t m6;
-        struct host_address_space as={.writable=-1};
-        struct host_file f={.mapping=&as};
-        m6=(hook_fargs6_t){.arg0=(u64)&f,.arg1=g->vaddr,.arg2=page,.arg3=GHOST_VM_SHARED};
-        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-EPERM);
-        as.writable=0;
-        m6=(hook_fargs6_t){.arg0=(u64)&f,.arg1=g->vaddr,.arg2=page,.arg3=GHOST_VM_SHARED};
-        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-EEXIST);
-        host_expand_fail=1;
-        m6=(hook_fargs6_t){.arg1=g->vaddr,.arg2=page};
-        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-ENOMEM);
-        host_expand_fail=0;
-        m6=(hook_fargs6_t){.arg1=g->vaddr,.arg2=page};
-        ghost_mmap_before(&m6,NULL); assert(m6.skip_origin && (long)m6.ret==-EEXIST);
-        /* The fallback subtracts only the VMA pages that intersect the
-         * request, matching count_vma_pages_range(). */
-        m.vma[0]=(struct vm_area_struct){g->vaddr+2*page,g->vaddr+6*page,&m}; m.nvma=1;
-        assert(ghost_vma_pages(&m,g->vaddr,g->vaddr+4*page)==2);
-        m.nvma=0;
+        u64 fake_file = 0x1234;
+        u64 *gp = pgtable_entry(m.pgd, g->vaddr);
+        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
+        m6.local.data[7] = 0xdead; /* stale frame content must be overwritten */
+        ghost_mmap_before(&m6, NULL);
+        assert(!m6.skip_origin && m6.local.data[7] == GHOST_ADMIT_MAGIC);
+        assert(m6.local.data[1] == g->vaddr && m6.local.data[2] == (u64)page);
+        assert(m6.arg3 & GHOST_VM_MIXEDMAP);
+        /* A kernel rejection after the fresh VMA's cleanup zap must not lose
+         * the leaf; the PTE is reinstated and the kernel errno preserved. */
+        assert(gp && *gp == g->chunk[0].leaf[0].value);
+        *gp = 0;
+        m6.ret = (u64)(long)-EINVAL;
+        kclf_mmap_write_lock(&m);
+        ghost_mmap_after(&m6, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert((long)m6.ret == -EINVAL && m6.local.data[7] == 0);
+        gp = pgtable_entry(m.pgd, g->vaddr);
+        assert(gp && *gp == g->chunk[0].leaf[0].value);
+        /* A kernel success is removed again through do_munmap() and answers
+         * EEXIST; the leaf survives the rollback's unmap. */
+        *gp = 0;
+        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page, .ret=g->vaddr};
+        ghost_mmap_before(&m6, NULL);
+        assert(!m6.skip_origin && m6.local.data[7] == GHOST_ADMIT_MAGIC);
+        /* The kernel links the VMA between the before/after hooks. */
+        m.vma[0] = (struct vm_area_struct){g->vaddr, g->vaddr + page, &m}; m.nvma = 1;
+        kclf_mmap_write_lock(&m);
+        ghost_mmap_after(&m6, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert((long)m6.ret == -EEXIST && m.nvma == 0);
+        gp = pgtable_entry(m.pgd, g->vaddr);
+        assert(gp && *gp == g->chunk[0].leaf[0].value);
+        /* A range that still contains an ordinary VMA keeps the synchronous
+         * refusal: it is not a maps hole and must not be unmapped first. */
+        m.vma[0] = (struct vm_area_struct){g->vaddr, g->vaddr + page, &m}; m.nvma = 1;
+        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
+        ghost_mmap_before(&m6, NULL);
+        assert(m6.skip_origin && (long)m6.ret == -EEXIST && !m6.local.data[7]);
+        m.nvma = 0;
+        /* Anonymous requests do not call a file handler and keep the old
+         * answer; the RLIMIT failure is still reproduced as ENOMEM. */
+        m6 = (hook_fargs6_t){.arg1=g->vaddr, .arg2=page};
+        ghost_mmap_before(&m6, NULL);
+        assert(m6.skip_origin && (long)m6.ret == -EEXIST && !m6.local.data[7]);
+        host_expand_fail = 1;
+        m6 = (hook_fargs6_t){.arg1=g->vaddr, .arg2=page};
+        ghost_mmap_before(&m6, NULL);
+        assert(m6.skip_origin && (long)m6.ret == -ENOMEM);
+        host_expand_fail = 0;
+        /* Without the rollback symbols the old synchronous answer is kept. */
+        ghost_defer = 0;
+        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
+        ghost_mmap_before(&m6, NULL);
+        assert(m6.skip_origin && (long)m6.ret == -EEXIST);
+        ghost_defer = 1;
+        /* unmap_page_range() repair runs inside the kernel's cleanup, before
+         * the gather's TLB flush. */
+        *pgtable_entry(m.pgd, g->vaddr) = 0;
+        {
+            struct vm_area_struct v = {g->vaddr, g->vaddr + page, &m};
+            hook_fargs5_t u = {.arg1=(u64)&v, .arg2=g->vaddr, .arg3=g->vaddr+page};
+            kclf_mmap_write_lock(&m);
+            ghost_unmap_after(&u, NULL);
+            kclf_mmap_write_unlock(&m);
+        }
+        assert(pgtable_entry(m.pgd, g->vaddr));
     }
-    {
-        /* shmem_inode_info has seals before vfs_inode in the validated
-         * layout; the helper must subtract the embedded inode offset. */
-        int fake_fops;
-        struct host_shmem { u32 seals; u32 pad; char inode[8]; } sh;
-        struct host_shmem_file { void *op; void *inode; } fh;
-        memset(&sh,0,sizeof(sh));
-        sh.seals=GHOST_F_SEAL_FUTURE_WRITE;
-        fh=(typeof(fh)){.op=&fake_fops,.inode=sh.inode};
-        ghost_shmem_fops=&fake_fops;
-        ghost_file_op_off=0; ghost_file_inode_off=8;
-        ghost_shmem_seals_off=0; ghost_shmem_inode_off=8;
-        assert(ghost_shmem_future_write(&fh,GHOST_VM_SHARED|GHOST_VM_WRITE));
-        assert(!ghost_shmem_future_write(&fh,GHOST_VM_SHARED));
-        assert(!ghost_shmem_future_write(&fh,GHOST_VM_WRITE));
-        ghost_shmem_fops=0;
-    }
-    a=(hook_fargs5_t){.arg1=g->vaddr,.arg2=page};
-    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    a=(hook_fargs5_t){.arg0=0x1234,.arg1=g->vaddr,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(a.local.data[7]==GHOST_ADMIT_MAGIC);
     /* Uninstalled padding and segment holes carry no PTE and must not collide
      * with a user mapping; only the whole-window internal view sees them. */
     assert(!kclf_ghost_reserve(&m,0,8,&h));
@@ -434,8 +490,8 @@ static void exercise(int page, int old)
     ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+page && !area_calls);
     a=(hook_fargs5_t){.ret=h->vaddr+page,.arg2=page,.arg4=GHOST_MAP_FIXED_NOREPLACE};
     ghost_area_after(&a,NULL); assert((long)a.ret==-EINVAL && !area_calls);
-    a=(hook_fargs5_t){.arg1=h->vaddr+page,.arg2=page};
-    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    a=(hook_fargs5_t){.arg0=0x1234,.arg1=h->vaddr+page,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(!a.skip_origin && a.local.data[7]==GHOST_ADMIT_MAGIC);
     /* A non-fixed hint still sees the whole reservation: the kernel must not
      * place an ordinary VMA between owned leaves. */
     area_flags=GHOST_MAP_PRIVATE; area_calls=0;
@@ -444,11 +500,11 @@ static void exercise(int page, int old)
     ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+8*page && area_calls);
     a=(hook_fargs5_t){.arg1=h->vaddr+6*page,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
-    a=(hook_fargs5_t){.arg1=h->vaddr+page,.arg2=page};
-    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    a=(hook_fargs5_t){.arg0=0x1234,.arg1=h->vaddr+page,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(!a.skip_origin && a.local.data[7]==GHOST_ADMIT_MAGIC);
     assert(!kclf_ghost_release(h));
-    a=(hook_fargs5_t){.arg1=g->vaddr,.arg2=page};
-    ghost_mmap_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-EEXIST);
+    a=(hook_fargs5_t){.arg0=0x1234,.arg1=g->vaddr,.arg2=page};
+    ghost_mmap_before(&a,NULL); assert(!a.skip_origin && a.local.data[7]==GHOST_ADMIT_MAGIC);
     a=(hook_fargs5_t){.arg1=g->vaddr+4*page,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
     struct vm_area_struct source={g->vaddr-2*page,g->vaddr-page,&m}, *sp=&source;

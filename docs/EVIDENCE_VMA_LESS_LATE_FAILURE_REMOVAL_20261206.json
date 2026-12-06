@@ -1,0 +1,254 @@
+{
+  "date": "2026-12-06",
+  "scope": "manual+ghost VMA-less (KCLF 1.7.1)",
+  "kpm_sha256": "16e58c3d942781352a4249ea0afe497114ccf5abaf04a7a98c7af7e7fb8c9dd0",
+  "source_sha256": {
+    "kclf_ghost_mm.h": "0c413dcf41f2f27b0e6870037aefba303d853ffd9fc168f7eb5a72d4a6a5d850",
+    "test/test_ghost.c": "3752013b2049a061b88c79777ad46db517352439c9857eff910004d730b5a80a",
+    "test/memory_payload.c": "57bc2213ae00452b2d20e74cf32812cfddb7f9550dfa50135dfa77436aacf392",
+    "test/ghost_btf_fixture.h": "a38d3d51b003428521803c1192b73b85bdaa0df6cd27b21bb7d9ea0d671728cf",
+    "test/ghost_host.h": "0330f7ab76c867fcae787dbe3674896f285289adad35ac2375ffb62eb0c3863d"
+  },
+  "host": {
+    "suites": 23,
+    "result": "pass"
+  },
+  "device": {
+    "model": "Pixel 6 (oriole)",
+    "android": "16",
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "page_size": 4096,
+    "selinux": "Enforcing",
+    "debuggable": "0"
+  },
+  "load_log": "kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1",
+  "generic_scan": {
+    "harness": "build/app-self-check-ghost-repair-20261206",
+    "run": "generic-7bccd994d8e9",
+    "harness_passed": true,
+    "silent_loads": 3,
+    "expected_pages_per_image": [
+      8
+    ],
+    "backing_bytes": [
+      32768
+    ],
+    "enabled_windows": [
+      {
+        "label": "no-kpm-0",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "no-kpm-1",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "no-kpm-2",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "no-kpm-low-rate",
+        "scans": 3,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "kpm-only-0",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "kpm-only-1",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "kpm-only-2",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-0",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-0-released",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-1",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-1-released",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-2",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-low-rate",
+        "scans": 3,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "passive-2-released",
+        "scans": 12,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "transient-0",
+        "scans": 5,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "transient-0-released",
+        "scans": 3,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "transient-1",
+        "scans": 5,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "transient-1-released",
+        "scans": 3,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "transient-2",
+        "scans": 5,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "transient-2-released",
+        "scans": 3,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "lifecycle-foreground",
+        "scans": 6,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "lifecycle-background",
+        "scans": 6,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "lifecycle-resumed",
+        "scans": 6,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      },
+      {
+        "label": "lifecycle-restart-check",
+        "scans": 6,
+        "positive_rounds": 0,
+        "candidate_pages": 0,
+        "unexpected": 0,
+        "successful_probe_mappings": 0
+      }
+    ],
+    "candidate_pages": 0,
+    "positive_rounds": 0,
+    "kernel_alerts": []
+  },
+  "allocator": {
+    "run": "kclf-memory-222e4119b76f",
+    "result": "MEMORY failed=0",
+    "repeat": 2,
+    "threads": 4,
+    "rounds": 16,
+    "vm_pte_kib_after_each_round": [
+      108,
+      108
+    ]
+  },
+  "cleanup": {
+    "kpm_unloaded": true,
+    "app_uninstalled": true,
+    "package_absent": true,
+    "same_boot": true,
+    "selinux_same": true,
+    "remote_removed": true
+  }
+}

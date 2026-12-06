@@ -1,0 +1,836 @@
+{
+  "date": "2026-12-06",
+  "framework": {
+    "version": "1.7.1",
+    "source_commit": "63465718c8dc78860e5b5ce9b85b106e6a1733f1",
+    "kpm_sha256": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd",
+    "device_kpm_sha256": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd",
+    "ghost": true,
+    "seal": true,
+    "expand": true,
+    "future": true
+  },
+  "device": {
+    "model": "Pixel 6",
+    "android": "16",
+    "api": "36",
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "build_type": "user",
+    "ro_debuggable": "0",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "selinux": "Enforcing"
+  },
+  "scope": {
+    "package": "org.codex.vmapipelive",
+    "ordinary_process_count": 17,
+    "debuggable": false,
+    "requested_permissions": [],
+    "uid": 10295,
+    "effective_caps": 0,
+    "tracer_pid": 0,
+    "seccomp": 2,
+    "selinux_domain": "untrusted_app",
+    "native_optimization": "-O2",
+    "native_target": "aarch64-linux-android26",
+    "target_sdk": 36,
+    "page_bytes": 4096,
+    "workload": [
+      "Continuously drawn scrolling list driven by Choreographer",
+      "Java allocation about 256 KiB every 80 ms with a bounded 2 MiB retained buffer, plus JSON parsing",
+      "Two threads repeatedly mmap/munmap 1-32 pages",
+      "Ordinary bionic plugin load, call and unload roughly every 150 ms",
+      "Synchronized native callback dispatch roughly every 10 ms"
+    ],
+    "detector": "Read the App-owned most recently dispatched callback every 200 ms. Validate target and registration generation, mincore the candidate page. If ENOMEM, at most one complete maps/pipe/maps diagnostic per second. Kernel and payload addresses are kept outside this detector API.",
+    "frame_measurement": "FrameMetrics TOTAL_DURATION and DEADLINE, first draw excluded, frame report loss recorded. Both detector-on and detector-off windows use the same frame and workload instrumentation.",
+    "runtime_limits": [
+      "One device and one synthetic offline workload",
+      "Three within-process on/off pairs per primary state, alternated order",
+      "At least 1.5 s warmup, approximately 6 s per recorded window",
+      "Active payload uses an exported fixture API to replace a synchronized known callback with a function that preserves its numerical result",
+      "Dedicated target thread waits in pipe read",
+      "Known-address diagnostics receive payload addresses from the controller",
+      "System is rooted and connected to power, battery 100 percent, thermal status 0",
+      "Performance observations apply to steady foreground windows, not cold start or online crash/ANR rates"
+    ]
+  },
+  "measurement": {
+    "normal_enabled_samples": 180,
+    "normal_violations": 0,
+    "normal_candidates": 0,
+    "passive_resident_loads": 3,
+    "passive_enabled_samples": 90,
+    "passive_signals": 0,
+    "active_resident_loads": 3,
+    "active_enabled_samples": 90,
+    "active_violations": 90,
+    "active_full_candidates": 18,
+    "known_address": {
+      "loads": 9,
+      "complete_samples": 30,
+      "page_checks": 60,
+      "positive_page_checks": 60
+    },
+    "transient_loads": 3,
+    "exit_while_resident_loads": 1,
+    "total_loads": 10,
+    "background": {
+      "violations": 12,
+      "candidates": 3,
+      "repeated": 2,
+      "business_errors": 0,
+      "plugin_errors": 0,
+      "churn_errors": 0
+    },
+    "resumed": {
+      "violations": 6,
+      "candidates": 1,
+      "repeated": 0
+    },
+    "post_release_violations": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "controlled_ordinary_interleaving_repeated_mask": 16,
+    "controlled_ordinary_interleaving_samples": 3,
+    "foreground_windows": 25,
+    "frame_count": 13111,
+    "frames_over_deadline": 0,
+    "lost_frame_reports": 0,
+    "business_calls": 14320,
+    "business_errors": 0,
+    "plugin_cycles": 947,
+    "plugin_errors": 0,
+    "mmap_cycles": 59911,
+    "mmap_errors": 0,
+    "groups": {
+      "no-kpm-off": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1563,
+          "median": 7.353818,
+          "p95": 9.247002,
+          "p99": 10.186951,
+          "max": 10.932745
+        },
+        "frame_overrun_ms": {
+          "count": 1563,
+          "median": -14.55108,
+          "p95": -12.422286,
+          "p99": -11.436091,
+          "max": -10.641187
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.435402,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 2.84688,
+          "p95": 2.911661,
+          "p99": 2.911661,
+          "max": 2.911661
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.000489483997482068,
+          "p95": 0.0005004950060233499,
+          "p99": 0.0005004950060233499,
+          "max": 0.0005004950060233499
+        },
+        "fast_check_wall_us": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1709,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 7384,
+        "mmap_errors": 0
+      },
+      "no-kpm-on": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1564,
+          "median": 7.6554605,
+          "p95": 9.427989,
+          "p99": 10.138292,
+          "max": 15.34312
+        },
+        "frame_overrun_ms": {
+          "count": 1564,
+          "median": -14.707003,
+          "p95": -12.348028,
+          "p99": -11.431341,
+          "max": -6.208365
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.328199,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 4.502279,
+          "p95": 5.984093,
+          "p99": 5.984093,
+          "max": 5.984093
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.0007745731029151911,
+          "p95": 0.0010293655168570554,
+          "p99": 0.0010293655168570554,
+          "max": 0.0010293655168570554
+        },
+        "fast_check_wall_us": {
+          "count": 90,
+          "median": 52.938,
+          "p95": 180.827,
+          "p99": 663.534,
+          "max": 663.534
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1706,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 7311,
+        "mmap_errors": 0
+      },
+      "kpm-only-on": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1561,
+          "median": 7.786958,
+          "p95": 9.461569,
+          "p99": 10.402034,
+          "max": 12.942763
+        },
+        "frame_overrun_ms": {
+          "count": 1561,
+          "median": -13.807568,
+          "p95": -12.130705,
+          "p99": -11.195652,
+          "max": -8.626907
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.369942,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 5.15572,
+          "p95": 5.976114,
+          "p99": 5.976114,
+          "max": 5.976114
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.0008868136554767767,
+          "p95": 0.0010272906347028456,
+          "p99": 0.0010272906347028456,
+          "max": 0.0010272906347028456
+        },
+        "fast_check_wall_us": {
+          "count": 90,
+          "median": 58.451,
+          "p95": 326.416,
+          "p99": 923.544,
+          "max": 923.544
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1706,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 7264,
+        "mmap_errors": 0
+      },
+      "kpm-only-off": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1562,
+          "median": 7.703474,
+          "p95": 9.50256,
+          "p99": 10.218845,
+          "max": 17.030123
+        },
+        "frame_overrun_ms": {
+          "count": 1562,
+          "median": -13.905066999999999,
+          "p95": -12.076865,
+          "p99": -11.378897,
+          "max": -4.53548
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.300141,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 3.480997,
+          "p95": 3.988039,
+          "p99": 3.988039,
+          "max": 3.988039
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.000598894703928639,
+          "p95": 0.000686392218145016,
+          "p99": 0.000686392218145016,
+          "max": 0.000686392218145016
+        },
+        "fast_check_wall_us": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1707,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 7251,
+        "mmap_errors": 0
+      },
+      "passive-off": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1564,
+          "median": 6.7413935,
+          "p95": 9.051574,
+          "p99": 10.120288,
+          "max": 11.165534
+        },
+        "frame_overrun_ms": {
+          "count": 1564,
+          "median": -13.6133645,
+          "p95": -9.773017,
+          "p99": -9.072096,
+          "max": -6.144454
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.418366,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 4.16463,
+          "p95": 4.181599,
+          "p99": 4.181599,
+          "max": 4.181599
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.000716340077942616,
+          "p95": 0.0007196701826902816,
+          "p99": 0.0007196701826902816,
+          "max": 0.0007196701826902816
+        },
+        "fast_check_wall_us": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1710,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 6423,
+        "mmap_errors": 0
+      },
+      "passive-on": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1564,
+          "median": 7.602627,
+          "p95": 9.46753,
+          "p99": 10.676586,
+          "max": 17.400737
+        },
+        "frame_overrun_ms": {
+          "count": 1564,
+          "median": -13.395782,
+          "p95": -7.852691,
+          "p99": -6.59975,
+          "max": -3.235142
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.508592,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 5.498007,
+          "p95": 5.99332,
+          "p99": 5.99332,
+          "max": 5.99332
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.0009456954918589205,
+          "p95": 0.0010299911326708952,
+          "p99": 0.0010299911326708952,
+          "max": 0.0010299911326708952
+        },
+        "fast_check_wall_us": {
+          "count": 90,
+          "median": 55.664,
+          "p95": 261.76,
+          "p99": 1442.342,
+          "max": 1442.342
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1705,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 7223,
+        "mmap_errors": 0
+      },
+      "callback-off": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 0,
+        "candidates": 0,
+        "repeated_candidates": 0,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1563,
+          "median": 7.709278,
+          "p95": 9.502684,
+          "p99": 10.351547,
+          "max": 14.213864
+        },
+        "frame_overrun_ms": {
+          "count": 1563,
+          "median": -13.883436,
+          "p95": -12.097495,
+          "p99": -11.280537,
+          "max": -7.350653
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.230639,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 3.044879,
+          "p95": 3.377231,
+          "p99": 3.377231,
+          "max": 3.377231
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.0005234611199969536,
+          "p95": 0.0005810658587632692,
+          "p99": 0.0005810658587632692,
+          "max": 0.0005810658587632692
+        },
+        "fast_check_wall_us": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "full_check_wall_ms": {
+          "count": 0,
+          "median": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "business_calls": 1706,
+        "business_errors": 0,
+        "plugin_cycles": 113,
+        "plugin_errors": 0,
+        "mmap_cycles": 7252,
+        "mmap_errors": 0
+      },
+      "callback-on": {
+        "windows": 3,
+        "processes": 3,
+        "samples": 90,
+        "violations": 90,
+        "candidates": 18,
+        "repeated_candidates": 15,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 1627,
+          "median": 7.556972,
+          "p95": 9.417292,
+          "p99": 10.262357,
+          "max": 13.219528
+        },
+        "frame_overrun_ms": {
+          "count": 1627,
+          "median": -14.047362,
+          "p95": -12.19469,
+          "p99": -11.29575,
+          "max": -8.359849
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.38383,
+        "worker_cpu_ms_per_window": {
+          "count": 3,
+          "median": 167.12755,
+          "p95": 198.412465,
+          "p99": 198.412465,
+          "max": 198.412465
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 3,
+          "median": 0.02766241799043724,
+          "p95": 0.03248329107672189,
+          "p99": 0.03248329107672189,
+          "max": 0.03248329107672189
+        },
+        "fast_check_wall_us": {
+          "count": 72,
+          "median": 40.4865,
+          "p95": 308.472,
+          "p99": 530.64,
+          "max": 530.64
+        },
+        "full_check_wall_ms": {
+          "count": 18,
+          "median": 42.9752605,
+          "p95": 62.684488,
+          "p99": 62.684488,
+          "max": 62.684488
+        },
+        "business_calls": 1778,
+        "business_errors": 0,
+        "plugin_cycles": 117,
+        "plugin_errors": 0,
+        "mmap_cycles": 7357,
+        "mmap_errors": 0
+      },
+      "lifecycle-on": {
+        "windows": 1,
+        "processes": 1,
+        "samples": 30,
+        "violations": 30,
+        "candidates": 6,
+        "repeated_candidates": 5,
+        "unknown": 0,
+        "frame_total_ms": {
+          "count": 543,
+          "median": 7.819138,
+          "p95": 9.512595,
+          "p99": 10.410971,
+          "max": 13.100406
+        },
+        "frame_overrun_ms": {
+          "count": 543,
+          "median": -13.785291,
+          "p95": -12.086399,
+          "p99": -11.254389,
+          "max": -8.396117
+        },
+        "frames_over_deadline": 0,
+        "over_deadline_fraction": 0,
+        "lost_metric_reports": 0,
+        "max_callback_interval_ms": 11.313054,
+        "worker_cpu_ms_per_window": {
+          "count": 1,
+          "median": 172.841516,
+          "p95": 172.841516,
+          "p99": 172.841516,
+          "max": 172.841516
+        },
+        "worker_cpu_fraction_of_one_core": {
+          "count": 1,
+          "median": 0.028535637052890916,
+          "p95": 0.028535637052890916,
+          "p99": 0.028535637052890916,
+          "max": 0.028535637052890916
+        },
+        "fast_check_wall_us": {
+          "count": 24,
+          "median": 44.1285,
+          "p95": 131.876,
+          "p99": 186.767,
+          "max": 186.767
+        },
+        "full_check_wall_ms": {
+          "count": 6,
+          "median": 42.802287,
+          "p95": 66.055909,
+          "p99": 66.055909,
+          "max": 66.055909
+        },
+        "business_calls": 593,
+        "business_errors": 0,
+        "plugin_cycles": 39,
+        "plugin_errors": 0,
+        "mmap_cycles": 2446,
+        "mmap_errors": 0
+      }
+    },
+    "paired_frame_p99_delta_ms": {
+      "kpm-only-3": -0.015737,
+      "kpm-only-2": -0.333387,
+      "passive-1": 0.22244,
+      "kpm-only-1": 0.592533,
+      "callback-2": 0.119996,
+      "no-kpm-2": 0.057131,
+      "passive-3": 2.947109,
+      "callback-3": -0.079957,
+      "passive-2": -0.118075,
+      "no-kpm-1": 0.47032,
+      "callback-1": -0.115223,
+      "no-kpm-3": 0.008743
+    }
+  },
+  "completion": {
+    "completed": true,
+    "harness_passed": true,
+    "cleanup": {
+      "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=16",
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "kernel_alerts": [],
+    "app_crash_or_anr_events_in_retained_buffer": []
+  },
+  "evidence": {
+    "run_directory": "build/app-self-check-production-20261205/production-393bda5b3e80",
+    "files": {
+      "app-events.txt": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+      "app-logcat.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "battery-after.txt": "f5aee70d57d70416f7214769eb465b486fbd55941591d60eff6b2fff35989c3a",
+      "battery-before.txt": "7ddd3c8f6226ab447bd2d22f683cccc39febda8f7c9e6eddf69ac3e51648bb30",
+      "callback-1-maps.txt": "6e0fd4f5dc14e573a557fef78cb1237ccf9e8015f929a403fd898304cefbce2b",
+      "callback-2-maps.txt": "0043c1bc4835abb08380c6516dd70314f555e444b2ab0983c73ce83b2814a62e",
+      "callback-3-maps.txt": "d9f51d5add1291db7c8993f1e14f75d60507723cc5ad36bd9f7adb10e76a08ff",
+      "controller.log": "cbb7d20494da040c4e3aca9a590692409428760c8828a728fa16366f8ea7a3a5",
+      "dmesg-after.txt": "40b1a54f82b1296f2534476945225d42f0cef5d53776f12b0c7a2f79aab0050f",
+      "dmesg-before.txt": "234164aa2c6cd7d91cc8b0bff05f9d7a9ad2d2837969f2a2e45821126a22ca48",
+      "dmesg-new.txt": "ae0e8bb59d4c734bddfd82fb5e6ac669eb76ec1afaffce6a8727cc72ad6bfae3",
+      "lifecycle-maps.txt": "e58e9988d28ffc00d7a0b8e9bfe90bbcbb7d79eb123a85d07ab6e7ce8ee2559a",
+      "package.txt": "95b113ab90cf4f0b4630e61057e8cc643d69d6c1dbe4e0b3ade9518919ca182c",
+      "passive-1-maps.txt": "2205acc3aea50e744a8c60ec31bc4741bae53f8dc69f68d4d07d9a1369ab66c6",
+      "passive-2-maps.txt": "daa5d07ad8b264deb1987fa61d54cf09240f3847d5548eaf8dd3803108608e45",
+      "passive-3-maps.txt": "a96a42666c66f4113f39b737bd21815a15b2370fad928909109153dd42fd25c0",
+      "pid-10456-status.txt": "4b743152bf845073efdcfd2223fa4a238a0af3c485fb7c461fd1500d6d6ec550",
+      "pid-10564-status.txt": "4a45dcf9840b949e7d579f80666ac4da63f142028e8d56ab143cdd1e6a314102",
+      "pid-10655-status.txt": "56e71ad6d0a0254c33d5a085280400f94e1536d718354128031d77f157010447",
+      "pid-10757-status.txt": "4a7c5a97b0fc6cf05989c2488ea7d7593b2be5a0d631d87b877c177fc182c1cf",
+      "pid-10888-status.txt": "331bcd6e971d8a06c3c75fb1e818e415e1f2797ad00a77c1ebf6ac5e1014e2e3",
+      "pid-10974-status.txt": "615ad9bf11f55cc9338d562e2e82e41889fdf8a50083edadbc80e9b9e60d93a2",
+      "pid-11063-status.txt": "3332fd4a6e3d7c4ce1644dcff403d4555c54892dbd355599b3ce3dfb6a8218b5",
+      "pid-11222-status.txt": "0ddf50a104f7b3845c05994257b527c93836fe215a8ca690fdb10bfa41040afe",
+      "pid-11375-status.txt": "0fac2a647436e371f689a9ffc9984b9429e2c5fb0a74372504bf3d006feaa4b1",
+      "pid-11543-status.txt": "aa42a4d6f762a8c76ca65559015161c4a7c74685fe277579dce7b67f5888f185",
+      "pid-11689-status.txt": "9e0a9f34b7c0cb5d6d7b38d75969d1b91ce6b6fdf5c33eaca78face6708bce48",
+      "pid-11840-status.txt": "723a5a25ddb6f6bae8b1bfde4caa621bbabdae1d1be087f34ddfa9d1aad63a8f",
+      "pid-11988-status.txt": "257fc0de253f19ccfd6b0ac4f4d44c04fa59bb12c2d1ab9272f0eb081b113a34",
+      "pid-12112-status.txt": "2708e2d532692df4ced4d179c20f591a2d602004db271d6ee27b7bd7a9859d2d",
+      "pid-12236-status.txt": "74bbc92a45f8d50963d8b782804740bf6e7fafcab7a65ff538a5b5148ba68995",
+      "pid-12361-status.txt": "2c4f0de7a5be1bbaaf7349a1002d9eb68207d5ec70b01bc84cf9b670b6da9e6f",
+      "pid-12508-status.txt": "6247caf100bdbb0d07fb93b41c074cec475b6bbd2724fe3f14a8168727d9f5c6",
+      "results.json": "9f534bb947f2bf5c34d43c7f74f192e02f45b685ede03fe08253ecfe22849d43",
+      "sample-1.json": "32ebca3a3c69308c83a60693fc65ff18c46b38eb30686e379b819f321a25bd1a",
+      "sample-10.json": "c81f49b4bd799058360dd8c035d98991d3f3311d0ba228463993afe539a7eb51",
+      "sample-11.json": "10977ae47738e3870f83d442325eaa6a3ede0750cc1298158c6e5bb9f112c380",
+      "sample-12.json": "1821c337527bb4b31ade154496a8d086e6d2865cfec2ab742a03038566925a69",
+      "sample-13.json": "5c5c29819c01423e325adff33d8a434e69182f15f4c6bdc56ea10c1975d19537",
+      "sample-14.json": "4164bb94c9f10455e861b2bdcc11ad4227f5559f6a0a77ff7207ad860afd68e8",
+      "sample-15.json": "0ba7dc5c4a49786d8e0c8a5d88ed81b49c4886a1562bdd595c81bc14f78ea8a6",
+      "sample-16.json": "c970ade61ca7791d59b6c866074ebff2bc46d0e77828d05d0fc9a655183ed079",
+      "sample-17.json": "3df37dd4f3969911c9f6357607f2e1791b9221384c68d1c5fa969b91d7ff1e93",
+      "sample-18.json": "ac36cb8bd6e4d54744db1fb13edbb030c6064ad5e9032ca0d41ed3d292da03b1",
+      "sample-19.json": "4a24e8c080a74e4f91cbf6321094c50e811283eda439c8c39b65411b02575c25",
+      "sample-2.json": "640e11281474ae81b7165e11d35bd5b0a66557ea32dbf1825583a5bb5043c589",
+      "sample-20.json": "6ed45b9068645349bccd4e0552384cdef0a10cca322b589ad013cae1680b6d6c",
+      "sample-21.json": "4e2936518cdb95a3e357c4c2443417a7c3f18a6f7d62e9d7acbb3a8ad58ea0a8",
+      "sample-22.json": "dcb04249c01ad52022159d85c4600b10e6624d2267d860657d003af996bd9555",
+      "sample-23.json": "c3dde2d13465a505c404c0b89c3906d9ca8a9482b0b2b44c92d06cc80de8ff68",
+      "sample-24.json": "3825417bf7d7f0d197316db317df36aa1f730455db6f9fe0222cfed493e2c159",
+      "sample-25.json": "e0e63c95043aab4bdcfd3cf8113ed6a917705a48032ea5de685e9dc872a3b2ce",
+      "sample-26.json": "6d4d8b0a1b56f0864595879d2095e7fee1ba2f6370eb7d4cddd5ef44f4285187",
+      "sample-27.json": "daf82d6b69f3cab186b38fd29cd1d811dd4cb58003ebf69b79096cf2da1c945b",
+      "sample-28.json": "279ae1aadce25d6e121a96338dbf3f360207251053aca15694b011b6a1033eb1",
+      "sample-29.json": "f3ae93a2d8c8e7f20c1542ef0cb25d01b6a06fa3ab77f90a3b6d5b3b51664631",
+      "sample-3.json": "4ce3a8131dbfc3fe2a44fb3274e81a7fc38476d298c25f93cca34a2aa723a503",
+      "sample-30.json": "f33ca04102ae9473cd80f7a18959c9fd0e6134e8b38676f77e587b785b84afb5",
+      "sample-31.json": "e22fe788860515752789173344f823d253926ad2dd6da356c2dc0144104afb0d",
+      "sample-32.json": "2a3fc42c22929ee90c2f079a4422879f92fab61761ab15234af2a1c0cf585897",
+      "sample-33.json": "17a44ca681b038490b4242fbefd6533ceb7b39ca968bbc631bf573297df71d83",
+      "sample-34.json": "de8c129c2e3ea4d466b867f205bd6e1b1f71e70edc6187d7bc86fd8dcb0ca05e",
+      "sample-35.json": "4afed39b4cd3e38d1f24d59cd18cadedc8fdfd984b544752335382402f367200",
+      "sample-36.json": "50e9f6a3834aaf77e56ff64d39dd67b7dc426ed6667266554860e575d888c24a",
+      "sample-37.json": "c6ff35c6992e3c0db3919d897bbd0b186066b98cbcbf452ae8df6eb945b4261f",
+      "sample-38.json": "2c6d6d7996996c22193db621a0c74b1b741077a9cb4fe6e98dc1d6624c46d3a5",
+      "sample-39.json": "0846fdc319f60f447ac3d91d6e6b11830e04b2c43cc504fe9b735343d26be793",
+      "sample-4.json": "ca044a841f002d48a69da813f698230972ddff4452da2041f46a95f5baea26b7",
+      "sample-40.json": "0d3c6a9961264ab796352cdffb0e0b480f1e9026c89da70d48459b408d4a8476",
+      "sample-41.json": "85737a14db1fe03aaaac74bf7573ca50453978d09b5e2cd45ea2810c5810bcd5",
+      "sample-42.json": "8867e806ed48c01cab37adf14fb3a51cc3602ac37f046537429dc2c2998a3d9c",
+      "sample-43.json": "1cd520bd14167c72c2471d93a1d0fbd2a62d73fde552d08d3aff306425919e54",
+      "sample-44.json": "f6b1e446f949be3116196528b865c790a10e84653c87841d2376c6d0bbbda134",
+      "sample-45.json": "9727272509eaa7b664a5d3cce12ae38b263eaf315246b24a9801d319931513c6",
+      "sample-46.json": "24f81faf89a889ab36dd10ad206a324091a640f79a345ee00df55d93240d0507",
+      "sample-47.json": "b63ce2bde8cf4c66c9c438f2ec9dc71ee3f7e97aa302ec509b5938817b7fe17b",
+      "sample-48.json": "d106f0e5e8c3c323444fd3699a01fcdc5d8678a4723f64e8331739f119b01beb",
+      "sample-49.json": "dae72e6cc212d5a1b5a2608843f7ce18e7c3909fac4c8c2f680f396c1819ea6c",
+      "sample-5.json": "b24229e63f15e7d626238d27096aa54b8372c087afedac2d03da79f80e6ce33f",
+      "sample-50.json": "4acbc5fe8b73711d69666fd7b25c72756758e5d84c8f85a8a7d9d8132e8fe5fa",
+      "sample-51.json": "9cece8e7f60507921c6d9ba34ab3a7c9e702141e1cfc953c9d68b41f7879f7c2",
+      "sample-52.json": "4c73060d549f371a54bd0038c7f8a1b5af022b8d05fc831f1a3ac154a8831a54",
+      "sample-53.json": "ecb3d8da675f26c4998a675eec76d54481d1b61185a3e8829c024e71b3872881",
+      "sample-54.json": "cda213430bdab58c127a32f5445c009aa7d0d17df72de60a02a06563bb942135",
+      "sample-55.json": "2e63a9cb797c26723dc616e882b6815b44751d0f756acb2aee8bfd8fcba1a600",
+      "sample-56.json": "eb6e69c45f8bbf9612900915e260bf5335b2439bef65005dc1a7f63d94fa93e9",
+      "sample-57.json": "6882d142a87e0740fe3dcf929470db533291e95380665cc1d6a73c033b43125b",
+      "sample-58.json": "8febfc3ba4669b717071d5a5574772ded38da89f2e4d6f25f90e95844973fad7",
+      "sample-59.json": "d0eafbcb5d227e1db1637bf7ba5b8638d4794eb69e4b15088e679eaa9d1eb640",
+      "sample-6.json": "817052ff3d4ab0680e92cd80224b492c28d83592b5997adcba8ba26451303735",
+      "sample-60.json": "1beb9c84ba7bcd0984a77852da65b659f54b796ddddd2962153bf8ce2b922645",
+      "sample-61.json": "7158c9fc651606b7cd9f04bdd9ff400282a31bbfbbf312290eb6686a475908e8",
+      "sample-62.json": "813e7a1cc1d6487b24b0e872f7153edbd747fdb56bbd20469fbae6c828b8b94c",
+      "sample-63.json": "33bb9e5e4bf012e9d47506a48deace1033862a839573f5d5342d43ce962b35ac",
+      "sample-7.json": "6a3dc925162f57900b084eaf6a47029c873135b1bc094f39240a8393ec3ca996",
+      "sample-8.json": "87b51e1edffae6903eadb7ad6cd32fef0a5c08fb9abc82221df3dff0d9c3efdf",
+      "sample-9.json": "8124a9a5b03ed96ca4b4d44f7478fb9378a3cda3f106a66e5e1c77b2e9d3f248",
+      "summary-stdout.json": "52c4a23845041e70c4810182f90624b69ec1916a18b10d01a40c8f35e32ddf7c",
+      "summary.json": "52c4a23845041e70c4810182f90624b69ec1916a18b10d01a40c8f35e32ddf7c",
+      "thermal-after.txt": "607bb2dd8bc9325bb0751172cb644dfd739efdd37644b9df705f6593a4e99c6c",
+      "thermal-before.txt": "c0ee9f693dd2c97a3257fdc6a657601c8cb4885586145a2cd095eb8b0568c3d6",
+      "transient-1-maps.txt": "048c0275b675ad077ff87e174da5582d03d121230e19e356675988f682fc6afb",
+      "transient-2-maps.txt": "d21e7fe4a809a2071a4f57c5e6fb24b787f82884cf441a92d108883e34e486d8",
+      "transient-3-maps.txt": "7b300f385c1da961edf654530be0ae526d8cc08575cfbb1a247e456e3573139d",
+      "verification.json": "e67b717a411334f133875b0cdb1df3c70eac87284894ab6d3374de1bda4cbba6"
+    },
+    "source_files": {
+      "business.c": "1e5fddebeb583990080ff54457b073abf3a7ed9363115815cd1fd8564ecec7ad",
+      "measure.c": "3189223adc4babced17548af2203ff03edf21d595297be6d57f1c0236a65f4d8",
+      "payload.c": "9708c25abd1126e6709448f006fbce83298c6e60b4207e6a015f00f666c68caf",
+      "MainActivity.java": "068a850a3e2cf5dad8244bea622dfe5c120f0ba5bb72a46e9b56d54f14eeb0b6",
+      "CheckReceiver.java": "e888b6541c11614eeb456e552b5dff5cd16fe477f51c92894ca234f8c2028c4f",
+      "AndroidManifest.xml": "197284aef12da75f9770eb0faec7ae217bf05b531c30a7fa0852449068b5a61d",
+      "build.py": "e12b622c39d901f72e41eb7bc5077fe10a249d689b23b31797a7ce4567b9b0af",
+      "ordinary.c": "3ad7512874e4366ecb37eeb9e527e756c2d6ded2b4a25ba137ba58327dd5a69d",
+      "production_test.py": "8db7b2e460f96f827545b93058f979118a686ffc2b52b3c57fdb27701497fdf2",
+      "summarize_production.py": "e9c0c959962506fdf8e0d66fa1c4f7a7e034cbf3c04cfb7885605e392ac99cae"
+    },
+    "artifacts": {
+      "test.apk": "edcfe91239f447b79ee36fc13a94f44b0e52fe17c32273d34c6e449a5d5a8511",
+      "measure.c": "3189223adc4babced17548af2203ff03edf21d595297be6d57f1c0236a65f4d8",
+      "business.c": "1e5fddebeb583990080ff54457b073abf3a7ed9363115815cd1fd8564ecec7ad",
+      "payload.c": "9708c25abd1126e6709448f006fbce83298c6e60b4207e6a015f00f666c68caf",
+      "MainActivity.java": "068a850a3e2cf5dad8244bea622dfe5c120f0ba5bb72a46e9b56d54f14eeb0b6",
+      "CheckReceiver.java": "e888b6541c11614eeb456e552b5dff5cd16fe477f51c92894ca234f8c2028c4f",
+      "libpayload.so": "554c98e965c1d16e4863db0a7ca8481427a5deda7d750103811f7cd98d17dbfa",
+      "libactive.so": "8de1ca6b0a1ba80c93c282bb90a8d8373420c77ab945044ef8d4d62a4985035b",
+      "libhold.so": "5b9e4e11597fcb9e3853da943690a4b8d424037c3ef4cb4d13fc51131cfbb674",
+      "production_test.py": "8db7b2e460f96f827545b93058f979118a686ffc2b52b3c57fdb27701497fdf2",
+      "kclf.kpm": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd"
+    }
+  },
+  "preliminary_run": {
+    "run_directory": "build/app-self-check-production-20261205/production-7184718614a7",
+    "outcome": "Controller aborted on an outdated churn counter field. Initial cleanup saw quiesce=busy, then explicit reap/quiesce reached idle and all owned device resources were removed. The corrected controller waits for idle. Statistics above use only the completed run.",
+    "results_sha256": "ab2c733fb35117350cc96240b5669d0b07bc23831499c01ed28b9672cf4fc8fb",
+    "recovery_sha256": "83df5f403d64f89bfb0c1e39375c02e3ae711b22d9402821ec6dd16e214f34f9"
+  }
+}

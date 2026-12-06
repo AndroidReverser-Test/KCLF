@@ -1,0 +1,239 @@
+{
+  "date": "2026-12-05",
+  "scope": "In-process ordinary-app controls and previously recorded live-image evidence. The new runs exercised only memory and libraries owned by the disposable APK.",
+  "current_framework": {
+    "source_commit": "63465718c8dc78860e5b5ce9b85b106e6a1733f1",
+    "version": "1.7.1",
+    "backend": "manual + ghost",
+    "local_kpm_sha256": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd",
+    "verified_files_in_prior_manifest": [
+      "kclf.kpm",
+      "kclf_ghost_mm.h",
+      "test/test_ghost.c",
+      "build/sealprobe-20261205/kclf-seal-8b39b97e3376/results.json",
+      "build/sealprobe-20261205/app-no-signal/images.txt",
+      "build/sealprobe-20261205/app-no-signal/sample-2.json",
+      "build/sealprobe-20261205/app-no-signal/sample-3.json",
+      "build/sealprobe-20261205/app-no-signal/sample-4.json"
+    ],
+    "prior_manifest": "EVIDENCE_VMA_LESS_EARLY_FAILURE_REMOVAL_20261205.json"
+  },
+  "device": {
+    "device": "Pixel 6",
+    "android": "16",
+    "api": "36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "selinux": "Enforcing",
+    "abi": "arm64-v8a",
+    "page_bytes": 4096
+  },
+  "new_runs": {
+    "package": "org.codex.selfviewcheck.d1205p7",
+    "uses_permissions": [],
+    "app_debuggable": false,
+    "selinux_domain": "untrusted_app",
+    "seccomp_mode": 2,
+    "worker_priority": "THREAD_PRIORITY_BACKGROUND",
+    "used_kpatch": false,
+    "system_module_inventory_checked": false,
+    "payload_injected_by_this_run": false,
+    "fixture_removed_and_absence_checked": true,
+    "apk_sha256": {
+      "baseline": "aecab807a747207deaaf831c82374934a44aa211d46a169f49bfb821b8496603",
+      "with_pin_control": "d547a540c54b694c333f72b9b222510ff48c61d9c1947c773760faf4787f400b"
+    },
+    "ordinary_pages": {
+      "order": [
+        "executed native PC",
+        "RW data",
+        "anonymous RX (not executed)",
+        "PROT_NONE",
+        "released page"
+      ],
+      "observed_in_every_complete_round": {
+        "maps_covered_before_and_after": [true, true, true, true, false],
+        "maps_executable_before_and_after": [true, false, true, false, false],
+        "single_page_mincore_result_or_negative_errno": [0, 0, 0, 0, -12],
+        "pipe_bytes_or_negative_errno": [1, 1, 1, -14, -14]
+      },
+      "summary": {
+        "fresh_processes": 3,
+        "attempted_rounds": 36,
+        "complete_rounds_with_stable_hole": 36,
+        "rounds_with_all_five_expected_controls": 36,
+        "candidates_in_controls": 0,
+        "normal_pc_mincore_successes": 36,
+        "normal_pc_mincore_wall_ns": {
+          "minimum": 7935,
+          "median": 24780.5,
+          "p95_nearest_rank": 41829,
+          "maximum": 45126
+        },
+        "full_round_wall_us": {
+          "minimum": 13481,
+          "median": 25663,
+          "p95_nearest_rank": 31800,
+          "maximum": 34404
+        },
+        "five_address_checks_wall_us": {
+          "minimum": 57,
+          "median": 90,
+          "p95_nearest_rank": 232,
+          "maximum": 266
+        },
+        "maps_row_count_range": [2272, 2272]
+      },
+      "per_process": [
+        {
+          "pid": 8086,
+          "uid": 10293,
+          "seccomp": 2,
+          "domain": "untrusted_app",
+          "normal_pc_mincore_wall_ns": [7935, 14933, 15136, 12980, 36377, 25065, 35604, 25024, 8382, 24455, 24821, 35848],
+          "five_addresses_wall_us": [57, 66, 78, 96, 88, 87, 87, 60, 90, 93, 86, 184],
+          "full_round_wall_us": [13481, 14067, 21247, 25278, 26812, 26691, 25871, 24584, 23742, 25680, 25728, 25481],
+          "debuggable": false
+        },
+        {
+          "pid": 8114,
+          "uid": 10293,
+          "seccomp": 2,
+          "domain": "untrusted_app",
+          "normal_pc_mincore_wall_ns": [13835, 16153, 23275, 29623, 45126, 34505, 41829, 24740, 36336, 37028, 33691, 19531],
+          "five_addresses_wall_us": [100, 93, 99, 188, 134, 99, 103, 92, 90, 94, 87, 88],
+          "full_round_wall_us": [34404, 23881, 25579, 26068, 26230, 27226, 26285, 24665, 25777, 25484, 24713, 23785],
+          "debuggable": false
+        },
+        {
+          "pid": 8140,
+          "uid": 10293,
+          "seccomp": 2,
+          "domain": "untrusted_app",
+          "normal_pc_mincore_wall_ns": [12981, 17049, 26612, 13143, 39226, 36377, 38452, 21972, 23926, 24414, 24333, 38737],
+          "five_addresses_wall_us": [232, 85, 266, 94, 101, 92, 89, 90, 83, 85, 88, 85],
+          "full_round_wall_us": [31800, 23641, 26926, 26504, 27797, 24889, 25789, 22459, 25913, 25646, 25907, 25290],
+          "debuggable": false
+        }
+      ]
+    },
+    "ordinary_plugin_unload": {
+      "procedure": "Regular bionic dlopen/dlsym/call/dlclose on an ordinary library bundled in the benign APK. Captured an actual PC inside the function while loaded; reused only its numeric address after dlclose. 'later' is a second check following 30 ms of sleep.",
+      "trial_pids": [8176, 8208, 8234],
+      "phases_identical_in_all_three": [
+        {
+          "phase": "loaded",
+          "complete": 1,
+          "views": [1, 1],
+          "exec": [1, 1],
+          "neighbors": 1,
+          "min": 0,
+          "copied": 1,
+          "registered": 1
+        },
+        {
+          "phase": "closed",
+          "complete": 1,
+          "views": [0, 0],
+          "exec": [0, 0],
+          "neighbors": 1,
+          "min": -12,
+          "copied": -14,
+          "registered": 0
+        },
+        {
+          "phase": "later",
+          "complete": 1,
+          "views": [0, 0],
+          "exec": [0, 0],
+          "neighbors": 1,
+          "min": -12,
+          "copied": -14,
+          "registered": 0
+        }
+      ]
+    },
+    "ordinary_plugin_with_reference": {
+      "procedure": "Ordinary bundled library, three fresh processes. An actual PC was sampled while loaded. After closing the owner, a second existing-library reference remained for the pinned observation. After closing that last reference the same numeric PC was checked again.",
+      "trial_pids": [8467, 8494, 8520],
+      "phases_identical_in_all_three": [
+        {
+          "phase": "loaded",
+          "complete": 1,
+          "views": [1, 1],
+          "exec": [1, 1],
+          "neighbors": 1,
+          "min": 0,
+          "copied": 1,
+          "registered": 1
+        },
+        {
+          "phase": "pinned",
+          "complete": 1,
+          "views": [1, 1],
+          "exec": [1, 1],
+          "neighbors": 1,
+          "min": 0,
+          "copied": 1,
+          "registered": 1
+        },
+        {
+          "phase": "unpinned",
+          "complete": 1,
+          "views": [0, 0],
+          "exec": [0, 0],
+          "neighbors": 1,
+          "min": -12,
+          "copied": -14,
+          "registered": 0
+        }
+      ]
+    },
+    "timing_scope": "Monotonic wall time with timer overhead. One fast query on an ordinary PC. Full round reads maps twice and checks five addresses, excluding the gap between rounds. P95 is nearest rank. No release-build business A/B.",
+    "local_raw_directory": "build/app-self-check-after-early-failure-20261205",
+    "local_raw_sha256": {
+      "benign-controls.json": "857721ce888c0f491bba9533cb31c7c3d6a72561aba8261894701f4f35177a98",
+      "unload-controls.json": "b2f98ca5a4972cb13b008fb2a1755dec668f48d7d4d07573b31892ef1182edcb",
+      "pin-controls.json": "0c064fe067a47df7fb8659e8740a3933ce683d395ac47f6ec114196d699865f3"
+    }
+  },
+  "prior_results": {
+    "current_kpm": {
+      "source": "EVIDENCE_VMA_LESS_EARLY_FAILURE_REMOVAL_20261205.json",
+      "ghost_bytes_while_app_sampled": 32768,
+      "archived_visible_map_cross_check": {
+        "snapshot": "build/sealprobe-20261205/app-no-signal/target-maps.txt",
+        "sha256": "7a66f26aa53a25858ddf5f6184e5831c78be185aeffb39aea9ee649800901977",
+        "distinct_ordered_map_rows": 2527,
+        "unparsed_nonempty_lines": 0,
+        "management_image_span_bytes": 114688,
+        "rows_intersecting_image_span": 0
+      },
+      "mode_1": {
+        "samples": 3,
+        "gaps_per_sample": 356,
+        "total_eperm": 1068,
+        "total_eexist": 0
+      },
+      "mode_2": {
+        "samples": 3,
+        "eperm": 3
+      },
+      "mode_5": {
+        "samples": 3,
+        "eperm": 3
+      },
+      "all_nine_states": "no_signal_in_range"
+    },
+    "earlier_kpm": {
+      "source": "EVIDENCE_APP_SELF_CHECK_PIPE_LIVE.json",
+      "kpm_sha256": "fe5795d5045cabd47eb1706fc183365f70e001450453c7fe85b68dc6e1b59810",
+      "address_supplied_by_lab": true,
+      "positive_page_checks": 118,
+      "positive_samples": 59,
+      "loads": 10,
+      "ordinary_controlled_interleavings_with_same_signature": 18,
+      "ordinary_controlled_interleavings_attempted": 18,
+      "ordinary_control_processes": 6
+    }
+  }
+}

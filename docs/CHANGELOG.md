@@ -4,6 +4,16 @@
 
 ## 未发布 / Unreleased
 
+- 去除 manual+ghost 的 `mmap_file()` 晚期失败特征（第四轮）：无普通 VMA 的
+  文件固定请求不再由 guard 预测结果，而是在最终准入处交给内核；defer 的
+  `vm_flags` 带 `VM_MIXEDMAP`，避免普通 VMA 上的 special PTE 触发
+  `Bad page map` 并阻止与邻居合并。内核的拒绝（Binder 所有权、驱动检查、
+  写封印、`F_SEAL_FUTURE_WRITE`、RLIMIT/分配失败）原样返回，与空洞一致；
+  内核接受时用 `do_munmap()` 回滚并仍返回 `EEXIST`，被清理的 ghost 叶由
+  `unmap_page_range()` after hook 和准入 after hook 恢复。普通 App 的
+  跨进程 Binder fd 空洞扫描在完整真机批次中零候选，`kernel_alerts=[]`。
+  匿名请求保持同步拒绝并复现 `may_expand_vm()`；未新增
+  VMA/fd/线程/syscall。见[晚期失败去除](VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)。
 - 去除 manual+ghost 的 `mmap_region()` 早期失败特征（第三轮）：guard 在返回
   `EEXIST` 前按内核顺序复现写封印 `EPERM`、`may_expand_vm()` 的 `ENOMEM`
   （含 `count_vma_pages_range()` 回退）和无普通 VMA 的 memfd

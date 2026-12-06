@@ -14,12 +14,18 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 | [VMA-less 映射 / VMA-less mapping](VMA_LESS_MAPPING.md) | 默认后端：分块分配、MM guards、notifier、配额与回收 / Default backend: allocation, MM guards, lifetime and reclamation |
 | [VMA-less 选址特征去除 / Address feature removal](VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) | manual+ghost 的无效类型与未安装页冲突加固、残余边界和真机证据 / Invalid-type and untouched-page conflict hardening, residual limits and device evidence |
 | [固定 mmap 选址顺序去除 / Fixed mmap guard ordering](VMA_LESS_FIXED_MMAP_ORDERING.md) | 固定请求后移到 `mmap_region`：只写 fd/共享写等早期失败与空洞一致、行为矩阵和真机证据 / Deferred fixed-request guard, probe matrix and device evidence |
-| [当前 VMA-less 的普通 App 自检 / App self-check after fixed mmap reordering](VMA_LESS_APP_SELF_CHECK_FIXED_ORDER.md) | 有来源的执行地址、正常卸载对照、单页与完整复核耗时 / Candidate PCs, ordinary unload controls and measured cost |
+| [第二轮的普通 App 自检 / App self-check after fixed mmap reordering](VMA_LESS_APP_SELF_CHECK_FIXED_ORDER.md) | 有来源的执行地址、正常卸载对照、单页与完整复核耗时 / Candidate PCs, ordinary unload controls and measured cost |
 | [真实 KPM 加载自检测试](VMA_LESS_APP_SELF_CHECK_PIPE_LIVE.md) | 10 次加载、118 次逐页阳性、释放与退出回收，以及合法 RX 页竞争误报 |
-| [无地址输入的 App 自检](VMA_LESS_APP_SELF_CHECK_AUTONOMOUS.md) | 写封印范围查询、内核顺序安全条件、20 次新加载与单查询耗时；无需载荷地址 |
+| [第二轮产物的无地址自检](VMA_LESS_APP_SELF_CHECK_AUTONOMOUS.md) | 写封印范围查询及 20 次加载的历史数据，第三轮已消除所用信号 |
 | [无地址自检证据](EVIDENCE_APP_SELF_CHECK_AUTONOMOUS.json) | 两轮原始记录和 99 批样本校验和、分模式统计、源码依据及清理结果 |
 | [mmap_region 早期失败去除](VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md) | 写封印/RLIMIT/future-write 与空洞同错、真机 App 零候选、残余边界 / Early-failure errno parity and device evidence |
 | [早期失败去除证据](EVIDENCE_VMA_LESS_EARLY_FAILURE_REMOVAL_20261205.json) | 产物、源码、原生/App 采样和分配器回归的 SHA-256 与结论 / Artifact, source and device evidence hashes |
+| [第三轮后的普通 App 自检](VMA_LESS_APP_SELF_CHECK_AFTER_EARLY_FAILURE_REMOVAL.md) | 当前驻留证据、回调与代码页的判定边界、普通 APK 插件生命周期对照及后台开销 |
+| [带业务负载的真实 KPM 自检测试](VMA_LESS_APP_SELF_CHECK_PRODUCTION_LIVE.md) | 10 次加载、自主回调检查、静默驻留覆盖缺口、前后台和退出回收、13,111 帧开关对照 |
+| [无载荷配合的空洞扫描](VMA_LESS_APP_SELF_CHECK_GENERIC_SCAN.md) | 跨进程 Binder fd 失败探针、静默镜像自主发现、7 次加载、198 次扫描、准确率反例及业务成本 |
+| [通用扫描证据索引](EVIDENCE_APP_SELF_CHECK_GENERIC_SCAN.json) | 正式批次、普通映射竞争反例、不可用探针和源码/原始记录校验和 |
+| [mmap_file 晚期失败去除](VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md) | 文件请求交给内核决定、Binder/驱动失败与空洞同错、成功回滚与叶修复 / Kernel-decided file mmap failures, rollback and leaf repair |
+| [晚期失败去除证据](EVIDENCE_VMA_LESS_LATE_FAILURE_REMOVAL_20261206.json) | 产物、源码、通用扫描和分配器回归的 SHA-256 与结论 / Artifact, source, generic-scan and allocator evidence |
 | [实现说明 / Implementation](IMPLEMENTATION.md) | 执行模型、状态机、ELF/TLS、内核适配及能力边界 / Execution, states, ELF/TLS, kernel compatibility and limits |
 | [映射布局设计 / Mapping layout](MAPPING_LAYOUT_DESIGN.md) | 旧默认：manual + tmp/shmem 的系统映射包络（现为回落路径）/ Former default system mapping envelope, now the fallback layout |
 | [TLS 测试 / TLS testing](TLS_TESTING.md) | 主机与设备回归步骤 / Host and device regression instructions |

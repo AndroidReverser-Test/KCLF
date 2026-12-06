@@ -1,0 +1,1321 @@
+{
+  "date": "2026-12-06",
+  "framework_revision": "63465718c8dc78860e5b5ce9b85b106e6a1733f1",
+  "scope": "Current KCLF manual+ghost artifact; ordinary Android App; no payload address input or detector callback.",
+  "kpm_sha256": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd",
+  "ghost_mm_sha256": "b960b6bd047839967cdb447cbe488b8b15777236a852c2a7bae85f2619a773b7",
+  "formal_summary": {
+    "run": "generic-3aacbcaea6e9",
+    "kpm_sha256": "aea5cd1186f70680818aa8c1a6ef57b78988aca88f368d5c26f73b7de9edaebd",
+    "groups": {
+      "initialization": {
+        "False": {
+          "windows": 14,
+          "scans": 14,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 14,
+            "median": 80.68879472693033,
+            "p95": 88.24961775864998,
+            "p99": 88.24961775864998,
+            "max": 88.24961775864998
+          },
+          "scan_wall_ms": {
+            "n": 14,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "scan_cpu_ms": {
+            "n": 14,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "queries_per_scan": {
+            "n": 14,
+            "median": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 0,
+          "scans": 0,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 0
+          },
+          "scan_wall_ms": {
+            "n": 0
+          },
+          "scan_cpu_ms": {
+            "n": 0
+          },
+          "queries_per_scan": {
+            "n": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "no_kpm": {
+        "False": {
+          "windows": 3,
+          "scans": 36,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 0.027260427370667317,
+            "p95": 0.030505276484078678,
+            "p99": 0.030505276484078678,
+            "max": 0.030505276484078678
+          },
+          "scan_wall_ms": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "scan_cpu_ms": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "queries_per_scan": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "frame_ms": {
+            "n": 1182,
+            "median": 7.6273345,
+            "p95": 9.631439,
+            "p99": 10.549134,
+            "max": 16.6503
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 3,
+          "scans": 36,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 15,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 5.825463971779629,
+            "p95": 6.338368037449794,
+            "p99": 6.338368037449794,
+            "max": 6.338368037449794
+          },
+          "scan_wall_ms": {
+            "n": 36,
+            "median": 71.264933,
+            "p95": 81.892985,
+            "p99": 86.660319,
+            "max": 86.660319
+          },
+          "scan_cpu_ms": {
+            "n": 36,
+            "median": 27.7573625,
+            "p95": 33.090734,
+            "p99": 34.493371,
+            "max": 34.493371
+          },
+          "queries_per_scan": {
+            "n": 36,
+            "median": 358.0,
+            "p95": 360,
+            "p99": 362,
+            "max": 362
+          },
+          "frame_ms": {
+            "n": 1406,
+            "median": 7.4217065,
+            "p95": 9.448203,
+            "p99": 10.444083,
+            "max": 17.240456
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "no-kpm-low-rate": {
+        "False": {
+          "windows": 1,
+          "scans": 3,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 0.002319110996479147,
+            "p95": 0.002319110996479147,
+            "p99": 0.002319110996479147,
+            "max": 0.002319110996479147
+          },
+          "scan_wall_ms": {
+            "n": 3,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "scan_cpu_ms": {
+            "n": 3,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "queries_per_scan": {
+            "n": 3,
+            "median": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "frame_ms": {
+            "n": 358,
+            "median": 7.7876395,
+            "p95": 9.515753,
+            "p99": 10.238218,
+            "max": 10.631387
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 1,
+          "scans": 3,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 1,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 1.7700681932423636,
+            "p95": 1.7700681932423636,
+            "p99": 1.7700681932423636,
+            "max": 1.7700681932423636
+          },
+          "scan_wall_ms": {
+            "n": 3,
+            "median": 67.823527,
+            "p95": 92.057211,
+            "p99": 92.057211,
+            "max": 92.057211
+          },
+          "scan_cpu_ms": {
+            "n": 3,
+            "median": 28.723642,
+            "p95": 36.784914,
+            "p99": 36.784914,
+            "max": 36.784914
+          },
+          "queries_per_scan": {
+            "n": 3,
+            "median": 358,
+            "p95": 359,
+            "p99": 359,
+            "max": 359
+          },
+          "frame_ms": {
+            "n": 375,
+            "median": 8.029962,
+            "p95": 9.777596,
+            "p99": 10.714298,
+            "max": 14.896099
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "kpm_only": {
+        "False": {
+          "windows": 3,
+          "scans": 36,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 0.03455268531839668,
+            "p95": 0.03509294241025565,
+            "p99": 0.03509294241025565,
+            "max": 0.03509294241025565
+          },
+          "scan_wall_ms": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "scan_cpu_ms": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "queries_per_scan": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "frame_ms": {
+            "n": 1185,
+            "median": 7.709011,
+            "p95": 9.548279,
+            "p99": 10.528051,
+            "max": 13.174821
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 3,
+          "scans": 36,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 14,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 6.72454600531202,
+            "p95": 6.98857008064997,
+            "p99": 6.98857008064997,
+            "max": 6.98857008064997
+          },
+          "scan_wall_ms": {
+            "n": 36,
+            "median": 77.8430995,
+            "p95": 105.280843,
+            "p99": 112.464477,
+            "max": 112.464477
+          },
+          "scan_cpu_ms": {
+            "n": 36,
+            "median": 30.005105999999998,
+            "p95": 38.278409,
+            "p99": 39.218381,
+            "max": 39.218381
+          },
+          "queries_per_scan": {
+            "n": 36,
+            "median": 359.0,
+            "p95": 361,
+            "p99": 363,
+            "max": 363
+          },
+          "frame_ms": {
+            "n": 1432,
+            "median": 7.522045,
+            "p95": 9.576048,
+            "p99": 10.550292,
+            "max": 11.820951
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "passive_resident": {
+        "False": {
+          "windows": 3,
+          "scans": 36,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 0.03508153372882539,
+            "p95": 0.0385975020418938,
+            "p99": 0.0385975020418938,
+            "max": 0.0385975020418938
+          },
+          "scan_wall_ms": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "scan_cpu_ms": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "queries_per_scan": {
+            "n": 36,
+            "median": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "frame_ms": {
+            "n": 1181,
+            "median": 7.850821,
+            "p95": 9.738833,
+            "p99": 10.502296,
+            "max": 16.693693
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 3,
+          "scans": 36,
+          "positive_rounds": 36,
+          "repeated_rounds": 33,
+          "complete_scans": 19,
+          "page_observations": 288,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 10.551057975233995,
+            "p95": 10.893333464401648,
+            "p99": 10.893333464401648,
+            "max": 10.893333464401648
+          },
+          "scan_wall_ms": {
+            "n": 36,
+            "median": 117.875102,
+            "p95": 146.928019,
+            "p99": 147.804118,
+            "max": 147.804118
+          },
+          "scan_cpu_ms": {
+            "n": 36,
+            "median": 51.2064375,
+            "p95": 64.659023,
+            "p99": 66.885617,
+            "max": 66.885617
+          },
+          "queries_per_scan": {
+            "n": 36,
+            "median": 488.0,
+            "p95": 492,
+            "p99": 492,
+            "max": 492
+          },
+          "frame_ms": {
+            "n": 1564,
+            "median": 7.6404575,
+            "p95": 9.602016,
+            "p99": 10.641508,
+            "max": 12.483708
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "after_release_or_restart": {
+        "False": {
+          "windows": 0,
+          "scans": 0,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 0
+          },
+          "scan_wall_ms": {
+            "n": 0
+          },
+          "scan_cpu_ms": {
+            "n": 0
+          },
+          "queries_per_scan": {
+            "n": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 7,
+          "scans": 51,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 22,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 7,
+            "median": 7.2091579247517314,
+            "p95": 7.887482720748775,
+            "p99": 7.887482720748775,
+            "max": 7.887482720748775
+          },
+          "scan_wall_ms": {
+            "n": 51,
+            "median": 76.026856,
+            "p95": 96.074259,
+            "p99": 98.244833,
+            "max": 98.244833
+          },
+          "scan_cpu_ms": {
+            "n": 51,
+            "median": 29.622804,
+            "p95": 38.861704,
+            "p99": 41.656788,
+            "max": 41.656788
+          },
+          "queries_per_scan": {
+            "n": 51,
+            "median": 359,
+            "p95": 363,
+            "p99": 363,
+            "max": 363
+          },
+          "frame_ms": {
+            "n": 1918,
+            "median": 7.7135415,
+            "p95": 9.467485,
+            "p99": 10.288266,
+            "max": 11.966278
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "passive-low-rate": {
+        "False": {
+          "windows": 1,
+          "scans": 3,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 0.007365376745725764,
+            "p95": 0.007365376745725764,
+            "p99": 0.007365376745725764,
+            "max": 0.007365376745725764
+          },
+          "scan_wall_ms": {
+            "n": 3,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "scan_cpu_ms": {
+            "n": 3,
+            "median": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "queries_per_scan": {
+            "n": 3,
+            "median": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "frame_ms": {
+            "n": 357,
+            "median": 7.542454,
+            "p95": 9.359206,
+            "p99": 10.251629,
+            "max": 11.714378
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 1,
+          "scans": 3,
+          "positive_rounds": 3,
+          "repeated_rounds": 2,
+          "complete_scans": 1,
+          "page_observations": 24,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 2.592679768937695,
+            "p95": 2.592679768937695,
+            "p99": 2.592679768937695,
+            "max": 2.592679768937695
+          },
+          "scan_wall_ms": {
+            "n": 3,
+            "median": 99.869467,
+            "p95": 116.884847,
+            "p99": 116.884847,
+            "max": 116.884847
+          },
+          "scan_cpu_ms": {
+            "n": 3,
+            "median": 41.111659,
+            "p95": 49.311429,
+            "p99": 49.311429,
+            "max": 49.311429
+          },
+          "queries_per_scan": {
+            "n": 3,
+            "median": 489,
+            "p95": 489,
+            "p99": 489,
+            "max": 489
+          },
+          "frame_ms": {
+            "n": 383,
+            "median": 7.850246,
+            "p95": 9.554428,
+            "p99": 10.7752,
+            "max": 11.419652
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "transient": {
+        "False": {
+          "windows": 0,
+          "scans": 0,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 0
+          },
+          "scan_wall_ms": {
+            "n": 0
+          },
+          "scan_cpu_ms": {
+            "n": 0
+          },
+          "queries_per_scan": {
+            "n": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 3,
+          "scans": 15,
+          "positive_rounds": 15,
+          "repeated_rounds": 12,
+          "complete_scans": 8,
+          "page_observations": 360,
+          "cpu_percent_of_one_core": {
+            "n": 3,
+            "median": 20.8485142773063,
+            "p95": 22.307989987037757,
+            "p99": 22.307989987037757,
+            "max": 22.307989987037757
+          },
+          "scan_wall_ms": {
+            "n": 15,
+            "median": 123.025838,
+            "p95": 171.919556,
+            "p99": 171.919556,
+            "max": 171.919556
+          },
+          "scan_cpu_ms": {
+            "n": 15,
+            "median": 51.305751,
+            "p95": 72.347982,
+            "p99": 72.347982,
+            "max": 72.347982
+          },
+          "queries_per_scan": {
+            "n": 15,
+            "median": 599,
+            "p95": 601,
+            "p99": 601,
+            "max": 601
+          },
+          "frame_ms": {
+            "n": 326,
+            "median": 7.572203,
+            "p95": 9.54037,
+            "p99": 10.138946,
+            "max": 11.502363
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "lifecycle-foreground": {
+        "False": {
+          "windows": 0,
+          "scans": 0,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 0
+          },
+          "scan_wall_ms": {
+            "n": 0
+          },
+          "scan_cpu_ms": {
+            "n": 0
+          },
+          "queries_per_scan": {
+            "n": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 1,
+          "scans": 6,
+          "positive_rounds": 6,
+          "repeated_rounds": 5,
+          "complete_scans": 1,
+          "page_observations": 48,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 10.667417813801109,
+            "p95": 10.667417813801109,
+            "p99": 10.667417813801109,
+            "max": 10.667417813801109
+          },
+          "scan_wall_ms": {
+            "n": 6,
+            "median": 118.530212,
+            "p95": 157.133138,
+            "p99": 157.133138,
+            "max": 157.133138
+          },
+          "scan_cpu_ms": {
+            "n": 6,
+            "median": 49.821734500000005,
+            "p95": 63.486284,
+            "p99": 63.486284,
+            "max": 63.486284
+          },
+          "queries_per_scan": {
+            "n": 6,
+            "median": 481.0,
+            "p95": 484,
+            "p99": 484,
+            "max": 484
+          },
+          "frame_ms": {
+            "n": 242,
+            "median": 7.7032285,
+            "p95": 9.461332,
+            "p99": 10.453618,
+            "max": 10.710716
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "lifecycle-background": {
+        "False": {
+          "windows": 0,
+          "scans": 0,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 0
+          },
+          "scan_wall_ms": {
+            "n": 0
+          },
+          "scan_cpu_ms": {
+            "n": 0
+          },
+          "queries_per_scan": {
+            "n": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 1,
+          "scans": 6,
+          "positive_rounds": 6,
+          "repeated_rounds": 5,
+          "complete_scans": 3,
+          "page_observations": 48,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 16.894676005066618,
+            "p95": 16.894676005066618,
+            "p99": 16.894676005066618,
+            "max": 16.894676005066618
+          },
+          "scan_wall_ms": {
+            "n": 6,
+            "median": 155.65328,
+            "p95": 203.508667,
+            "p99": 203.508667,
+            "max": 203.508667
+          },
+          "scan_cpu_ms": {
+            "n": 6,
+            "median": 82.3180475,
+            "p95": 112.103995,
+            "p99": 112.103995,
+            "max": 112.103995
+          },
+          "queries_per_scan": {
+            "n": 6,
+            "median": 483.0,
+            "p95": 486,
+            "p99": 486,
+            "max": 486
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      },
+      "lifecycle-resumed": {
+        "False": {
+          "windows": 0,
+          "scans": 0,
+          "positive_rounds": 0,
+          "repeated_rounds": 0,
+          "complete_scans": 0,
+          "page_observations": 0,
+          "cpu_percent_of_one_core": {
+            "n": 0
+          },
+          "scan_wall_ms": {
+            "n": 0
+          },
+          "scan_cpu_ms": {
+            "n": 0
+          },
+          "queries_per_scan": {
+            "n": 0
+          },
+          "frame_ms": {
+            "n": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        },
+        "True": {
+          "windows": 1,
+          "scans": 6,
+          "positive_rounds": 6,
+          "repeated_rounds": 5,
+          "complete_scans": 1,
+          "page_observations": 48,
+          "cpu_percent_of_one_core": {
+            "n": 1,
+            "median": 11.47319266233545,
+            "p95": 11.47319266233545,
+            "p99": 11.47319266233545,
+            "max": 11.47319266233545
+          },
+          "scan_wall_ms": {
+            "n": 6,
+            "median": 120.186239,
+            "p95": 136.104696,
+            "p99": 136.104696,
+            "max": 136.104696
+          },
+          "scan_cpu_ms": {
+            "n": 6,
+            "median": 54.188746,
+            "p95": 61.880137,
+            "p99": 61.880137,
+            "max": 61.880137
+          },
+          "queries_per_scan": {
+            "n": 6,
+            "median": 485.0,
+            "p95": 486,
+            "p99": 486,
+            "max": 486
+          },
+          "frame_ms": {
+            "n": 240,
+            "median": 7.7615359999999995,
+            "p95": 9.633714,
+            "p99": 10.547253,
+            "max": 10.944963
+          },
+          "over_deadline_frames": 0,
+          "dropped_metric_reports": 0
+        }
+      }
+    },
+    "cleanup": {
+      "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=9",
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "kernel_alerts": [],
+    "resident_loads": 3,
+    "transient_loads": 3,
+    "lifecycle_loads": 1,
+    "enabled_scans": 198,
+    "complete_scans": 85,
+    "budget_exhaustions": 0,
+    "mapping_successes": 0,
+    "unexpected_probe_results": 0,
+    "all_scan_wall_ms": {
+      "n": 198,
+      "median": 81.2111815,
+      "p95": 148.93392,
+      "p99": 199.029948,
+      "max": 203.508667
+    },
+    "all_scan_cpu_ms": {
+      "n": 198,
+      "median": 32.8890845,
+      "p95": 66.573656,
+      "p99": 106.933335,
+      "max": 112.103995
+    },
+    "helper_setup_ms": {
+      "n": 14,
+      "median": 45.94354250000001,
+      "p95": 54.51062,
+      "p99": 54.51062,
+      "max": 54.51062
+    },
+    "frame_pairs": [
+      {
+        "label": "no-kpm-0",
+        "pid": 14058,
+        "p99_delta_ms": 0.026361
+      },
+      {
+        "label": "no-kpm-1",
+        "pid": 14184,
+        "p99_delta_ms": 0.252865
+      },
+      {
+        "label": "no-kpm-2",
+        "pid": 14334,
+        "p99_delta_ms": -0.216449
+      },
+      {
+        "label": "no-kpm-low-rate",
+        "pid": 14334,
+        "p99_delta_ms": 0.47608
+      },
+      {
+        "label": "kpm-only-0",
+        "pid": 14469,
+        "p99_delta_ms": -0.648516
+      },
+      {
+        "label": "kpm-only-1",
+        "pid": 14582,
+        "p99_delta_ms": -0.19031
+      },
+      {
+        "label": "kpm-only-2",
+        "pid": 14707,
+        "p99_delta_ms": 0.10603
+      },
+      {
+        "label": "passive-0",
+        "pid": 14810,
+        "p99_delta_ms": 0.411912
+      },
+      {
+        "label": "passive-1",
+        "pid": 14949,
+        "p99_delta_ms": -0.438859
+      },
+      {
+        "label": "passive-2",
+        "pid": 15091,
+        "p99_delta_ms": -0.029906
+      },
+      {
+        "label": "passive-low-rate",
+        "pid": 15091,
+        "p99_delta_ms": 0.523571
+      }
+    ],
+    "foreground_frames": 12149,
+    "over_deadline_frames": 0,
+    "dropped_metric_reports": 0,
+    "plugin_cycles": 891,
+    "churn_cycles": 52601,
+    "workload_errors": 0,
+    "binder_mmap_error_logs": 0,
+    "app_crash_or_anr_events": [],
+    "process_ids": [
+      14058,
+      14184,
+      14334,
+      14469,
+      14582,
+      14707,
+      14810,
+      14949,
+      15091,
+      15239,
+      15358,
+      15485,
+      15605,
+      15750
+    ],
+    "helper_pids": [
+      14092,
+      14214,
+      14364,
+      14499,
+      14619,
+      14736,
+      14840,
+      14979,
+      15122,
+      15268,
+      15388,
+      15514,
+      15635,
+      15781
+    ],
+    "all_helpers_exited": true,
+    "negative_scans": 126,
+    "negative_candidates": 0
+  },
+  "ordinary_counterexample": {
+    "processes": 3,
+    "matching_leaf_signatures": 9,
+    "note": "Controlled ordinary mapping interleaving reproduces the leaf predicates, not observed natural full-scanner false positives."
+  },
+  "limits": [
+    "One device/kernel/page size only",
+    "85/198 scans have no unresolved ranges; no atomic address-space snapshot",
+    "126 no-injection scans have zero candidates, only 52 have complete coverage flags",
+    "No guarantee of zero false positives or zero business impact",
+    "64-candidate cap; no resume cursor",
+    "No simultaneous multi-image or very large image enumeration test",
+    "No cold-start, commercial SDK or sustained power equivalence test"
+  ],
+  "example_matches_formal_sources": true,
+  "example_sha256": {
+    "examples/app-self-check/gap_scan/gap_scan.c": "540415f1b23fcf42d09618cf8bd279eaf4a2a4a218b435ce54b678c1d1b006a8",
+    "examples/app-self-check/gap_scan/gap_scan.h": "3d1a7af7f7e58159b185d1e669feb47aedd4320cd01a158c96930653ef0f54c6",
+    "examples/app-self-check/gap_scan/ProbeService.java": "53b7c8a3677bde3cb41f8db21c13c38a9c094ca3739839b96c1bc28e00b8f8f2"
+  },
+  "current_fixture_sha256": {
+    "build/app-self-check-generic-20261206/gap_scan.c": "540415f1b23fcf42d09618cf8bd279eaf4a2a4a218b435ce54b678c1d1b006a8",
+    "build/app-self-check-generic-20261206/gap_scan.h": "3d1a7af7f7e58159b185d1e669feb47aedd4320cd01a158c96930653ef0f54c6",
+    "build/app-self-check-generic-20261206/measure.c": "d3055246da3eaed27bb1412bf2d9f80424fb2b408748793cef53e96d3cd2d45b",
+    "build/app-self-check-generic-20261206/CheckReceiver.java": "688061a122bcc7e2740a12d8d5000b9c4ba42063d7108ecd32f2829f48b5a02f",
+    "build/app-self-check-generic-20261206/MainActivity.java": "13620bff95643a8b710b2a21f67e70710582b6db75387a5f1b81461f6ea5fc3a",
+    "build/app-self-check-generic-20261206/ProbeService.java": "53b7c8a3677bde3cb41f8db21c13c38a9c094ca3739839b96c1bc28e00b8f8f2",
+    "build/app-self-check-generic-20261206/passive.c": "12e02593ca14d89541701164944de7d02b2fa07cc707021df24b961503c877a4",
+    "build/app-self-check-generic-20261206/payload.c": "31665c2a116d2973b4c7195d3d895513b530c553c9bccf21a3e052adce778b26",
+    "build/app-self-check-generic-20261206/race_control.c": "6f755392126e3ae10fe1270101844d3a951d0ce130ef66b2ba05de7f652c021b",
+    "build/app-self-check-generic-20261206/build.py": "aabe745811925b3dfb4646eaab4989fd763ec905248706c6442fb36f6c51c8a1",
+    "build/app-self-check-generic-20261206/generic_test.py": "2fd084c955552d5e3335905ebf1fa68859ef503faa7b4ed59d01bbe6ac991a5e",
+    "build/app-self-check-generic-20261206/race_test.py": "59f8c9a07701c7fb1a2600d4f40ec619d72074b0c289c83995de974526da0ed5",
+    "build/app-self-check-generic-20261206/summarize.py": "fd2a423b5f0e72450e127fb7bc8bba5ef772bf07328ce2ff11ac160fb25af9d0",
+    "build/app-self-check-generic-20261206/AndroidManifest.xml": "b458a59ad42e25fac95a39aebda9f2e332cf8e995eadb417bc5c5407a6294e7f"
+  },
+  "sources": {
+    "binder": "https://raw.githubusercontent.com/aosp-mirror/kernel_common/android14-6.1-2025-08_r7/drivers/android/binder.c",
+    "pagemap": "https://raw.githubusercontent.com/aosp-mirror/kernel_common/android14-6.1-2025-08_r7/fs/proc/task_mmu.c",
+    "pagewalk": "https://raw.githubusercontent.com/aosp-mirror/kernel_common/android14-6.1-2025-08_r7/mm/pagewalk.c",
+    "mmap": "https://man7.org/linux/man-pages/man2/mmap.2.html"
+  },
+  "runs": [
+    {
+      "path": "build/app-self-check-generic-20261206/generic-980fab11f7bb",
+      "role": "rejected_ashmem_EACCES",
+      "completed": false,
+      "harness_passed": false,
+      "sha256": {
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/app-logcat.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/battery-after.txt": "d4f6fbfc66d79746f3a0ad6d8084a63db12878454d3b1f588cbbc8c3c41c35b5",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/battery-before.txt": "d4f6fbfc66d79746f3a0ad6d8084a63db12878454d3b1f588cbbc8c3c41c35b5",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/controller.log": "265cd7025efe85ac4cd036e00802a2b1ff81bf463eec2a45e634290323dc064a",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/crash-events.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/dmesg-after.txt": "3d5cf94613d994bc1f92dbc256bdcd0aa04de44678acdd8f7fd797e389f1ac9f",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/dmesg-before.txt": "26b1bf286f4024c8ba4fcbbfbd58d232250986e8ff9362d200287fb36282afef",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/dmesg-new.txt": "fc0618a95d8d1cb29520369cc709f7f4abb9fc445bc7ed5807f83d528c8d693a",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/package.txt": "ca9be2f47966c3ccad59d18901f377760b374d06ad17a799616ab6bc4cbc6b3a",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/results.json": "3dee7996dafcaf0a9f7eca7085ea4c0ae10f4f117bf3a0b31704293c781310f7",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sample-1.json": "57d689affb2a901cfbd859aed983ca293992bc6cfbce28673bf62d36870449b0",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/AndroidManifest.xml": "c93aef7d11634cdfbc22080f62bafb93ad033de9df7cf8875b50d148783c035b",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/build.py": "b0de3f533e8e795738a145998e95291ae939ca03de8857248f925dadc3d938af",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/CheckReceiver.java": "8f328f5d644dcf458a3b17987a065119a0498d31a838a17d5fa59c58658329e3",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/gap_scan.c": "bb63a5ca50caf7666710d6265c44f3ef01525fc1abe12f2d06c27236521dfd75",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/gap_scan.h": "002890aa586b058a12426ed87014a6fbfa52ed0784c37c415ae604c1bb17f4d6",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/generic_test.py": "a4713dfd0287d35c59000ac63d76a5df37d31188db697dcbd7cddefb0840ec08",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/libhold.so": "5d455be351f13df3b1b0c9c0e69a5518a249773a7736589f688e526ebf20f6fd",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/libpayload.so": "fb761c7bbc7ff4ec107cce38a03bbd61e8afbbceeb318b9e94930fb186d4f766",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/MainActivity.java": "640efa5f79c4cf8b8c926dd5b5492cd727db0169e8ef54dc8239a3284ccb40c4",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/measure.c": "1ff38d88b968047dd884a15af75f9442b4b0606fe003e1ad96afe7b141a88be2",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/passive.c": "12e02593ca14d89541701164944de7d02b2fa07cc707021df24b961503c877a4",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/payload.c": "31665c2a116d2973b4c7195d3d895513b530c553c9bccf21a3e052adce778b26",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/sources/test.apk": "71fbf82f87c2bc323588bcc53abbfd7e23761b100d0ca14d2c0a6a8ada4fff75",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/thermal-after.txt": "853167210f79edd9a3dd2aa591379198cc6ca259a779e8b6926b8dc1df1bf737",
+        "build/app-self-check-generic-20261206/generic-980fab11f7bb/thermal-before.txt": "186a31c4e62b161ef9785a4e4cd3a8bbd20b023744cf987fac18b825fd44cc37"
+      }
+    },
+    {
+      "path": "build/app-self-check-generic-20261206/generic-1d3a413d4af0",
+      "role": "binder_smoke_pass",
+      "completed": true,
+      "harness_passed": true,
+      "sha256": {
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/app-logcat.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/battery-after.txt": "6edd16abca38338b8ee075663a280d6136d6f2a2ae352280e35bb6919fa4447c",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/battery-before.txt": "6edd16abca38338b8ee075663a280d6136d6f2a2ae352280e35bb6919fa4447c",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/controller.log": "de20ae7b63458d4b78d485a263d75130f53c437d428c257d4621355749e0de6f",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/crash-events.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/dmesg-after.txt": "7dc0deca652ea7f4cfa5c1cb8767eed20cacebe95d5282aa545c5d5223fada1a",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/dmesg-before.txt": "ba546f2e78558f3e29c77da06069d8665e9cc5c24d4ca23496c776c3ba2c2e79",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/dmesg-new.txt": "d59735c88dc2c1ebd58c9485b95cedaf2a33001852577d0f28982f4fedbaa120",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/package.txt": "1f21d998c053eca1f174dbcfcc9ec058425d143533ec5584445b285c365b0e57",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/passive-0-maps.txt": "136a81218cc68227ec3cb00978ee33f53fd8304f7447ff7d865c759121b076a9",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/pid-13414-status.txt": "1bbd0237903b863d6e071ad639ce151a245ff071ae06d08640f73fdfd3f3f3a7",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/pid-13532-status.txt": "ebf93892e8da62c7978b4026a0a985850c191820a9e679ad3974db7b376e1b2f",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/pid-13632-status.txt": "f5289b745909e94819ea85f1b915c1b17aeb888d24884d3932e1d69b25ad9284",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/results.json": "95215a68f4ecd0ff72ded4bc3a50ed89b09a3d3d12342703f1f785e58b219941",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-1.json": "683f77e2e377a1eb9ef292e1352e58098d8468cca891bcf5ae4b941ec191faa7",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-10.json": "f643c9fb3b0baced88e19f489887750274628177a7b576e16aa7a9c3b1273efc",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-2.json": "97c1e061bb921044315c57f881ede0482925dd0ad77f24512b78ea43b5d032d7",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-3.json": "73c8fca0d879711dde52b1a7a2e68083f391de997c86e6936fb1bbf7f161f8eb",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-4.json": "9506b2ef56bcc9a5e1534bb15063005b5d2273e53c9d80407b21fb08bf3855a3",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-5.json": "c85b83a166cfb84314780e9d621cb427c6b49cb0211b0f071ff531042e7e551a",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-6.json": "1ac4cfa5f16492234e9d272d6af663caea5347b0f8e77923ceb6a1fba336b9bf",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-7.json": "eb2ff21ed486b2e43a2d30603a4af5a2bdf4af8a6d9718045829ecab54de306b",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-8.json": "41b016cc310a14c29de5ccdd0b68b478d7692863f9008327ed6a7295b44f5297",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/sample-9.json": "98433f558782371e4ee85129e472fb6818ffe8fe6f58f2ceeaeff112752c8797",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/thermal-after.txt": "1d63e3797ada1d3f51950d349022021bfe5d3f0313d8b38b1161612730fc5f03",
+        "build/app-self-check-generic-20261206/generic-1d3a413d4af0/thermal-before.txt": "33fb7ae4c6de900b423bfd746021e7a9448fddaf87332d2b4228e1e7438a936e"
+      }
+    },
+    {
+      "path": "build/app-self-check-generic-20261206/generic-3aacbcaea6e9",
+      "role": "formal_workload_pass",
+      "completed": true,
+      "harness_passed": true,
+      "sha256": {
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/app-logcat.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/battery-after.txt": "eba7605e44fdfa8cdd75f2d59f2dd8838a3113e4c62dd17ff8381274b69ba0ec",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/battery-before.txt": "56e46ed1d6bbc9b453b06316bb19a9cf8059d1ec9b3b663ce45fa393c9c006d9",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/controller.log": "abe04195c4c9ccf84e4e7cab7428a577985b9b2c2c0e3fa8556fe79a9aee90cf",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/crash-events.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/dmesg-after.txt": "cf6bae96eaa63fec5ea4b67193722a727318ee1aea0a764abec42b683bae0d09",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/dmesg-before.txt": "942ce87a0cdce091fb6dbdc8579982a7f1a43acafc8efaa098d4b7918aeca579",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/dmesg-new.txt": "1fd1213f8a4dedd5b67661d644f29a9557dfb49c2e48d0a4c10a8ca04e76b8cf",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/lifecycle-maps.txt": "3328889290579cadb6b43303153805b8fd00ced38d90338e7addd974612ea893",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/package.txt": "7943dc220bb0e001ed12d6c0099f5f253260a4a71b0c285223ed2b7a098e78a8",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/passive-0-maps.txt": "1f4a0107a71361fdf8367c6fb2d69308174025f766b11cc21d35c4c64094100e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/passive-1-maps.txt": "a3bdd28f71cfadf373741081fbd6f6d5e76b1fc2dbe4994edb32be0ea1fee4dc",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/passive-2-maps.txt": "3c3fb058e4adb9002a9c2a100925d0b72ee0f9a77bbd21c2b23cdbf6d0ae55aa",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14058-status.txt": "9b81912656edd60e5229a6ad35bb016baa20fb13f575f295a5bcad9c3f86ffee",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14184-status.txt": "8aaeafb7bb9fe09e757fcbb89fd97c2d26cb5c7d8e4cf22cbebf8e587d571a10",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14334-status.txt": "35762c10902d9b8e7c023a01746ba2030ebbb3b11c7593c476234f236d4650d6",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14469-status.txt": "49843fe4aa5b790541144c2e8890d722ba2c1cef318ff77c0452a74f6dc5dc72",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14582-status.txt": "c1a952cf0f85bfb3155e39aaf17e02b1cac7518bcaa426cba82397ab88e2f40e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14707-status.txt": "8f93cf75be355be1b7f07de8276f1297f5e918e1b2926239b3c64eb6c07cec28",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14810-status.txt": "824b1275ae6ba0a5381dacd3bbab4cdb9008fd3f302917a3043899c466a6f235",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-14949-status.txt": "f336a94ce6e301797ab5ee3fbd0f133aa02da214319ec2f82d0dc6ae4211249e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-15091-status.txt": "1b81b8362db749c5768340509ee7c2fca5a4aa5ffc8fbd759c9a6642c7105389",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-15239-status.txt": "f6e46c8cebc17b520abafba7a0693e187d297880a38a74e5e3657c0b83ac28b1",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-15358-status.txt": "574b938fdcc9a04469bdb2d03165c9d1e53623f78e5c659a55758b5534d6fa6c",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-15485-status.txt": "916cccf7a9d823c1fdec291f551db80a3eccf49b0526da73066a0926208514a8",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-15605-status.txt": "aa7984afad1bd1e163f00d543325de80efb77d1c4e5ca8db2ce743f0ebdc0657",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/pid-15750-status.txt": "bec34f7c6235e6d14da370e53e81415904ed18478854c4cab1bae95dc4998d6f",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/results.json": "074d055f13992da95ef52af302f2aa4824f1d3349c98663f6826e2e0d3e1c49a",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-1.json": "6881efc377e84dc0ce3161c94bdbf1de769ac93830bc3b47c536770527379319",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-10.json": "c81e75cf4d984b38aaf310b2fd05ed60fec8f58a5d18fcb753aba4dfcba0f2bd",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-11.json": "fe0388c8e02de4a6ac542ddf61a46919b335b3510801cbc02544c73f1f6ba065",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-12.json": "10b22042a628e4d5797bf0b35d617c9c318275457fa2c988b549f8bd671d851d",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-13.json": "87040198bac69a48a59e8186fc84ab9cf84e47e719bdc3253fd82b6a3b600e1b",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-14.json": "cbbfd68cf3e2244f68b50c37e3070b94e28210697dea34dcbd4e19bf11fb21c6",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-15.json": "e03041402ff94e3e86ca286a108243c7a60d9c5df44eaf3f8560ecf6f8b0b1d1",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-16.json": "840f4cbb3c8ba76e1e4914b99492cde31ce8dc5bb4e51a65b242505e39b22e12",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-17.json": "5fa3f497ed8ca66320a6db439f17021b924ec338e3ebd3f665a10cd882ead9f7",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-18.json": "3066e22136e1383506375da399c219f474b8f1e67d3f98a2d8f34c84967df24b",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-19.json": "35d2752033c9aa9dbb29dbc3f5b2a959377db78943e4b98732f948c84e1e8aa2",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-2.json": "002548ee52c4dc935f2c72e94c51c9d3562d4a8854b9cfb613b78836848c7847",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-20.json": "b8d54fc976b877c43b058c3f1daf251eb1b0367be635b1edab96ab57d9dd6ed3",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-21.json": "efdd87ca3e042ce2195254f3bf689c0fc657572a76726fedb8436100b88e846e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-22.json": "ee3c24105ea0e7d06401b04c825dfc328a12730492f1c0d95e45178f0b6c7478",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-23.json": "6d122b9e3b6446d4a7d81a26f1c5fc0b9aeedfc6e9b59397bff933dc75fff910",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-24.json": "1ed34e2d391edb38ce21bdda29300372f7b13c3b795b37d5ba7295b60e16d4d0",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-25.json": "e88f1f9f48995e985d0e4b6b36aad80dc2e6e94619b1ea50de76fe39b90462ac",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-26.json": "0b16453fe0fb36a6e1d9ffd685c4388aa3e3139c050e9a75405d9814de1db298",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-27.json": "f65bf53b85c1f16b2d8e04431ac3662293024c0ad05946758b4926edb0c3cd8e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-28.json": "b71a0896e926e389fbeec514248f8caa1da5e5ba8cf6e68721ac968d2a33556b",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-29.json": "ac73a897290cfeede90499375e9bf68cc8a0c9aed92ca2eef6b902424ea28c25",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-3.json": "8706da7b5cd3fb974e716ca9b2dda605e560445431fea2385f1cb3c27c8b3d11",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-30.json": "e1aafcecb852d982b9a555c66393235f69e65962328377f556bf04502152344a",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-31.json": "ed6d3ed6ae22a4a7452a79376ad537a94fa035b352aa75b091da2f62ea206343",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-32.json": "2ed28ff87551eba260dd131896c6770baf9545ca436060b5cbc53fc2fc8d8b67",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-33.json": "e78a29595005575d991c42890bd3a87807febb12f0a6b6f2c5df4d25c59ad2dc",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-34.json": "13793005fe3f273a6594a2c91632c1b3ad04e2dff4d771c4a9589739b7c9ae98",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-35.json": "8bcd90fc11c9eff34d68605657f5ddd61a4bc836d4c218d7fed0169de5cc801d",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-36.json": "b2d8cac2fc4c670ade65502b51b9309a6bb0deb83a3b8d05120f72823e75be84",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-37.json": "e342c887b6014a22b6a2175790297f79b21e18abdc16c6ea7c379443137c0f33",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-38.json": "d59ded95176b8382528656a05707ae505bfc97fd2d717aef0248bff91327e786",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-39.json": "153870ff6d5b95173c9e696abde1b3bfee3314b428946cecc73e587393313feb",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-4.json": "65b4a44bbe440468e414ab24e43c2efafac6905913ee93db63032342bb570731",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-40.json": "f83e9d712c634a68f4fe1ab1e8c9ced01c87a50c2beecbc8a0bd5632e581b5e9",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-41.json": "fb00f9aa3f7f7b429779af3a6e23e0ac9208b965b5d1bbd59a996aa8f438ca57",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-42.json": "8331cdf7e0ec22bf9adeb3d7fc167e2e93372eb77e0d397f5c29bfdd2801fcec",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-43.json": "e26ba7d7fc5804d24d3ae71adf9071ac4da1fc141a16210eee2515677b2a45cf",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-44.json": "9a14577d09499321a1d9562c3359c5d3fcc91bc1488c4213165d4747f3b7440f",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-45.json": "18eb71c59f78a717dd52ae4b4c26a2a42fce49efa5b2f83137dafd6ac9c4ccf1",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-46.json": "dd002b2458fd04f415712214b9442b512923d781c554f552261421ecbf38b982",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-47.json": "08b8925744fa72f6f8611ebc330a40041f3777fc105c927e1ca63ad4b8c591ad",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-48.json": "4aa566c5163f8aa5a60539e2c31486c20277d78c478772f616e851f8a5773b72",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-49.json": "b787bcd2dfc4189ff9515010f0fd0e9e462870a47da9e89924278919effd5075",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-5.json": "5f598d9abc8891f02658a5f48dd3ab479465791127b3a49f07ed464b26dd72af",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-6.json": "c88b93e9fb7910513f5d3a5bd4c1486207bf6054af1ee8e08bab22a284c35937",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-7.json": "7015645074c32b2f5ea272be199ff09b6a34a6b6a71c58338d58eda88e133b03",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-8.json": "ddfbb1561da01e7c4042c23e006a2215ba602d4e7e5da25a3ce4e235314f5aab",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sample-9.json": "17b252801a1379cf0b2eb22106a0b4f591827c7f5f59ae35d514e0509b150fa7",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/AndroidManifest.xml": "b458a59ad42e25fac95a39aebda9f2e332cf8e995eadb417bc5c5407a6294e7f",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/build.py": "aabe745811925b3dfb4646eaab4989fd763ec905248706c6442fb36f6c51c8a1",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/CheckReceiver.java": "cf45410a4aca5247eb7682828ef3dea349b8baafe87be9759c7d2795b3478459",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/gap_scan.c": "540415f1b23fcf42d09618cf8bd279eaf4a2a4a218b435ce54b678c1d1b006a8",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/gap_scan.h": "3d1a7af7f7e58159b185d1e669feb47aedd4320cd01a158c96930653ef0f54c6",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/generic_test.py": "0613eab26ba50728cc21bd41f78847fdf88ae235f84242cd796765e7c0889c0d",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/libhold.so": "5d455be351f13df3b1b0c9c0e69a5518a249773a7736589f688e526ebf20f6fd",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/libpayload.so": "fb761c7bbc7ff4ec107cce38a03bbd61e8afbbceeb318b9e94930fb186d4f766",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/MainActivity.java": "13620bff95643a8b710b2a21f67e70710582b6db75387a5f1b81461f6ea5fc3a",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/measure.c": "43f96e42c0e2db49af2de23789d4073dae68965c79eec09203e208e521dca171",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/passive.c": "12e02593ca14d89541701164944de7d02b2fa07cc707021df24b961503c877a4",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/payload.c": "31665c2a116d2973b4c7195d3d895513b530c553c9bccf21a3e052adce778b26",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/ProbeService.java": "53b7c8a3677bde3cb41f8db21c13c38a9c094ca3739839b96c1bc28e00b8f8f2",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/sources/test.apk": "6faabe35075dd24d8bc2b54f33cc9aaf3cea687f16f3ec0f12edd6849e75c4dc",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/summary.json": "69764ce7eae97635ead7b818f083af94f741c5457b4a7745a997c90b3d658b3e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/thermal-after.txt": "9e869a2327e8a4abb05fc2300ef4a48a44e7e6f0973653c3d4c0a287a36dc47e",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/thermal-before.txt": "fb933ec05c4aeae2b38b24e1619a0904bbec4de25ebef23f29e59b0915a20786",
+        "build/app-self-check-generic-20261206/generic-3aacbcaea6e9/verification.json": "b3086db3c467377c7e52f519b961de32f710ca7b007670f62834da8239f79312"
+      }
+    },
+    {
+      "path": "build/app-self-check-generic-20261206/race-951a9f81a629",
+      "role": "preliminary_control_interference",
+      "completed": false,
+      "harness_passed": false,
+      "sha256": {
+        "build/app-self-check-generic-20261206/race-951a9f81a629/pid-16136-status.txt": "1eeb4978ab36d782a482970efccb2c1abf84ae74e680cd527970c9c103cbf7fa",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/pid-16247-status.txt": "8237e84eec45530fb9b4db6d0406e7484740b27f7554d19e9a9c5822271170c3",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/results.json": "4aca37bd711f49063cd573b444409625ec5dc16163bfd84a04b6325bd70b27c0",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sample-1.json": "4a0d7531f1f7dce1ebaa4c86448bbc503c717a6cbb3560e5fcd1a652db4c2194",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sample-2.json": "53ba0bba28a40e779fca26fec592ef977d6a588f95b367b76580acd994a5aaee",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sample-3.json": "2a1ff215bce091935bbf8f1e02bbcbaa94b52453ad843618dfbe7dd328919fdf",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/CheckReceiver.java": "688061a122bcc7e2740a12d8d5000b9c4ba42063d7108ecd32f2829f48b5a02f",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/gap_scan.c": "540415f1b23fcf42d09618cf8bd279eaf4a2a4a218b435ce54b678c1d1b006a8",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/gap_scan.h": "3d1a7af7f7e58159b185d1e669feb47aedd4320cd01a158c96930653ef0f54c6",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/measure.c": "d3055246da3eaed27bb1412bf2d9f80424fb2b408748793cef53e96d3cd2d45b",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/ProbeService.java": "53b7c8a3677bde3cb41f8db21c13c38a9c094ca3739839b96c1bc28e00b8f8f2",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/race_control.c": "6f755392126e3ae10fe1270101844d3a951d0ce130ef66b2ba05de7f652c021b",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/race_test.py": "ce191e3954811bc4f8ff15b377fc999018f38971b1043087e0de8ac1b5f85581",
+        "build/app-self-check-generic-20261206/race-951a9f81a629/sources/test.apk": "4932cdebbfa777da356098d1e172275186cb46b34dc45665f1bd486c93c38640"
+      }
+    },
+    {
+      "path": "build/app-self-check-generic-20261206/race-30a966731d3e",
+      "role": "ordinary_mapping_counterexample_pass",
+      "completed": true,
+      "harness_passed": true,
+      "sha256": {
+        "build/app-self-check-generic-20261206/race-30a966731d3e/pid-16550-status.txt": "4e7a71521b74ee45e90b524768eeb8d58ab0cac91b1e0cf07b7b39fa98c82696",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/pid-16645-status.txt": "9564d8893f21dfe5c6f38899dffab96f4f7f095733a16acb6e8bcae354a34de4",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/pid-16728-status.txt": "67b0fb228de727bec8678da22f3a984dc511d89e9e6bebde4d6f33cfd314c53c",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/results.json": "7239fc60a1f0f88ead6e0e3184bac2be7f45f1400ade9ab1563bd4d84d0714e3",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sample-1.json": "86394c80f74d8bc60b82f4d4687935e066d784bd9d8a83d66546b01943895043",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sample-2.json": "9c34759e233e32f8f1e83f2c33ab7ec727e6a305f77b6d21a5308e0d1844a15b",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sample-3.json": "062ce69a097a063cf9e9bd26c253977d1f8bf36ec91528ca556b94fa1c70577b",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/CheckReceiver.java": "688061a122bcc7e2740a12d8d5000b9c4ba42063d7108ecd32f2829f48b5a02f",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/gap_scan.c": "540415f1b23fcf42d09618cf8bd279eaf4a2a4a218b435ce54b678c1d1b006a8",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/gap_scan.h": "3d1a7af7f7e58159b185d1e669feb47aedd4320cd01a158c96930653ef0f54c6",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/measure.c": "d3055246da3eaed27bb1412bf2d9f80424fb2b408748793cef53e96d3cd2d45b",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/ProbeService.java": "53b7c8a3677bde3cb41f8db21c13c38a9c094ca3739839b96c1bc28e00b8f8f2",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/race_control.c": "6f755392126e3ae10fe1270101844d3a951d0ce130ef66b2ba05de7f652c021b",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/race_test.py": "59f8c9a07701c7fb1a2600d4f40ec619d72074b0c289c83995de974526da0ed5",
+        "build/app-self-check-generic-20261206/race-30a966731d3e/sources/test.apk": "4932cdebbfa777da356098d1e172275186cb46b34dc45665f1bd486c93c38640"
+      }
+    }
+  ],
+  "final_cleanup": {
+    "date": "2026-12-06",
+    "kpm_list": "",
+    "packages": "",
+    "main_pid": "",
+    "helper_pid": "",
+    "selinux": "Enforcing",
+    "boot_id": "710561e6-80fd-41ef-94b9-0a2e70a6478b",
+    "same_boot_as_formal": false,
+    "clean": true,
+    "ro_boot_bootreason": "reboot",
+    "sys_boot_reason": "shutdown,userrequested",
+    "sys_boot_reason_last": "shutdown,userrequested",
+    "uptime": "683.36 5100.92",
+    "pstore_listing": "total 0",
+    "note": "Formal and counterexample runs each finished on their original boot. After chat interruption, current boot differs; Android reports shutdown,userrequested. Current modules/packages/processes remain absent."
+  },
+  "final_cleanup_sha256": "866f3f428b06d32da12644e3f901c36631ba5fcdce7025569c005db423d0402d",
+  "post_resume_boot_context_sha256": "69a543e89c34c708bd43cd837bbb2af24d8169d1e5d5e0e9f3a555b319c7399f",
+  "framework_code_or_kpm_changed": false,
+  "analysis_artifact_sha256": {
+    "docs/VMA_LESS_APP_SELF_CHECK_GENERIC_SCAN.md": "d9641e8878ac0d38c52d51da975b67299f31651951997f4844d061c0fee3a31a",
+    "examples/app-self-check/gap_scan/README.md": "8b032e7406571cbd78b97affd6c0f569df3bb2676ba8ed487e062afd5ecb4fca"
+  }
+}

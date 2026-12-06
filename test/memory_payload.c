@@ -144,6 +144,29 @@ static int probe_uninstalled(void)
     if (p != MAP_FAILED && munmap(p, page)) failed++;
     return failed;
 }
+/* A readable file fixed request would succeed on an ordinary hole.  Final
+ * admission lets the kernel create the transient VMA, removes it again and
+ * still answers EEXIST; the ghost leaf must be restored and stay executable. */
+static int probe_file_rollback(void)
+{
+    int failed = 0;
+    void *p;
+    errno = 0;
+    p = mmap((void *)code_page, page, PROT_READ,
+             MAP_SHARED | MAP_FIXED_NOREPLACE, read_fd, 0);
+    if (p != MAP_FAILED || errno != EEXIST) failed++;
+    errno = 0;
+    p = mmap((void *)code_page, page, PROT_READ,
+             MAP_PRIVATE | MAP_FIXED_NOREPLACE, read_fd, 0);
+    if (p != MAP_FAILED || errno != EEXIST) failed++;
+    /* A shared writable file mapping takes mapping_map_writable() and the
+     * VMA's mapping_allow_writable(); do_munmap() must balance both. */
+    errno = 0;
+    p = mmap((void *)code_page, page, PROT_READ | PROT_WRITE,
+             MAP_SHARED | MAP_FIXED_NOREPLACE, backing_fd, 0);
+    if (p != MAP_FAILED || errno != EEXIST) failed++;
+    return failed;
+}
 static void *exercise(void *unused)
 {
     unsigned failed = 0;
@@ -178,6 +201,8 @@ static void *exercise(void *unused)
         /* do_mmap()-level rejections must be identical on a ghost leaf and on
          * an ordinary hole; the address-selection guard must not answer first. */
         if (probe_rejected_requests()) failed++;
+        STEP("file-rollback");
+        if (probe_file_rollback()) failed++;
         errno=0;
         STEP("noreplace");
         /* A valid fixed request that would create a VMA is stopped at final

@@ -40,9 +40,11 @@ struct task_struct { int dummy; };
 struct pid { int alive, refs; };
 static int kclf_thread_alive(struct pid *p) { return p && p->alive; }
 struct kclf_ghost;
+typedef struct { u64 data[8]; } hook_local_t;
 typedef struct {
     u64 arg0, arg1, arg2, arg3, arg4, arg5, ret;
     int skip_origin;
+    hook_local_t local;
     void *origin;
 } hook_fargs5_t;
 typedef hook_fargs5_t hook_fargs2_t;

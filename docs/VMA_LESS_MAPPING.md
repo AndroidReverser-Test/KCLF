@@ -26,11 +26,13 @@ MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释�
 冲突时保留原始参数、改 hint 后调用原始选址函数；带有效 `MAP_TYPE` 的固定映射
 在 `get_unmapped_area()` 阶段完全不检查，先让 `do_mmap()` 完成自己的
 `NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同）。在
-`mmap_region()` 入口按已安装 PTE 的 extent 拒绝前，guard 先复现该函数在
-`do_mas_munmap()` 之前的失败：写封印共享映射的 `EPERM`、`may_expand_vm()`
-的 `ENOMEM`，以及无普通 VMA 的 memfd `F_SEAL_FUTURE_WRITE` `EPERM`；其余
-冲突返回 `EEXIST`。这样普通 App 的固定范围探针在 ghost 和空洞上得到相同
-错误码，见[早期失败去除](VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)。
+`mmap_region()` 入口不再预测内核的失败。无普通 VMA 的文件固定请求交给内核
+执行：`mmap_file()` 的拒绝（Binder 所有权、驱动检查、写封印、
+`F_SEAL_FUTURE_WRITE`、RLIMIT 等）返回内核自己的错误码；内核接受时用
+`do_munmap()` 回滚并仍返回 `EEXIST`，被清理的 ghost 叶随即恢复。匿名请求
+保持同步拒绝并复现 `may_expand_vm()` 的 `ENOMEM`。这样普通 App 的固定范围
+探针在 ghost 和空洞上得到相同错误码，见
+[晚期失败去除](VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)。
 无效 `MAP_TYPE` 的非固定请求交给 `do_mmap()` 返回与普通空洞相同的 `EINVAL`；
 无效 `MAP_TYPE` 的固定请求在选址阶段按已安装 span 检查，并按内核优先级返回
 与空洞一致的 `EEXIST`（`MAP_FIXED_NOREPLACE` 且与 VMA 相交）或 `EINVAL`，让
@@ -43,7 +45,7 @@ mremap 的原地扩展和迁移选址也经过这些内核选址接口。
 除 `get_unmapped_area` / `__get_unmapped_area` 外，还检查并保护实际架构选址函数、
 可用的 shmem/THP/hugetlb 回调，避免只 hook 一个可能被 LTO 内联的分发函数。
 `mmap_region`（以及存在时的 `__mmap_region`）和 `copy_vma` 在实际创建/迁移 VMA
-之前再检查一次范围，拒绝定制文件回调返回的冲突地址。
+之前再检查一次范围；无普通 VMA 的文件请求在此 defer 给内核，其余冲突仍拒绝。
 这需要针对厂商内核验证调用路径；BTF 原型匹配本身不证明没有额外路径。
 
 ## 分配与访问

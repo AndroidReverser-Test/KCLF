@@ -5,14 +5,21 @@
 本节描述的 MM guards。上一轮的固定请求后移见
 [固定 mmap 选址顺序去除](VMA_LESS_FIXED_MMAP_ORDERING.md)。
 
-**结论：普通 App 不再能用一次失败的固定 mmap 区分 ghost 预留和普通空洞。**
+**结论：本轮处理的写封印、RLIMIT 和特定 future-write 固定 mmap 探针，不再能区分 ghost 页与普通空洞。**
 [AUTONOMOUS 文档](VMA_LESS_APP_SELF_CHECK_AUTONOMOUS.md)中的写封印 memfd
 范围查询，以及同类 RLIMIT_AS/RLIMIT_DATA、`F_SEAL_FUTURE_WRITE` 探针，在已安装
 ghost 页上现在返回与普通空洞相同的 `EPERM`/`ENOMEM`。本轮在 Pixel 6 /
 Android 16 / Linux 6.1.134 上完成了真实 `manual,wake` 驻留镜像内的普通 App
 采样：模式 1、2、5 全部为 `no_signal_in_range`，356 个 maps 空洞全部 `EPERM`，
 完整 profile 单次查询也是 `EPERM`；匿名固定映射的已知地址残余仍为 `EEXIST`，
-没有新增放开隐藏页的路径。
+没有新增放开隐藏页的路径。这个结论不涵盖所有文件类型的 `->mmap` 失败；后续已在同一产物上验证了[不依赖载荷配合的 Binder fd 空洞扫描](VMA_LESS_APP_SELF_CHECK_GENERIC_SCAN.md)。
+
+**第四轮注记（2026-12-06）：** 上面提到的 Binder fd 扫描差异已由
+[晚期失败去除](VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)移除。无普通 VMA 的
+文件固定请求现在交给内核判定：`mmap_file()` 的失败返回内核自己的 errno，
+内核接受时用 `do_munmap()` 回滚并仍为 `EEXIST`；ghost 叶在清理路径中被
+`unmap_page_range()` after hook 恢复。本文第三轮的同步复现逻辑已由该机制
+取代，但本文的写封印/RLIMIT/future-write 行为对照仍成立。
 
 本轮 KPM SHA-256：
 
