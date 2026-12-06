@@ -25,25 +25,33 @@ static size_t page;
 static unsigned rounds = 64;
 static int backing_fd = -1;
 static int read_fd = -1, write_fd = -1;
-/* One isolated ghost data page per worker.  The probe never reads or writes
- * these pages while the caller-owned mapping exists, so suspending their PTEs
- * cannot break the payload's own text or control data.  A successful fixed or
- * non-fixed mapping over one of them is the yield backend's expected result. */
+/* Three isolated ghost data pages per worker: an owned probe leaf, a spare page
+ * for the in-place mremap() expansion (its extension covers exactly one page)
+ * and the fixed-remap destination.  The probe never reads or writes these pages
+ * while the caller-owned mapping exists, so suspending their PTEs cannot break
+ * the payload's own text or control data.  A successful fixed or non-fixed
+ * mapping over one of them is the yield backend's expected result.  Adjacent
+ * workers never share a page, so an admitted expansion cannot cover another
+ * worker's probe. */
 #define PROBE_WORKERS 4
 #define PROBE_MAX_PAGE 65536UL
-/* Two probe pages per worker plus a dedicated page for requests that must be
+/* Three probe pages per worker plus a dedicated page for requests that must be
  * rejected before mmap_region() (a concurrent VMA must not turn EACCES into
  * EEXIST on the NOREPLACE check). */
-static volatile unsigned char probe_area[(PROBE_WORKERS * 2 + 2) * PROBE_MAX_PAGE]
+static volatile unsigned char probe_area[(PROBE_WORKERS * 3 + 2) * PROBE_MAX_PAGE]
     __attribute__((aligned(PROBE_MAX_PAGE), section(".bss.kclfprobe")));
 static int yield_mode;
 static uintptr_t probe_page(unsigned worker)
 {
-    return (uintptr_t)probe_area + (uintptr_t)(2 * worker + 1) * page;
+    return (uintptr_t)probe_area + (uintptr_t)(3 * worker + 1) * page;
+}
+static uintptr_t probe_dest(unsigned worker)
+{
+    return (uintptr_t)probe_area + (uintptr_t)(3 * worker) * page;
 }
 static uintptr_t rejected_page(void)
 {
-    return (uintptr_t)probe_area + (uintptr_t)(PROBE_WORKERS * 2) * page;
+    return (uintptr_t)probe_area + (uintptr_t)(PROBE_WORKERS * 3) * page;
 }
 static void init_probe_pages(void)
 {
@@ -65,7 +73,7 @@ static int probe_pattern_ok(unsigned worker)
  * next worker's do_munmap() before the first one checks its data. */
 static int probe_remap_fixed(unsigned worker)
 {
-    void *at = (void *)((uintptr_t)probe_area + (uintptr_t)(2 * worker) * page), *src, *r;
+    void *at = (void *)probe_dest(worker), *src, *r;
     int failed = 0, admitted = 0;
     src = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (src == MAP_FAILED) return 1;
@@ -189,46 +197,70 @@ static int probe_rejected_requests(void)
     return failed;
 }
 /* vma_expandable() and check_brk_limits() validate with MAP_FIXED but no
- * MAP_TYPE.  Those selectors must refuse an installed leaf: otherwise a normal
- * VMA can be grown over the hidden image and its present PTE becomes readable
- * through that VMA. */
+ * MAP_TYPE.  The address selector used to refuse an installed leaf, which was
+ * the address-free in-place expansion locator (removed in this round).  With
+ * the __vma_adjust() commit admission the expansion is admitted exactly like a
+ * hole: the kernel covers the range, the owned leaf is suspended for the
+ * caller's VMA lifetime, and munmap() reinstates it.  A kernel without that
+ * admission keeps the synchronous refusal, so the control flag decides which
+ * behaviour is expected.
+ *
+ * Only an installed, readable, non-executing data leaf may be covered.  In this
+ * image every page above the reservation base is installed, so the first
+ * uninstalled page below the text is the front pad and the page above it is the
+ * image's first PT_LOAD page (read-only).  That page is never the text page the
+ * constructor executes from: covering the executing page is the documented cost
+ * of "valid mapping wins", not a probe.  Larger page sizes collapse the first
+ * two segments into one page; the text-page guard then skips the probe. */
+static int expand_admit;
+/* A VMA-less readable page: mincore() needs a VMA, a pipe/file copy reads the
+ * present PTE directly.  This is the leaf predicate the removed locator used. */
+static int leaf_readable(uintptr_t at)
+{
+    unsigned char vec = 0;
+    errno = 0;
+    if (mincore((void *)at, page, &vec) != -1 || errno != ENOMEM) return 0;
+    return write(write_fd, (const void *)at, 1) == 1;
+}
 static int probe_expand(void)
 {
     int i;
     for (i = 1; i <= 64; i++) {
         uintptr_t at = code_page - (uintptr_t)i * page;
-        void *p, *q, *r;
+        void *p, *r;
         p = mmap((void *)at, page, PROT_NONE,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
         if (p == MAP_FAILED) continue;
-        if (at + page != code_page) {
-            /* The next page is still a pad: mapping it is safe and tells us
-             * whether a lower installed leaf is directly above. */
-            q = mmap((void *)(at + page), page, PROT_NONE,
-                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-            if (q == MAP_FAILED) {
-                /* at is an uninstalled pad directly below an installed leaf. */
-                r = mremap(p, page, (size_t)(code_page - at) + page, 0);
-                if (r != MAP_FAILED) return -1;
-                if (munmap(p, page)) return -1;
-                return 0;
-            }
-            if (munmap(q, page) || munmap(p, page)) return -1;
+        if (p != (void *)at) { munmap(p, page); continue; }
+        /* The page above the anchor must be a VMA-less readable leaf and must
+         * not be the text page this constructor is executing from. */
+        if (at + page == code_page || !leaf_readable(at + page)) {
+            if (munmap(p, page)) return -1;
             continue;
         }
-        /* at is the pad directly below the executing text page.  Do not map
-         * the text page: in yield mode that valid request would suspend the
-         * leaf this constructor is executing from.  The in-place expansion
-         * into the installed leaf must still be refused. */
-        r = mremap(p, page, (size_t)(code_page - at) + page, 0);
-        if (r != MAP_FAILED) {
-            (void)munmap(r, 2 * page);
+        errno = 0;
+        r = mremap(p, page, 2 * page, 0);
+        if (expand_admit) {
+            if (r != p) {
+                if (r != MAP_FAILED) munmap(r, 2 * page);
+                munmap(p, page);
+                return -1;
+            }
+            if (munmap(p, 2 * page)) return -1;
+            /* The caller's VMA is gone: the reservation's leaf is readable
+             * again, with no VMA, exactly as before the expansion. */
+            if (!leaf_readable(at + page)) return -1;
+            return 0;
+        }
+        if (r != MAP_FAILED || (errno != ENOMEM && errno != EINVAL)) {
+            if (r != MAP_FAILED) munmap(r, 2 * page);
+            munmap(p, page);
             return -1;
         }
         if (munmap(p, page)) return -1;
         return 0;
     }
-    return 0; /* no pad below an installed leaf in this direction */
+    return 0; /* no uninstalled page directly below a data leaf in this layout */
 }
 /* The page below the payload's own text is normally the random pad or a
  * segment hole: it belongs to the image reservation but has no PTE.  Both the
@@ -431,10 +463,12 @@ __attribute__((constructor)) static void memory_checks(void)
 {
     pthread_t threads[4]; unsigned created=0, failed=0;
     const char *limit=getenv("KCLF_MEMORY_THREADS"), *count=getenv("KCLF_MEMORY_ROUNDS");
+    const char *admit=getenv("KCLF_EXPAND_ADMIT");
     unsigned n=limit?(unsigned)atoi(limit):4;
     if(n<1 || n>4) n=4;
     if(count && atoi(count)>0 && atoi(count)<=64) rounds=(unsigned)atoi(count);
     page=(size_t)sysconf(_SC_PAGESIZE);code_page=(uintptr_t)memory_checks & ~(page-1);
+    expand_admit=admit?atoi(admit):0;
     init_probe_pages();
     backing_fd=(int)syscall(__NR_memfd_create,"kclf-memory-test",1);
     if(backing_fd<0 || ftruncate(backing_fd,2*page)) failed++;

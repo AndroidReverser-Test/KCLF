@@ -39,18 +39,55 @@
  * metadata and the existing unmap_page_range() after hook reinstates them once
  * the caller's VMA is gone.  The address, data, maps, mincore and errno of the
  * request are the same as on an ordinary hole, so a non-fixed DONTUNMAP hint no
- * longer locates the reservation. */
+ * longer locates the reservation.
+ *
+ * An in-place mremap() expansion is the remaining VMA-creating path.  It does
+ * not go through mmap_region() or copy_vma(): vma_expandable() calls
+ * get_unmapped_area() with MAP_FIXED and no MAP_TYPE, and mremap() commits the
+ * extension by calling vma_merge()/vma_adjust(), which both end in
+ * __vma_adjust().  That address selector used to be the one place where the
+ * reservation refused the request, which made a page-free range query possible:
+ * mremap() answered ENOMEM on a ghost window and succeeded on a hole of the
+ * same size, while /proc maps showed no VMA in either.  The selector no longer
+ * refuses: an invalid MAP_TYPE request is rejected by do_mmap() with EINVAL on
+ * any hole too, and __vma_adjust() is the exact commit point of the internal
+ * expansion.  Its after hook (before the syscall returns to EL0) suspends the
+ * owned leaves in the range the kernel really covered, so the expansion and
+ * every following observation are those of an ordinary hole.  A failed adjust
+ * covers nothing and changes no reservation.  The address-free range query is
+ * therefore gone wherever the verified __vma_adjust() ABI is available; a
+ * kernel without it keeps the previous synchronous refusal.
+ *
+ * The two remaining paths extend a VMA without creating one: stack growth
+ * (expand_downwards(), reached from the fault path through
+ * lock_mm_and_find_vma()/expand_stack_locked()) and brk (do_brk_flags()).
+ * Both used to refuse a range that intersected the reservation, which is the
+ * address-free locator the growth-probe self-check used: a private
+ * MAP_GROWSDOWN anchor extends down to the probed address over an ordinary hole
+ * but not over a hidden window, and the caller's own VMA start answers the range
+ * query although /proc maps shows nothing in either case.  They are admitted
+ * instead.  The kernel's own checks (mmap_min_addr, stack_guard_gap,
+ * anon_vma_prepare, page-table preallocation, acct_stack_growth, may_expand_vm,
+ * vm accounting) decide whether the extension commits; on success the after
+ * hook withdraws the owned leaves in the range the kernel really covered, before
+ * the fault is resolved and before the syscall returns to EL0, and the existing
+ * unmap_page_range() after hook reinstates them once the caller's VMA is
+ * removed.  The caller therefore owns exactly what an ordinary hole gives it,
+ * and a failed extension covers nothing.  A reservation whose chunk metadata is
+ * being installed or retired cannot be walked, so that short window keeps the
+ * fail-closed answer, exactly like copy_vma(). */
 static int ghost_mm_users_off, ghost_vma_mm_off;
 static int ghost_notifier_ops_off, ghost_tlb_mm_off, ghost_tlb_size, ghost_tlb_old;
 static int (*ghost_do_munmap)(struct mm_struct *, unsigned long, unsigned long, void *);
 static int (*ghost_may_expand_vm)(struct mm_struct *, unsigned long, unsigned long);
 static void *ghost_unmap_hook;
-static int ghost_defer, ghost_yield, ghost_unmap_hooked;
+static int ghost_defer, ghost_yield, ghost_unmap_hooked, ghost_adjust;
 static int ghost_pin(struct kclf_ghost *g);
 static void ghost_put(struct kclf_ghost *g);
 static u64 ghost_notifier_ops[32];
 static void *ghost_area_hook, *ghost_stack_hook, *ghost_brk_hook, *ghost_free_hook;
 static void *ghost_mmap_hook, *ghost_mmap_inner_hook, *ghost_copy_hook;
+static void *ghost_adjust_hook;
 struct ghost_area_target { void *fn; unsigned argc; };
 static struct ghost_area_target ghost_areas[10];
 static unsigned ghost_narea;
@@ -125,6 +162,11 @@ static int ghost_mm_present(struct mm_struct *mm)
  * only state that belongs to exactly this before/after pair, so a conflicting
  * mmap on another CPU cannot overwrite it. */
 #define GHOST_ADMIT_MAGIC 0x6b636c6661646d74ULL /* "kclfadmt" */
+/* Same per-invocation contract for the VMA-adjust commit point. */
+#define GHOST_ADJUST_MAGIC 0x6b636c6661646a74ULL /* "kclfadjt" */
+/* ... and for the two extension commit points (stack growth and brk). */
+#define GHOST_STACK_MAGIC 0x6b636c6673746b74ULL /* "kclfstkt" */
+#define GHOST_BRK_MAGIC 0x6b636c6662726b74ULL /* "kclfbrkt" */
 /* A valid mapping is kept and the reservation's leaves are temporarily
  * withdrawn.  The rollback mode is the pre-yield deferred-file fallback used
  * when unmap_page_range() is unavailable; it still answers EEXIST. */
@@ -361,15 +403,21 @@ static int ghost_restore_range(struct mm_struct *mm, u64 start, u64 end)
  * reservation's leaves afterwards, so that observation disappears without
  * refusing a request the kernel accepts.
  *
- * An invalid MAP_TYPE normally reaches do_mmap()'s EINVAL untouched.  A fixed
- * request still has to be checked against installed leaves, because the same
- * flag shape (MAP_FIXED without MAP_TYPE) is used by vma_expandable() and
- * check_brk_limits(), which do not go through mmap_region(): letting them pass
- * would let mremap grow an ordinary VMA over the hidden image and read it.
- * The answer mirrors the kernel's priority: MAP_FIXED_NOREPLACE over a VMA
- * yields EEXIST, everything else yields EINVAL.  Both are exactly what the
- * same request produces on an ordinary hole, so no new signal is introduced,
- * while the internal selectors fail closed.
+ * An invalid MAP_TYPE normally reaches do_mmap()'s EINVAL untouched.  The same
+ * flag shape (MAP_FIXED without MAP_TYPE) is also used by vma_expandable() and
+ * check_brk_limits(), which do not go through mmap_region().  Refusing it here
+ * was the last address-free locator: an in-place mremap() of a one-page anchor
+ * answered ENOMEM exactly when the range covered a hidden leaf, while the same
+ * request over an ordinary hole succeeded and /proc maps showed no VMA for
+ * either.  The request is therefore left to the kernel as well.  do_mmap() still
+ * answers EINVAL on any hole because the MAP_TYPE is invalid, and the internal
+ * expansion commits its VMA in __vma_adjust(), whose after hook withdraws the
+ * owned leaves of the range the kernel covered.  The selector itself must not
+ * decide: the same call has no VMA to inspect yet and an error here would be
+ * the signal itself.  Only a kernel whose __vma_adjust() ABI cannot be verified
+ * keeps the previous synchronous answer (EINVAL, or EEXIST for a NOREPLACE
+ * request over a VMA, exactly the hole's priority), because there would be no
+ * safe place to withdraw the leaves after the expansion.
  *
  * Only without the yield capability does non-fixed allocation still avoid the
  * whole reservation: there is no unmap hook that could withdraw and later
@@ -388,6 +436,10 @@ static void ghost_area_after(hook_fargs6_t *a, void *abi)
         /* A non-fixed invalid-type request is rejected by do_mmap() with
          * EINVAL regardless of address; leave the hint alone. */
         if (!fixed) return;
+        /* The __vma_adjust() admission owns the internal selectors: the
+         * kernel's own do_mmap() answer is the hole's answer, and a committed
+         * expansion has its leaves withdrawn before EL0 regains control. */
+        if (ghost_adjust) return;
         mm = kclf_task_mm(current);
         if (!mm || addr > ~0UL - len) return;
         if (!ghost_conflict(mm, addr, addr + len, 0, 0)) return;
@@ -427,32 +479,196 @@ static void ghost_area_after(hook_fargs6_t *a, void *abi)
     }
     a->ret = (u64)(long)(rc < 0 ? rc : -ENOMEM);
 }
+/* Commit point of every VMA range change that does not create a fresh VMA
+ * through mmap_region()/copy_vma(): vma_merge() and mremap()'s vma_adjust()
+ * both reach __vma_adjust(), which is what finally covers [start,end) in the
+ * kernel's tree.  This is where an in-place mremap() expansion crosses the
+ * reservation.  The hook cannot refuse the request any more (the address
+ * selector above must answer like a hole), and it must not: __vma_adjust() is
+ * called with the mmap write lock held and has already decided the merge by the
+ * time the after hook runs, so the only correct policy is the one used for
+ * mmap_region() and copy_vma(): the kernel's VMA wins and the owned leaves in
+ * the range it really covered are withdrawn.  [start,end) is covered by the
+ * resulting VMA on success in every caller (merge with predecessor, successor
+ * or both; the mremap extension; a split_vma insert pair; an mprotect boundary
+ * shift), so the suspend range is exact.  A failed adjust leaves the tree
+ * unchanged and covers nothing, so the reservation is not touched.
+ *
+ * The suspend happens before __vma_adjust() returns to its caller and therefore
+ * before mremap()/do_mmap() return to EL0: the expansion's result, its maps
+ * entry and every following read are those of an ordinary hole.  The leaves
+ * keep their backing and are reinstated by the existing unmap_page_range()
+ * after hook once the caller's VMA is removed, exactly like a yield mmap. */
+static void ghost_adjust_before(hook_fargs6_t *a, void *unused)
+{
+    struct vm_area_struct *vma = (void *)a->arg0;
+    struct mm_struct *mm;
+    u64 start = a->arg1, end = a->arg2;
+    (void)unused;
+    a->local.data[7] = 0;
+    if (!ghost_adjust || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) ||
+        !vma || start >= end) return;
+    mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
+    /* The mmap write lock is already held; another task's mm cannot be walked
+     * through the current page tables.  Skip it instead of guessing. */
+    if (!mm || kclf_task_mm(current) != mm) return;
+    if (!ghost_conflict(mm, start, end, 0, 0)) return;
+    a->local.data[0] = (u64)mm;
+    a->local.data[1] = start;
+    a->local.data[2] = end;
+    a->local.data[7] = GHOST_ADJUST_MAGIC;
+}
+static void ghost_adjust_after(hook_fargs6_t *a, void *unused)
+{
+    struct mm_struct *mm = (void *)a->local.data[0];
+    u64 start = a->local.data[1], end = a->local.data[2];
+    int rc;
+    (void)unused;
+    if (a->local.data[7] != GHOST_ADJUST_MAGIC) return;
+    a->local.data[7] = 0;
+    /* An int return of zero is the only success value; a kernel error means no
+     * address was covered, so a suspended leaf would have no VMA to own it. */
+    if (!mm || start >= end || a->ret) return;
+    rc = ghost_suspend_range(mm, start, end, 1);
+    if (!rc) return;
+    /* Without a rollback primitive this window cannot be undone: stop new
+     * reservations and say so instead of leaving a readable leaf under the
+     * caller's VMA.  A transient pin/walk race is reported the same way as an
+     * unrecoverable one because no caller can act on the distinction here. */
+    __atomic_store_n(&ghost_broken, 1, __ATOMIC_RELEASE);
+    kclf_ghost_ok = 0;
+    logke("kclf: ghost adjust revoke failed rc=%d\n", rc);
+}
+/* The kernel committed a VMA over [start,end) on a path that does not create
+ * one through mmap_region()/copy_vma()/__vma_adjust(): a stack extension or a
+ * brk move.  Withdraw the reservation's owned leaves exactly like those
+ * admissions do, keeping the backing and leaf metadata for the existing unmap
+ * hook.  No rollback primitive exists here (the VMA tree is already committed
+ * and the caller holds the mmap lock), so a failed walk stops new reservations
+ * instead of leaving a readable leaf under the caller's VMA. */
+static void ghost_commit_withdraw(struct mm_struct *mm, u64 start, u64 end)
+{
+    int rc;
+    if (!mm || start >= end) return;
+    rc = ghost_suspend_range(mm, start, end, 1);
+    if (!rc) return;
+    __atomic_store_n(&ghost_broken, 1, __ATOMIC_RELEASE);
+    kclf_ghost_ok = 0;
+    logke("kclf: ghost growth revoke failed rc=%d\n", rc);
+}
+/* Commit point of a VM_GROWSDOWN extension.  The arm64 fault path reaches
+ * expand_downwards() through lock_mm_and_find_vma()/expand_stack_locked() (and
+ * the legacy expand_stack() does the same) when the faulting address is below
+ * the VMA start; its own checks decide whether the extension happens, and on
+ * success the caller's VMA covers [address,old_start).  Refusing that range
+ * while it intersected the reservation was the last address-free locator: a
+ * private PROT_NONE map with MAP_GROWSDOWN extends down to the probed address
+ * over an ordinary hole but stayed put over a hidden window, and the caller's
+ * own VMA start answered the query although /proc maps shows neither range.
+ * The kernel's answer is therefore left alone and the owned leaves of the
+ * covered range are withdrawn in the after hook, before the fault is resolved,
+ * so the extension, its maps entry and every following access are those of an
+ * ordinary hole.  A failed extension covers nothing.  Without the verified
+ * unmap_page_range() pair the leaves could not be reinstated, so that kernel
+ * keeps the previous synchronous refusal for the whole reservation. */
 static void ghost_stack_before(hook_fargs2_t *a, void *unused)
 {
     struct vm_area_struct *vma = (void *)a->arg0;
     struct mm_struct *mm;
     u64 start = a->arg1 & ~(ghost_page() - 1), end;
-    int rc;
     (void)unused;
-    if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE)) return;
+    a->local.data[7] = 0;
+    if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !vma) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     end = kclf_vma_start(vma);
     if (start >= end) return;
-    rc = ghost_conflict(mm, start, end, 0, 1);
-    if (rc) { a->skip_origin = 1; a->ret = (u64)(long)(rc < 0 ? rc : -ENOMEM); }
+    if (!ghost_yield) {
+        if (ghost_conflict(mm, start, end, 0, 1)) {
+            a->skip_origin = 1;
+            a->ret = (u64)(long)-ENOMEM;
+        }
+        return;
+    }
+    /* Uninstalled padding and segment holes are an ordinary hole here: only an
+     * installed leaf needs the caller's VMA to withdraw it. */
+    if (!ghost_conflict(mm, start, end, 0, 0)) return;
+    /* The withdraw walks current's page tables.  A stack extension of a foreign
+     * mm (an out-of-tree find_extend_vma() user) could not clear its leaves and
+     * keeps the fail-closed answer. */
+    if (kclf_task_mm(current) != mm) {
+        a->skip_origin = 1;
+        a->ret = (u64)(long)-ENOMEM;
+        return;
+    }
+    /* A reservation being installed or retired cannot be walked safely. */
+    if (ghost_admit_unstable(mm, start, end)) {
+        a->skip_origin = 1;
+        a->ret = (u64)(long)-ENOMEM;
+        return;
+    }
+    a->local.data[0] = (u64)mm;
+    a->local.data[1] = start;
+    a->local.data[2] = end;
+    a->local.data[7] = GHOST_STACK_MAGIC;
 }
+static void ghost_stack_after(hook_fargs2_t *a, void *unused)
+{
+    u64 mm = a->local.data[0], start = a->local.data[1], end = a->local.data[2];
+    (void)unused;
+    if (a->local.data[7] != GHOST_STACK_MAGIC) return;
+    a->local.data[7] = 0;
+    /* Only a success moves the VMA start down to exactly the aligned address
+     * the before hook recorded; every earlier kernel rejection leaves the tree
+     * unchanged, so nothing is withdrawn and no leaf is left without an owner.
+     * A skip_origin set by another chain item means the kernel never ran. */
+    if (!mm || a->skip_origin || a->ret || start >= end) return;
+    ghost_commit_withdraw((struct mm_struct *)mm, start, end);
+}
+/* Commit point of a brk move.  sys_brk()/vm_brk_flags() reach do_brk_flags()
+ * under the mmap write lock; ramming the break across the reservation used to
+ * answer -ENOMEM where an ordinary hole accepted the same range, which is the
+ * same kind of range query as the stack extension above (only reachable after
+ * a very large brk jump, because brk is contiguous with the current heap).
+ * The kernel keeps its own may_expand_vm()/accounting decisions and the owned
+ * leaves of the range it really created are withdrawn before it returns. */
 static void ghost_brk_before(hook_fargs5_t *a, void *unused)
 {
     struct mm_struct *mm;
     u64 addr = ghost_brk_new ? a->arg2 : a->arg0;
     u64 len = ghost_brk_new ? a->arg3 : a->arg1;
-    int rc;
     (void)unused;
+    a->local.data[7] = 0;
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !len) return;
     mm = kclf_task_mm(current);
     if (!mm || addr > ~0UL - len) return;
-    rc = ghost_conflict(mm, addr, addr + len, 0, 1);
-    if (rc) { a->skip_origin = 1; a->ret = (u64)(long)(rc < 0 ? rc : -ENOMEM); }
+    if (!ghost_yield) {
+        if (ghost_conflict(mm, addr, addr + len, 0, 1)) {
+            a->skip_origin = 1;
+            a->ret = (u64)(long)-ENOMEM;
+        }
+        return;
+    }
+    if (!ghost_conflict(mm, addr, addr + len, 0, 0)) return;
+    if (ghost_admit_unstable(mm, addr, addr + len)) {
+        a->skip_origin = 1;
+        a->ret = (u64)(long)-ENOMEM;
+        return;
+    }
+    a->local.data[0] = (u64)mm;
+    a->local.data[1] = addr;
+    a->local.data[2] = len;
+    a->local.data[7] = GHOST_BRK_MAGIC;
+}
+static void ghost_brk_after(hook_fargs5_t *a, void *unused)
+{
+    u64 mm = a->local.data[0], addr = a->local.data[1], len = a->local.data[2];
+    (void)unused;
+    if (a->local.data[7] != GHOST_BRK_MAGIC) return;
+    a->local.data[7] = 0;
+    /* do_brk_flags() returns 0 only when [addr,addr+len) is covered by the heap
+     * VMA (created or merged); every rejection leaves the tree unchanged. */
+    if (!mm || a->skip_origin || !len || a->ret || addr > ~0UL - len) return;
+    ghost_commit_withdraw((struct mm_struct *)mm, addr, addr + len);
 }
 /* Final admission.  do_mmap() has already performed its MAP_FIXED_NOREPLACE,
  * MAP_TYPE, file-permission and file-operation checks, and mmap_region() is
@@ -879,16 +1095,18 @@ static int ghost_btf_release(const struct kclf_btf *b, int off)
 }
 static void ghost_unhook(void)
 {
+    if (ghost_hooks & 256) hook_unwrap(ghost_adjust_hook, ghost_adjust_before, ghost_adjust_after);
     if (ghost_hooks & 128) hook_unwrap(ghost_unmap_hook, ghost_unmap_before, ghost_unmap_after);
     if (ghost_hooks & 64) hook_unwrap(ghost_copy_hook, ghost_copy_before, ghost_copy_after);
     if (ghost_hooks & 32) hook_unwrap(ghost_mmap_inner_hook, ghost_mmap_before, ghost_mmap_after);
     if (ghost_hooks & 16) hook_unwrap(ghost_mmap_hook, ghost_mmap_before, ghost_mmap_after);
-    if (ghost_hooks & 8) hook_unwrap(ghost_brk_hook, ghost_brk_before, 0);
-    if (ghost_hooks & 4) hook_unwrap(ghost_stack_hook, ghost_stack_before, 0);
+    if (ghost_hooks & 8) hook_unwrap(ghost_brk_hook, ghost_brk_before, ghost_brk_after);
+    if (ghost_hooks & 4) hook_unwrap(ghost_stack_hook, ghost_stack_before, ghost_stack_after);
     while (ghost_narea) hook_unwrap(ghost_areas[--ghost_narea].fn, 0, ghost_area_after);
     if (ghost_hooks & 1) hook_unwrap(ghost_free_hook, ghost_free_before, 0);
     ghost_hooks = 0;
     ghost_unmap_hooked = 0;
+    ghost_adjust = 0;
 }
 static int ghost_hook_area(const struct kclf_btf *b, const char *name, int required)
 {
@@ -965,6 +1183,7 @@ int kclf_ghost_init(void)
     const char *unmap[] = {"mmu_gather", "vm_area_struct", "u", "u", "*"};
     const char *munmap[] = {"mm_struct", "u", "u", "*"};
     const char *expand[] = {"mm_struct", "u", "u"};
+    const char *adjust[] = {"vm_area_struct", "u", "u", "u", "vm_area_struct", "vm_area_struct"};
     int release_off;
     u64 tcr = 0;
     kclf_ghost_ok = 0;
@@ -974,6 +1193,8 @@ int kclf_ghost_init(void)
     ghost_defer = 0;
     ghost_yield = 0;
     ghost_unmap_hooked = 0;
+    ghost_adjust = 0;
+    ghost_adjust_hook = 0;
     if (!kclf_btf_ok || !begin || end <= begin || end - begin > 64 * 1024 * 1024 ||
         kclf_btf_open(&b, (void *)begin, end - begin)) return -EOPNOTSUPP;
     if (kclf_page_size != 4096 && kclf_page_size != 16384 && kclf_page_size != 65536) return -EOPNOTSUPP;
@@ -1011,6 +1232,14 @@ int kclf_ghost_init(void)
     ghost_unmap_hook = (void *)kclf_lookup("unmap_page_range");
     if (ghost_unmap_hook && !ghost_btf_func(&b, "unmap_page_range", "v", 5, unmap))
         ghost_unmap_hook = 0;
+    /* The commit point of an in-place mremap() expansion.  Optional: without a
+     * verified prototype the address selector keeps its synchronous refusal
+     * (the previous, address-derived behaviour) instead of admitting a range no
+     * hook could withdraw.  6.6+ replaced __vma_adjust() with vma_expand()/
+     * vma_merge(), which this build cannot verify, so those kernels fall back. */
+    ghost_adjust_hook = (void *)kclf_lookup("__vma_adjust");
+    if (ghost_adjust_hook && !ghost_btf_func(&b, "__vma_adjust", "i", 6, adjust))
+        ghost_adjust_hook = 0;
     t = kclf_btf_find(&b, "mmu_notifier", 0);
     if (!t || t->size > sizeof(ghosts[0].notifier)) return -EOPNOTSUPP;
     t = kclf_btf_find(&b, "mmu_notifier_ops", 0);
@@ -1084,9 +1313,9 @@ int kclf_ghost_init(void)
         ghost_hook_area(&b, "thp_get_unmapped_area_vmflags", 0) ||
         ghost_hook_area(&b, "hugetlb_get_unmapped_area", 0)) goto fail;
     ghost_hooks |= 2;
-    if (hook_wrap(ghost_stack_hook, 2, ghost_stack_before, 0, 0)) goto fail;
+    if (hook_wrap(ghost_stack_hook, 2, ghost_stack_before, ghost_stack_after, 0)) goto fail;
     ghost_hooks |= 4;
-    if (hook_wrap(ghost_brk_hook, ghost_brk_argc, ghost_brk_before, 0, 0)) goto fail;
+    if (hook_wrap(ghost_brk_hook, ghost_brk_argc, ghost_brk_before, ghost_brk_after, 0)) goto fail;
     ghost_hooks |= 8;
     if (hook_wrap(ghost_mmap_hook, 6, ghost_mmap_before, ghost_mmap_after, 0)) goto fail;
     ghost_hooks |= 16;
@@ -1102,6 +1331,15 @@ int kclf_ghost_init(void)
     }
     if (hook_wrap(ghost_copy_hook, 5, ghost_copy_before, ghost_copy_after, 0)) goto fail;
     ghost_hooks |= 64;
+    /* The in-place expansion admission needs the revoke/restore pair: the
+     * caller's VMA is kept, so the leaves must be reinstated once it is
+     * removed.  Without that capability the selector's synchronous refusal
+     * stays in force.  This is an optional capability, not a load failure. */
+    if (ghost_yield && ghost_adjust_hook &&
+        !hook_wrap(ghost_adjust_hook, 6, ghost_adjust_before, ghost_adjust_after, 0)) {
+        ghost_hooks |= 256;
+        ghost_adjust = 1;
+    }
     ghost_reaper = kclf_ks.kthread_create_on_node(ghost_reaper_fn, 0, -1, "kclf-reclaim");
     if (!ghost_reaper || (u64)ghost_reaper >= (u64)-4095) { ghost_reaper = 0; goto fail; }
     ghost_reaper_pid = kclf_ks.get_task_pid(ghost_reaper, 0);
@@ -1109,9 +1347,10 @@ int kclf_ghost_init(void)
     ghost_reaper_stop = 0;
     kclf_ks.wake_up_process(ghost_reaper);
     kclf_ghost_ok = 1;
-    logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x defer=%d repair=%d yield=%d\n",
+    logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x defer=%d repair=%d yield=%d adjust=%d growth=%d\n",
           ghost_shift, ghost_cb_old ? "old" : "new", ghost_tlb_old ? "old" : "new",
-          ghost_notifier_ops_off, ghost_hooks, ghost_defer, ghost_unmap_hooked, ghost_yield);
+          ghost_notifier_ops_off, ghost_hooks, ghost_defer, ghost_unmap_hooked, ghost_yield, ghost_adjust,
+          ghost_yield);
     return 0;
 fail:
     ghost_unhook();

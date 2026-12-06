@@ -36,17 +36,19 @@ struct kclf_ghost_span { u64 start, end; };
 #define KCLF_GHOST_SCAN_STEPS 4096
 #define KCLF_GHOST_TRY_STEPS 512
 #define KCLF_GHOST_TRIES 4
-/* A window is kept this far below a mapping above it.  ghost_stack_before()
- * must refuse an expansion that would cover owned leaves, so a window inside
- * the growth range of the stack (or of any VM_GROWSDOWN mapping) would turn an
- * ordinary stack extension into -ENOMEM.  The flag layout is optional, so the
- * guard is applied to every mapping above the candidate, not only to the ones
- * that actually grow down; a hole that is too small for the guard is simply
- * the next fallback's business.  64 MiB is eight times the default Android
- * stack rlimit, and half of the kernel's 128 MiB minimum mmap/stack gap, so a
- * randomized origin keeps the practical safety of the old fixed origin at
- * mmap_base: reaching the window under the stack needs a stack far beyond any
- * rlimit an Android process actually uses. */
+/* A window is kept this far below a mapping above it.  An extension of such a
+ * mapping now withdraws the owned leaves it covers instead of being refused
+ * (see ghost_stack_before()), so the guard is no longer a correctness
+ * requirement: it is a placement preference that keeps a reservation out of the
+ * practical growth range of a stack, where a large stack jump would otherwise
+ * suspend live module pages for as long as the caller's VMA exists.  The flag
+ * layout is optional, so the guard is applied to every mapping above the
+ * candidate, not only to the ones that actually grow down; a hole that is too
+ * small for the guard is simply the next fallback's business.  64 MiB is eight
+ * times the default Android stack rlimit, and half of the kernel's 128 MiB
+ * minimum mmap/stack gap, so a randomized origin keeps the practical safety of
+ * the old fixed origin at mmap_base: reaching the window under the stack needs
+ * a stack far beyond any rlimit an Android process actually uses. */
 #define KCLF_GHOST_GROW_GUARD (64UL * 1024 * 1024)
 #define KCLF_PTE_ATTR_MASK 0x33cUL
 #define GHOST_FREE 0

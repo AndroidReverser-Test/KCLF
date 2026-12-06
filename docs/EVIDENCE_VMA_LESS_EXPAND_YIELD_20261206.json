@@ -1,0 +1,158 @@
+{
+  "title": "manual + ghost in-place mremap expansion admission and vma_expandable locator removal",
+  "date": "2026-12-06",
+  "scope": "manual backend with ghost=on and a verified unmap_page_range() (yield=1) plus a verified 6-argument __vma_adjust() (adjust=1); kernels without that ABI (6.6+ removed __vma_adjust) keep the synchronous selector refusal, and the linker backend / visible-VMA fallback are unchanged",
+  "version": "1.7.1",
+  "kpm": {
+    "path": "kclf.kpm",
+    "size": 272776,
+    "sha256": "f0695141445edb8c4e3611ea055dfc43397737607f47ff944d94e770a33565b3",
+    "ready_log": "kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1"
+  },
+  "baseline_kpm": {
+    "path": "build/expand-baseline-20261206/kclf-before.kpm",
+    "size": 272576,
+    "sha256": "44298feb639f45db70c9aef7db3aba39863d44742d00b2c4edcd55a6568c0e72",
+    "ready_log": "kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1 yield=1 adjust=0",
+    "note": "same sources with the selector refusal restored and the __vma_adjust admission disabled; used only as the before/after positive control"
+  },
+  "host": {
+    "command": "make test",
+    "suites": 23,
+    "result": "pass",
+    "highlights": [
+      "with adjust=1 an invalid MAP_TYPE MAP_FIXED/NOREPLACE request keeps the kernel-selected address; the selector no longer rewrites it",
+      "a conflicting __vma_adjust() records mm/start/end in the before hook, suspends the owned leaves only when the call returns 0, and changes no leaf on -ENOMEM",
+      "a suspended leaf is not served through the ghost alias and is reinstated by the existing unmap_page_range() after hook after munmap",
+      "an uninstalled pad range is not a conflict and creates no admission record",
+      "without the capability (adjust=0) the selector keeps the old EINVAL",
+      "a failed suspend marks ghost_broken and leaves no half-withdrawn state",
+      "only the BTF profiles that contain __vma_adjust() (5.4/5.10/5.15/6.1/Android 5.15) get adjust=1; 6.6/6.12 keep the fallback",
+      "4K/16K/64K pages, old/new callback and gather, hook-install failure rollback"
+    ]
+  },
+  "device": {
+    "model": "Pixel 6",
+    "android": "16 / API 36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "arch": "arm64",
+    "page_size": 4096,
+    "selinux": "Enforcing",
+    "boot_id_zero_and_baseline_runs": "bc679e62-d6ba-4397-90c6-14449313bcfb",
+    "boot_id_allocator_runs": "bbad920f-d667-4a3f-8586-ee6d7757f0b0",
+    "kpatch": "/data/local/tmp/kpatch"
+  },
+  "allocator_regression": {
+    "runs": ["build/kclf-memory-85eb3e3d1178", "build/kclf-memory-2bd39e6504ed"],
+    "command": "test/device_memory.py --serial <serial> --clang <NDK>/clang --repeat 3 --threads 4 --rounds 64",
+    "repeat": 3,
+    "threads": 4,
+    "rounds": 64,
+    "failed": 0,
+    "expand_admit": 1,
+    "vm_pte_kib": [[84, 84, 84], [104, 104, 104]],
+    "kernel_alerts": [],
+    "checks": {
+      "in_place_expansion": "the constructor's in-place expansion of a one-page anchor over the image's first read-only PT_LOAD leaf is admitted like a hole; the leaf is withdrawn while the caller's VMA exists and is readable again after munmap",
+      "probe_layout": "the payload now reserves three probe pages per worker (owned leaf, expansion spare, fixed-remap destination) because an admitted expansion covers exactly the page above its anchor; the former two-page layout let one worker's expansion cover another worker's page",
+      "existing_matrix": "non-fixed hint, fixed overlap, shared/private file mappings, rejected requests, MAYMOVE|DONTUNMAP hint, fixed mremap destination, neighbor unmap, invalid MAP_TYPE and do_mmap()-level EACCES parity still pass",
+      "cleanup": "ghost_bytes=0 ghost_busy=0 after every round; VmPTE stable across the three rounds; no new kernel warning; boot ID and SELinux unchanged"
+    }
+  },
+  "app_expand_scan_zero": {
+    "fixture": "org.codex.vmaexpandlive",
+    "run": "test/app_expand_scan/expand-live-617ace7f771c",
+    "command": "test/app_expand_scan/device_test.py --serial <serial> --zero",
+    "controller_sha256": "72afb73b934db2766fb3ef15e51f92781520f3e437a689a3a5211b9a5876da3a",
+    "scanner_sha256": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a",
+    "detector_input": "sample count, interval, enabled flag and query budget only; no address, module name or ELF layout",
+    "windows": 17,
+    "scanned_rounds": 171,
+    "complete_rounds": 171,
+    "queries": 147516,
+    "successful_mappings": 145045,
+    "refused_ranges": 118,
+    "control_queries": 118,
+    "candidate_pages": 0,
+    "candidate_rounds": 0,
+    "unknown": 0,
+    "omitted_bytes": 0,
+    "labelled_resident_rounds": 57,
+    "reservation_in_window": 57,
+    "matching_elf_layout": 0,
+    "pages_outside_reservation": 0,
+    "images": [
+      {"label": "passive-0", "base": "0x7ead9e4000", "expected_pages": 8, "backing_bytes": 32768},
+      {"label": "passive-1", "base": "0x7cac944000", "expected_pages": 8, "backing_bytes": 32768},
+      {"label": "passive-2", "base": "0x7e9cbe4000", "expected_pages": 8, "backing_bytes": 32768}
+    ],
+    "lifecycle": "foreground/background/resumed 6+6+6 completed rounds and restart 6 completed rounds, all zero candidates",
+    "controls": "no-KPM, KPM-only, released and restart windows all zero candidates",
+    "kernel_alerts": [],
+    "cleanup": {
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true,
+      "quiesce": "idle"
+    },
+    "experiment_completed": true
+  },
+  "app_expand_scan_zero_post_reboot": {
+    "run": "test/app_expand_scan/expand-live-2a3d1f9eb9bb",
+    "command": "test/app_expand_scan/device_test.py --serial <serial> --smoke --zero",
+    "boot_id": "bbad920f-d667-4a3f-8586-ee6d7757f0b0",
+    "windows": 10,
+    "scanned_rounds": 12,
+    "complete_rounds": 12,
+    "passive_rounds": 3,
+    "reservation_in_window": 3,
+    "matching_elf_layout": 0,
+    "pages_outside_reservation": 0,
+    "passive_queries": [854, 855, 856],
+    "passive_refused_ranges": [0, 1, 0],
+    "queries": 10313,
+    "refused_ranges": 12,
+    "candidate_pages": 0,
+    "unknown": 0,
+    "kernel_alerts": [],
+    "experiment_completed": true,
+    "note": "fresh boot after the two allocator runs; same KPM sha256 and same scanners"
+  },
+  "positive_baseline": {
+    "run": "test/app_expand_scan/expand-live-847160d1d06c",
+    "command": "test/app_expand_scan/device_test.py --serial <serial> --smoke",
+    "kpm_sha256": "44298feb639f45db70c9aef7db3aba39863d44742d00b2c4edcd55a6568c0e72",
+    "scanned_rounds": 3,
+    "queries_per_round": 917,
+    "refused_ranges": 10,
+    "control_queries": 10,
+    "candidate_pages": 8,
+    "reservation_in_window": 3,
+    "matching_elf_layout": 3,
+    "pages_outside_reservation": 0,
+    "note": "same fixture, APK, payload, scanner and boot as the zero run; the only difference is the KPM admission"
+  },
+  "sources": {
+    "kclf_ghost.c": "473f6faf998254ff96f8b0596595a6c7695a936677f563a9c75194fe7898a0b0",
+    "kclf_ghost_mm.h": "2a9d37b466ca7132d079bbf8200223b772b30c33da67e34ecf0a546a5670d6c0",
+    "test/test_ghost.c": "be00aec25912192e31bd5c0c22a884c9ff499a156f31644f894aad3f24471a9e",
+    "test/ghost_btf_fixture.h": "875f885d8e429a7d92bb1d205cbe8d01c76d2f9f72c6a8404cf9fb4e15975728",
+    "test/memory_payload.c": "127988aee110419c85b3a822e005f2f9cd05c25e54ca553a1ca710a4dd9cc63f",
+    "test/device_memory.py": "ae656048a6aaa817b25e1e556c22fdb4854dbc7b7845b3ed27b5f2bb7ce6f6e6",
+    "test/app_expand_scan/device_test.py": "72afb73b934db2766fb3ef15e51f92781520f3e437a689a3a5211b9a5876da3a",
+    "examples/app-self-check/expand_scan/expand_scan.c": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a",
+    "docs/VMA_LESS_APP_SELF_CHECK_EXPAND_YIELD.md": "b4ac7d945439933f07c8a5bfafda22bf7bf9075fce9fa0759d5cc6cf214940ef"
+  },
+  "limits": [
+    "4 KiB Pixel 6 / Linux 6.1.134 device only; 16K/64K are host-model results",
+    "a kernel without a verified __vma_adjust() (6.6+ uses vma_merge()/vma_merge_extend()) keeps the synchronous selector refusal and its ENOMEM locator",
+    "a caller mapping over the reservation suspends the pages it covers for its lifetime; a thread executing there faults",
+    "the suspend runs after __vma_adjust() committed the VMA and before EL0 resumes; the mmap_region()/copy_vma() admissions have the same short window between commit and withdrawal",
+    "a suspend that cannot be walked is fail-closed (ghost_broken), because the committed VMA tree cannot be rolled back from the hook",
+    "direct per-page readable-leaf probes documented in the read-only audit are not addressed by this round",
+    "scope, timing and exclusion boundaries are those of the archived expand scanner; one candidate-free batch is not a global 100% guarantee"
+  ]
+}

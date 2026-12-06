@@ -60,6 +60,13 @@ static size_t gf_build(struct btf_fixture *f,int profile)
     a[0]=bf_type(f,"",2,vma,0,NULL,0); a[1]=a[2]=a[3]=word;
     a[4]=bf_type(f,"",2,bool_t,0,NULL,0);
     gf_func(f,"copy_vma",vma,5,a);
+    /* __vma_adjust(): int(vm_area_struct *, u, u, pgoff_t, vm_area_struct *,
+     * vm_area_struct *).  6.6+ removed it and expands through vma_merge()/
+     * vma_merge_extend(), so those profiles must not claim the capability. */
+    if(profile!=4 && profile!=5) {
+        a[0]=vma; a[1]=a[2]=a[3]=word; a[4]=vma; a[5]=vma;
+        gf_func(f,"__vma_adjust",integer,6,a);
+    }
     a[0]=vma; a[1]=word; gf_func(f,"expand_downwards",integer,2,a);
     if(profile>=3 && profile<6) {
         a[0]=bf_type(f,profile==3?"ma_state":"vma_iterator",4,32,0,NULL,0);

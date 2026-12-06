@@ -1,0 +1,714 @@
+{
+  "date": "2026-12-06",
+  "title": "Ordinary-App address-free growth-range search after the ninth KCLF yield change",
+  "method": {
+    "framework_unchanged": true,
+    "management_addresses_passed_to_discovery": false,
+    "mode_4": "Own MAP_GROWSDOWN PROT_NONE anchor; private-pipe read triggers growth; compare owned VMA start; split refusals; confirm readable no-VMA candidates after removing probes.",
+    "address_range": "App-derived [at least 64 KiB, 0x8000000000) minus visible VMAs and reported growth exclusions on this device",
+    "range_limit_bytes": 8388608,
+    "batch_size": 64,
+    "maximum_temporary_virtual_bytes": 536870912,
+    "coverage_semantics": "Completion of a time-distributed initial safe-gap plan; not an atomic full-address-space snapshot",
+    "production_claim": "none; fixed-address allocation interference was observed"
+  },
+  "formal_runs": [
+    {
+      "date": "2026-12-06",
+      "run": "growth-audit-f264f0a451e6",
+      "raw_report": "build/growth-audit-f264f0a451e6/results.json",
+      "sha256": {
+        "kclf.kpm": "f0695141445edb8c4e3611ea055dfc43397737607f47ff944d94e770a33565b3",
+        "test.apk": "488baa597000290a0a80dad7e2442343290b04966e5cdd938d8c8fd24303a3ab",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "check.c": "23daf5a90e1abf183a38fc46e427539df179b4b9c40838864d5b109a67005487"
+      },
+      "source_sha256": {
+        "AndroidManifest.xml": "a697a30c23d5648dab44145a8136bd038e343546e28702e0bd6e00bfbefc96eb",
+        "build.py": "4d9a305573de0d3fcf9c75088a8b881b89d1ee082aaa422a769bf88c0d342504",
+        "check.c": "23daf5a90e1abf183a38fc46e427539df179b4b9c40838864d5b109a67005487",
+        "device_test.py": "2e1a942c84654db9ecfa4058ae2e343822ff772762120d73c15d2b26d70d4136",
+        "growth_probe.h": "b8385fee59a8a48afcf62d614433d922a9e6ccd95a3ca9e030dd134f2556c806",
+        "growth_scan.h": "9ed2367fe1ef285072391223babdab183dafe6cc72b7336c55fc3a5c381d3d2c",
+        "MainActivity.java": "48d6596bb9601c74da4452e3fe2ad5359bcdd72449599aac2b1acd0a8a1189fb",
+        "passive.c": "16cacac02bd2dd30f0205a97df91cf8a0ea04dfb56f541472617e0751aff8ab2",
+        "ProbeReceiver.java": "968df3eb7a8914067029dec53901488388e67f39c3cb8433fe6e5af98377798a"
+      },
+      "device": {
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "selinux": "Enforcing",
+        "debuggable": "0"
+      },
+      "ready_logs": [
+        "[ 1527.787971] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1"
+      ],
+      "positive_sweeps": 3,
+      "exact_positive_sweeps": 3,
+      "negative_sweeps": 3,
+      "negative_candidates": 0,
+      "sweeps": [
+        {
+          "label": "no-kpm-full",
+          "steps": 5,
+          "hits": 0,
+          "matches": true,
+          "host_elapsed_seconds": 2.7179999999934807,
+          "planned_bytes": 531976101888,
+          "processed_bytes": 531976101888,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67174400,
+          "visible_bytes": 17712537600,
+          "queries": 67822,
+          "point_pages": 15196,
+          "cpu_ns": 1798947390,
+          "wall_ns": 1829653443,
+          "max_vma_hold_ns": 3853963,
+          "maps_reads": 1061
+        },
+        {
+          "label": "kpm-only-full",
+          "steps": 5,
+          "hits": 0,
+          "matches": true,
+          "host_elapsed_seconds": 2.797000000020489,
+          "planned_bytes": 531993956352,
+          "processed_bytes": 531993956352,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67174400,
+          "visible_bytes": 17694683136,
+          "queries": 67827,
+          "point_pages": 15205,
+          "cpu_ns": 1901723463,
+          "wall_ns": 1929408734,
+          "max_vma_hold_ns": 5745850,
+          "maps_reads": 1061
+        },
+        {
+          "label": "resident-full-0",
+          "steps": 5,
+          "hits": 8,
+          "matches": true,
+          "host_elapsed_seconds": 2.905999999959022,
+          "planned_bytes": 531976691712,
+          "processed_bytes": 531976691712,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67174400,
+          "visible_bytes": 17711947776,
+          "queries": 67916,
+          "point_pages": 15435,
+          "cpu_ns": 1948099009,
+          "wall_ns": 1982651570,
+          "max_vma_hold_ns": 5995402,
+          "maps_reads": 1079
+        },
+        {
+          "label": "released-full",
+          "steps": 5,
+          "hits": 0,
+          "matches": true,
+          "host_elapsed_seconds": 2.718999999924563,
+          "planned_bytes": 531994546176,
+          "processed_bytes": 531994546176,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67174400,
+          "visible_bytes": 17694093312,
+          "queries": 67897,
+          "point_pages": 15412,
+          "cpu_ns": 1879181540,
+          "wall_ns": 1905719605,
+          "max_vma_hold_ns": 7302408,
+          "maps_reads": 1063
+        },
+        {
+          "label": "resident-full-1",
+          "steps": 5,
+          "hits": 8,
+          "matches": true,
+          "host_elapsed_seconds": 2.797000000020489,
+          "planned_bytes": 531976691712,
+          "processed_bytes": 531976691712,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67174400,
+          "visible_bytes": 17711947776,
+          "queries": 67914,
+          "point_pages": 15452,
+          "cpu_ns": 1974037901,
+          "wall_ns": 2007767010,
+          "max_vma_hold_ns": 7918457,
+          "maps_reads": 1080
+        },
+        {
+          "label": "resident-full-2",
+          "steps": 5,
+          "hits": 8,
+          "matches": true,
+          "host_elapsed_seconds": 2.890999999945052,
+          "planned_bytes": 531994546176,
+          "processed_bytes": 531994546176,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67174400,
+          "visible_bytes": 17694093312,
+          "queries": 67911,
+          "point_pages": 15397,
+          "cpu_ns": 1993459859,
+          "wall_ns": 2024128215,
+          "max_vma_hold_ns": 6946126,
+          "maps_reads": 1079
+        }
+      ],
+      "scan_cpu_ns": {
+        "count": 6,
+        "min": 1798947390,
+        "median": 1924911236.0,
+        "p95": 1993459859,
+        "p99": 1993459859,
+        "max": 1993459859
+      },
+      "scan_wall_ns": {
+        "count": 6,
+        "min": 1829653443,
+        "median": 1956030152.0,
+        "p95": 2024128215,
+        "p99": 2024128215,
+        "max": 2024128215
+      },
+      "pagemap_open_errno": {
+        "13": 57
+      },
+      "mem_open_errno": {
+        "13": 57
+      },
+      "legal_interleaving_reproductions": 6,
+      "cleanup": {
+        "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "kernel_alerts": [],
+      "experiment_completed": true,
+      "limitations": [
+        "Complete means the planned safe-gap sweep, not a simultaneous memory snapshot.",
+        "Growth probing creates VMAs; no claim of zero business impact.",
+        "Only this device and this KPM capability profile were tested."
+      ],
+      "ui": {
+        "scan": {
+          "frame_total_ns": {
+            "count": 0
+          },
+          "frame_overrun_ns": {
+            "count": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_reports": 0
+        },
+        "off": {
+          "frame_total_ns": {
+            "count": 0
+          },
+          "frame_overrun_ns": {
+            "count": 0
+          },
+          "over_deadline_frames": 0,
+          "dropped_reports": 0
+        }
+      },
+      "workload_last_per_process": {},
+      "paired_controls": []
+    },
+    {
+      "date": "2026-12-06",
+      "run": "growth-audit-dabf6f54eedd",
+      "raw_report": "build/growth-audit-dabf6f54eedd/results.json",
+      "sha256": {
+        "kclf.kpm": "f0695141445edb8c4e3611ea055dfc43397737607f47ff944d94e770a33565b3",
+        "test.apk": "ec96799694060dfae65e58792320601c417b7def74a048d415da3cba60bf5eeb",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "check.c": "c5db4495f286b3da77fc86f0e013241889c50f43d7da4995f8e1cb1c741cb206"
+      },
+      "source_sha256": {
+        "AndroidManifest.xml": "a697a30c23d5648dab44145a8136bd038e343546e28702e0bd6e00bfbefc96eb",
+        "build.py": "73a409435b1619e21215440e118e7e4c61756794d599c3a6036eadb288de77db",
+        "check.c": "c5db4495f286b3da77fc86f0e013241889c50f43d7da4995f8e1cb1c741cb206",
+        "device_test.py": "b60753d25131e87e14571a5907aeed31378892c7b67a799327987fcc0d100e95",
+        "growth_probe.h": "b8385fee59a8a48afcf62d614433d922a9e6ccd95a3ca9e030dd134f2556c806",
+        "growth_scan.h": "9ed2367fe1ef285072391223babdab183dafe6cc72b7336c55fc3a5c381d3d2c",
+        "MainActivity.java": "ef23afa8f58e30b457fcd8873ae346e164ce59206f6d1671b2bb5c9d5c4249f5",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "passive.c": "16cacac02bd2dd30f0205a97df91cf8a0ea04dfb56f541472617e0751aff8ab2",
+        "ProbeReceiver.java": "a58c32cdf06d2ba95ef38e6602bf5c19e8ddb2dcc876fc6ea7fc7e6245c47f4e",
+        "workload.c": "8733ff0611a111673d9fad188a6decca6149f127e7d6a39868f29cfde057f4f7",
+        "workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+      },
+      "device": {
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "selinux": "Enforcing",
+        "debuggable": "0"
+      },
+      "ready_logs": [
+        "[ 1703.779345] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1"
+      ],
+      "positive_sweeps": 3,
+      "exact_positive_sweeps": 3,
+      "negative_sweeps": 3,
+      "negative_candidates": 0,
+      "sweeps": [
+        {
+          "label": "no-kpm-full",
+          "steps": 5,
+          "hits": 0,
+          "matches": true,
+          "host_elapsed_seconds": 3.390999999945052,
+          "planned_bytes": 531811074048,
+          "processed_bytes": 531811074048,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67178496,
+          "visible_bytes": 17877561344,
+          "queries": 67911,
+          "point_pages": 15499,
+          "cpu_ns": 2267948992,
+          "wall_ns": 2632037965,
+          "max_vma_hold_ns": 6697144,
+          "maps_reads": 1063
+        },
+        {
+          "label": "kpm-only-full",
+          "steps": 5,
+          "hits": 0,
+          "matches": true,
+          "host_elapsed_seconds": 3.5320000000065193,
+          "planned_bytes": 532104548352,
+          "processed_bytes": 532104548352,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67178496,
+          "visible_bytes": 17584087040,
+          "queries": 68157,
+          "point_pages": 16193,
+          "cpu_ns": 2406498125,
+          "wall_ns": 2810492189,
+          "max_vma_hold_ns": 11071208,
+          "maps_reads": 1066
+        },
+        {
+          "label": "resident-full-0",
+          "steps": 5,
+          "hits": 8,
+          "matches": true,
+          "host_elapsed_seconds": 3.687999999965541,
+          "planned_bytes": 531847290880,
+          "processed_bytes": 531847290880,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67301376,
+          "visible_bytes": 17841221632,
+          "queries": 68002,
+          "point_pages": 15707,
+          "cpu_ns": 2461559273,
+          "wall_ns": 2895547446,
+          "max_vma_hold_ns": 12820028,
+          "maps_reads": 1080
+        },
+        {
+          "label": "released-full",
+          "steps": 5,
+          "hits": 0,
+          "matches": true,
+          "host_elapsed_seconds": 3.5,
+          "planned_bytes": 532122845184,
+          "processed_bytes": 532122845184,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67297280,
+          "visible_bytes": 17565671424,
+          "queries": 68220,
+          "point_pages": 16345,
+          "cpu_ns": 2306557814,
+          "wall_ns": 2701686320,
+          "max_vma_hold_ns": 7329590,
+          "maps_reads": 1068
+        },
+        {
+          "label": "resident-full-1",
+          "steps": 5,
+          "hits": 8,
+          "matches": true,
+          "host_elapsed_seconds": 3.609000000054948,
+          "planned_bytes": 531829792768,
+          "processed_bytes": 531829792768,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67309568,
+          "visible_bytes": 17858711552,
+          "queries": 68002,
+          "point_pages": 15790,
+          "cpu_ns": 2460250464,
+          "wall_ns": 2842705609,
+          "max_vma_hold_ns": 10216878,
+          "maps_reads": 1087
+        },
+        {
+          "label": "resident-full-2",
+          "steps": 5,
+          "hits": 8,
+          "matches": true,
+          "host_elapsed_seconds": 3.5630000000819564,
+          "planned_bytes": 531829665792,
+          "processed_bytes": 531829665792,
+          "omitted_bytes": 0,
+          "excluded_bytes": 67293184,
+          "visible_bytes": 17858854912,
+          "queries": 68001,
+          "point_pages": 15762,
+          "cpu_ns": 2372073365,
+          "wall_ns": 2770739828,
+          "max_vma_hold_ns": 14127401,
+          "maps_reads": 1080
+        }
+      ],
+      "scan_cpu_ns": {
+        "count": 6,
+        "min": 2267948992,
+        "median": 2389285745.0,
+        "p95": 2461559273,
+        "p99": 2461559273,
+        "max": 2461559273
+      },
+      "scan_wall_ns": {
+        "count": 6,
+        "min": 2632037965,
+        "median": 2790616008.5,
+        "p95": 2895547446,
+        "p99": 2895547446,
+        "max": 2895547446
+      },
+      "pagemap_open_errno": {
+        "13": 69
+      },
+      "mem_open_errno": {
+        "13": 69
+      },
+      "legal_interleaving_reproductions": 6,
+      "cleanup": {
+        "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "kernel_alerts": [],
+      "experiment_completed": true,
+      "limitations": [
+        "Complete means the planned safe-gap sweep, not a simultaneous memory snapshot.",
+        "Growth probing creates VMAs; no claim of zero business impact.",
+        "Only this device and this KPM capability profile were tested."
+      ],
+      "ui": {
+        "scan": {
+          "frame_total_ns": {
+            "count": 1427,
+            "min": 2493382,
+            "median": 6005420,
+            "p95": 6386550,
+            "p99": 6815836,
+            "max": 9114013
+          },
+          "frame_overrun_ns": {
+            "count": 1427,
+            "min": -22288135,
+            "median": -16095445,
+            "p95": -15316467,
+            "p99": -14862876,
+            "max": -12476975
+          },
+          "over_deadline_frames": 0,
+          "dropped_reports": 0
+        },
+        "off": {
+          "frame_total_ns": {
+            "count": 1587,
+            "min": 3178801,
+            "median": 6953161,
+            "p95": 9331100,
+            "p99": 10315325,
+            "max": 36894976
+          },
+          "frame_overrun_ns": {
+            "count": 1587,
+            "min": -33094209,
+            "median": -15339165,
+            "p95": -12500822,
+            "p99": -11376472,
+            "max": 15189486
+          },
+          "over_deadline_frames": 1,
+          "dropped_reports": 0
+        }
+      },
+      "workload_last_per_process": {
+        "12441": {
+          "maps": 6767,
+          "map_errors": 0,
+          "plugins": 109,
+          "plugin_errors": 0,
+          "calculations": 1613,
+          "calculation_errors": 0,
+          "high_cycles": 20759,
+          "high_collisions": 3,
+          "high_errors": 0
+        },
+        "12701": {
+          "maps": 6769,
+          "map_errors": 0,
+          "plugins": 109,
+          "plugin_errors": 0,
+          "calculations": 1636,
+          "calculation_errors": 0,
+          "high_cycles": 19136,
+          "high_collisions": 8,
+          "high_errors": 0
+        },
+        "12948": {
+          "maps": 4008,
+          "map_errors": 0,
+          "plugins": 65,
+          "plugin_errors": 0,
+          "calculations": 962,
+          "calculation_errors": 0,
+          "high_cycles": 11615,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "13138": {
+          "maps": 3976,
+          "map_errors": 0,
+          "plugins": 65,
+          "plugin_errors": 0,
+          "calculations": 958,
+          "calculation_errors": 0,
+          "high_cycles": 11499,
+          "high_collisions": 0,
+          "high_errors": 0
+        }
+      },
+      "paired_controls": [
+        {
+          "label": "no-kpm-full",
+          "high_collisions_during_sweep_and_controller_gaps": 0,
+          "high_collisions_during_following_off_window": 0
+        },
+        {
+          "label": "kpm-only-full",
+          "high_collisions_during_sweep_and_controller_gaps": 3,
+          "high_collisions_during_following_off_window": 0
+        },
+        {
+          "label": "resident-full-0",
+          "high_collisions_during_sweep_and_controller_gaps": 7,
+          "high_collisions_during_following_off_window": 0
+        },
+        {
+          "label": "released-full",
+          "high_collisions_during_sweep_and_controller_gaps": 1,
+          "high_collisions_during_following_off_window": 0
+        },
+        {
+          "label": "resident-full-1",
+          "high_collisions_during_sweep_and_controller_gaps": 0,
+          "high_collisions_during_following_off_window": 0
+        },
+        {
+          "label": "resident-full-2",
+          "high_collisions_during_sweep_and_controller_gaps": 0,
+          "high_collisions_during_following_off_window": 0
+        }
+      ]
+    }
+  ],
+  "readonly_revalidation": {
+    "date": "2026-12-06",
+    "run": "readonly-audit-6603de7e5046",
+    "raw_report": "build/readonly-audit-6603de7e5046/results.json",
+    "device": {
+      "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+      "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+      "selinux": "Enforcing",
+      "debuggable": "0"
+    },
+    "sha256": {
+      "kclf.kpm": "f0695141445edb8c4e3611ea055dfc43397737607f47ff944d94e770a33565b3",
+      "test.apk": "b0a4d7e41a5c6df9d8db6da7993e25c2626af72d82e0071a0ff2cd5ff9b8d4e5",
+      "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+      "check.c": "5c255c18368eb796df013536bfd0d6c5f135a59b751fb1fb9d41a9f9baeaceda"
+    },
+    "ready_logs": [
+      "[  638.046270] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1"
+    ],
+    "known_address": {
+      "loads": 3,
+      "resident_page_observations": 150,
+      "hidden_page_observations": 48,
+      "uninstalled_page_observations": 102,
+      "released_page_observations": 75
+    },
+    "ordinary_pc_controls": 11,
+    "legal_interleaving_reproductions": 6,
+    "pagemap_open_errno": {
+      "13": 22
+    },
+    "mem_open_errno": {
+      "13": 22
+    },
+    "app_discovered_limit": {
+      "0": 22
+    },
+    "discovery_claim": "none; mode 0 is an autonomous bounded cost sample; mode 1 uses management-supplied reservation addresses",
+    "whole_address_space_scanned": false,
+    "maps_read_ns": {
+      "min": 3084839,
+      "median": 6788900,
+      "p95_nearest_rank": 10428223,
+      "max": 10428223
+    },
+    "cost": {
+      "pipe_only": {
+        "batches": 11,
+        "page_attempts": 45056,
+        "unique_address_coverage": "not summed; repeated bounded samples can reuse addresses",
+        "cpu_ns_per_page": {
+          "min": 3178.952880859375,
+          "median": 6239.88037109375,
+          "p95_nearest_rank": 9611.798828125,
+          "max": 9611.798828125
+        },
+        "max_64_page_slice_ns": 3788330,
+        "extrapolation_512_GiB": {
+          "basis": "all 4 KiB pages at sample median; not a measured full sweep",
+          "cpu_seconds": 837.5025664,
+          "wall_hours_at_1pct_one_core": 23.263960177777776,
+          "wall_hours_at_half_pct_one_core": 46.52792035555555
+        }
+      },
+      "mincore_then_pipe": {
+        "batches": 11,
+        "page_attempts": 45056,
+        "unique_address_coverage": "not summed; repeated bounded samples can reuse addresses",
+        "cpu_ns_per_page": {
+          "min": 6019.135498046875,
+          "median": 11909.27587890625,
+          "p95_nearest_rank": 18041.242919921875,
+          "max": 18041.242919921875
+        },
+        "max_64_page_slice_ns": 4035848,
+        "extrapolation_512_GiB": {
+          "basis": "all 4 KiB pages at sample median; not a measured full sweep",
+          "cpu_seconds": 1598.435950592,
+          "wall_hours_at_1pct_one_core": 44.40099862755555,
+          "wall_hours_at_half_pct_one_core": 88.8019972551111
+        }
+      }
+    },
+    "cleanup": {
+      "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "kernel_alerts": [],
+    "experiment_completed": true,
+    "hidden_results": {
+      "pipe": {
+        "1": 48
+      },
+      "mincore": {
+        "[12, 12]": 48
+      },
+      "pagemap_rc": {
+        "-9": 48
+      },
+      "mem_rc": {
+        "-1": 48
+      },
+      "process_vm_rc": {
+        "-1": 48
+      },
+      "process_vm_errno": {
+        "14": 48
+      }
+    }
+  },
+  "calibration_run": "build/growth-audit-0f328df1db84/results.json",
+  "excluded_failed_prototypes": [
+    {
+      "run": "growth-audit-d302ae992199",
+      "experiment_completed": false,
+      "raw_report": "build/growth-audit-d302ae992199/results.json",
+      "reason": "Prototype anchor ownership check stopped the sweep; excluded from successful results.",
+      "cleanup": {
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true
+      }
+    },
+    {
+      "run": "growth-audit-b06ef2a933b8",
+      "experiment_completed": false,
+      "raw_report": "build/growth-audit-b06ef2a933b8/results.json",
+      "reason": "Prototype anchor ownership check stopped the sweep; excluded from successful results.",
+      "cleanup": {
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true
+      }
+    },
+    {
+      "run": "growth-audit-98af7670fa30",
+      "experiment_completed": false,
+      "raw_report": "build/growth-audit-98af7670fa30/results.json",
+      "reason": "Prototype anchor ownership check stopped the sweep; excluded from successful results.",
+      "cleanup": {
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true
+      }
+    },
+    {
+      "run": "growth-audit-fa4b329aa2fc",
+      "experiment_completed": false,
+      "raw_report": "build/growth-audit-fa4b329aa2fc/results.json",
+      "reason": "Prototype anchor ownership check stopped the sweep; excluded from successful results.",
+      "cleanup": {
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true
+      }
+    }
+  ],
+  "unverified": [
+    "other devices and kernels",
+    "16K/64K physical devices",
+    "multiple and large images",
+    "short and intermittent residency",
+    "real production workload",
+    "unconditional zero interference",
+    "population false-positive and false-negative rates"
+  ]
+}

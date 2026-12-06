@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-06",
+  "run": "readonly-audit-49c8e142daff",
+  "raw_report": "build/readonly-audit-49c8e142daff/results.json",
+  "device": {
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "selinux": "Enforcing",
+    "debuggable": "0"
+  },
+  "sha256": {
+    "kclf.kpm": "9a7a5b159e85487c2a5ffd45563b0ad32499bc0f0bab45b0b16bb170252057b5",
+    "test.apk": "994bc39f71985713622cf8fd7236dbfa6364f4ffb772f0ddf6feb67b2c2d6c0f",
+    "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+    "check.c": "5c255c18368eb796df013536bfd0d6c5f135a59b751fb1fb9d41a9f9baeaceda"
+  },
+  "ready_logs": [
+    "[ 6643.637598] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1 yield=1"
+  ],
+  "known_address": {
+    "loads": 3,
+    "resident_page_observations": 156,
+    "hidden_page_observations": 48,
+    "uninstalled_page_observations": 108,
+    "released_page_observations": 78
+  },
+  "ordinary_pc_controls": 11,
+  "legal_interleaving_reproductions": 6,
+  "pagemap_open_errno": {
+    "13": 22
+  },
+  "mem_open_errno": {
+    "13": 22
+  },
+  "app_discovered_limit": {
+    "0": 22
+  },
+  "discovery_claim": "none; mode 0 is an autonomous bounded cost sample; mode 1 uses management-supplied reservation addresses",
+  "whole_address_space_scanned": false,
+  "maps_read_ns": {
+    "min": 5479615,
+    "median": 7528606,
+    "p95_nearest_rank": 9989461,
+    "max": 9989461
+  },
+  "cost": {
+    "pipe_only": {
+      "batches": 11,
+      "page_attempts": 45056,
+      "unique_address_coverage": "not summed; repeated bounded samples can reuse addresses",
+      "cpu_ns_per_page": {
+        "min": 3384.69287109375,
+        "median": 7619.16162109375,
+        "p95_nearest_rank": 8858.005615234375,
+        "max": 8858.005615234375
+      },
+      "max_64_page_slice_ns": 5103638,
+      "extrapolation_512_GiB": {
+        "basis": "all 4 KiB pages at sample median; not a measured full sweep",
+        "cpu_seconds": 1022.626562048,
+        "wall_hours_at_1pct_one_core": 28.40629339022222,
+        "wall_hours_at_half_pct_one_core": 56.81258678044444
+      }
+    },
+    "mincore_then_pipe": {
+      "batches": 11,
+      "page_attempts": 45056,
+      "unique_address_coverage": "not summed; repeated bounded samples can reuse addresses",
+      "cpu_ns_per_page": {
+        "min": 5716.5712890625,
+        "median": 10349.786865234375,
+        "p95_nearest_rank": 17228.155029296875,
+        "max": 17228.155029296875
+      },
+      "max_64_page_slice_ns": 11405965,
+      "extrapolation_512_GiB": {
+        "basis": "all 4 KiB pages at sample median; not a measured full sweep",
+        "cpu_seconds": 1389.124878336,
+        "wall_hours_at_1pct_one_core": 38.586802176,
+        "wall_hours_at_half_pct_one_core": 77.173604352
+      }
+    }
+  },
+  "cleanup": {
+    "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+    "quiesce": "quiesce=idle; new requests disabled",
+    "kpm_unloaded": true,
+    "app_uninstalled": true,
+    "package_absent": true,
+    "same_boot": true,
+    "selinux_same": true,
+    "remote_removed": true
+  },
+  "kernel_alerts": [],
+  "experiment_completed": true,
+  "hidden_results": {
+    "pipe": {
+      "1": 48
+    },
+    "mincore": {
+      "[12, 12]": 48
+    },
+    "pagemap_rc": {
+      "-9": 48
+    },
+    "mem_rc": {
+      "-1": 48
+    },
+    "process_vm_rc": {
+      "-1": 48
+    },
+    "process_vm_errno": {
+      "14": 48
+    }
+  },
+  "evidence_files_sha256": {
+    "build/readonly-audit-49c8e142daff/results.json": "78b07f34ad0c2b223c4c0d590ebc2ac16e1d292cf4c27ac24339d7e0bfcb587c",
+    "build/readonly-audit-49c8e142daff/summary.json": "e6b778af23db45052005a01de80ce5e8f29f87be067c5dc4b8d82bc82dc58c14",
+    "build/readonly-audit-49c8e142daff/dmesg-new.txt": "d640e5e0dbde8b9d6a60438e6ebc44a0da5cd86ca0d4c82b48b808c551a5e7e9",
+    "build/readonly-audit-49c8e142daff/controller.log": "a6fb7d4fefd47da837ce9abb8de5f976a976a842cae97aaa7a1cb3809afb5da8",
+    "build/readonly-audit-49c8e142daff/sources/device_test.py": "4e2ba363ca34250dce55d3c8874c543c158bcfcd14e9c7e9aced58e45f6fe8e7",
+    "kclf_ghost.c": "473f6faf998254ff96f8b0596595a6c7695a936677f563a9c75194fe7898a0b0",
+    "kclf_ghost_mm.h": "2e82af5f714bb9123958bbce4f360906e615104d76f9d028d0091622dde55582",
+    "test/app_readonly_audit/summarize.py": "3b06e1a68c0f41fe7fd8d3f14abcb2d30b320e418d4446e323c7557c7fd51154"
+  },
+  "notes": [
+    "Known-address confirmations are not autonomous discovery.",
+    "No whole-address-space sweep or real-business A/B was performed.",
+    "pagemap and self mem open both failed with EACCES; zero-initialized pagemap entries are not observations.",
+    "The archived controller predates a logically equivalent assertion simplification; check.c and the tested APK are unchanged."
+  ]
+}

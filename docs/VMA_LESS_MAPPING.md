@@ -28,14 +28,14 @@ manual 镜像、临时参数/栈、跳板及框架 TLS 映射使用此后端；l
 `mmap_base` 只是随机选址区间的下界，不是排他预留。每个 reservation 从
 `[mmap_base, TASK_SIZE)` 内随机取页作为起点，向上 first-fit 一个能容纳整个
 reservation 的空洞：持 mmap 写锁时同时检查完整 VMA 区间（包括尚未驻留的 VMA）、
-ghost 注册表和已有 PTE；窗口上方 64 MiB 内有 VMA 时跳过（栈等可向下扩展映射的
-保护）。
+ghost 注册表和已有 PTE；窗口上方 64 MiB 内有 VMA 时跳过（降低大跨度栈扩展
+暂停模块页的概率；第十轮起这只是选址偏好，不再是阻止扩展的正确性条件）。
 单次随机尝试最多 512 步，确定性回落每次最多 4096 步，PTE 读取共享 262144 页
 预算；找不到窗口返回错误，不把未证明安全的空洞当作成功。随机化只改变起始地址，
 不改变区间本身：top-down 分配器的 `high_limit` 仍是 `mmap_base`，普通 `mmap()`
 的地址语义不变。见[随机化镜像选址](VMA_LESS_RANDOMIZED_PLACEMENT.md)。
 
-MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。带有效
+MM guards 覆盖 mmap hint、固定映射、stack/brk 扩展和共享页表释放。带有效
 `MAP_TYPE` 的固定映射在 `get_unmapped_area()` 阶段完全不检查，先让
 `do_mmap()` 完成自己的 `NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验
 （与普通空洞相同）。`mmap_region()` 入口不再预测内核结果：请求与已安装叶
@@ -60,9 +60,17 @@ MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释�
 的目的地保留，`copy_vma()` 返回后、`move_page_tables()` 之前撤销该范围内的
 owner 叶；目的跨度覆盖完整 PMD/PUD 时，先释放已清空的叶表，避免内核表级迁移
 对已存在的目的表项告警。调用方解除映射后仍由 `unmap_page_range()` after hook
-恢复。stack/brk 内部选址和共享页表释放保持整窗 fail-closed。实现和残余边界见
+恢复。共享页表释放仍按窗口排除保护。实现和残余边界见
 [固定 mmap 选址顺序去除](VMA_LESS_FIXED_MMAP_ORDERING.md) 与
 [非固定 remap 目的准入](VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md)。
+第十轮把“内核提交后撤销”扩展到栈向下扩展（`expand_downwards()`，由缺页路径
+经 `lock_mm_and_find_vma()`/`expand_stack_locked()` 在 mmap 写锁下调用）和
+brk（`do_brk_flags()`）：内核自己的 `stack_guard_gap`、`mmap_min_addr`、
+`may_expand_vm()`/记账检查决定是否扩展，成功后 after hook 在返回前撤销内核实际
+覆盖范围的 owner 叶，调用方解除映射后由 `unmap_page_range()` after hook 恢复。
+`MAP_GROWSDOWN` 锚点的“自己的 VMA 起点”不再回答区间查询；`yield=0`、非 `LIVE`
+reservation 窗口、其他 mm 和撤销失败保持 fail-closed。见
+[栈增长与 brk 提交点准入](VMA_LESS_STACK_GROWTH_YIELD.md)。
 mremap 的原地扩展和迁移选址也经过这些内核选址接口。
 除 `get_unmapped_area` / `__get_unmapped_area` 外，还检查并保护实际架构选址函数、
 可用的 shmem/THP/hugetlb 回调，避免只 hook 一个可能被 LTO 内联的分发函数。

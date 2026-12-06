@@ -1,0 +1,895 @@
+{
+  "title": "manual + ghost stack-growth and brk commit-point admission (round ten)",
+  "date": "2026-12-06",
+  "scope": "manual backend with ghost=on and a verified unmap_page_range() (yield=1); expand_downwards() and do_brk_flags() no longer refuse a range that intersects installed leaves, the leaves of the range the kernel really covered are withdrawn before the fault is resolved and are reinstated by the existing unmap_page_range() after hook. A kernel without the revoke/restore pair, a reservation being installed or retired, and a foreign mm keep the fail-closed answer.",
+  "version": "1.7.1",
+  "kpm": {
+    "path": "kclf.kpm",
+    "size": 274208,
+    "sha256": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468",
+    "ready_log": "ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1 growth=1"
+  },
+  "baseline_kpm": {
+    "path": "build/stack-baseline-20261206/kclf-stack-baseline.kpm",
+    "size": 272776,
+    "sha256": "f0695141445edb8c4e3611ea055dfc43397737607f47ff944d94e770a33565b3",
+    "ready_log": "ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1",
+    "note": "the previous build (round nine) kept as the before/after positive control; the fixture, APK, payload and controller are identical apart from --zero / --kpm"
+  },
+  "host": {
+    "command": "make test",
+    "suites": 23,
+    "result": "pass",
+    "highlights": [
+      "the stack before hook records mm/address/old_start and never skips the kernel; the after hook withdraws the covered leaves only when expand_downwards() returned 0",
+      "a failed extension touches no leaf; an extension over uninstalled padding creates no record",
+      "a withdrawn leaf is not served through the ghost alias and is reinstated by the existing unmap_page_range() after hook once the caller's VMA is gone",
+      "without the unmap_page_range() pair the previous whole-reservation refusal is kept",
+      "a reservation being installed or retired, and an extension of a foreign mm, fail closed",
+      "a withdrawal that cannot complete marks ghost_broken and leaves no half-withdrawn state",
+      "brk uses the same policy for the 3/4-argument and the 5-argument ABI: success withdraws, a kernel rejection touches nothing, munmap restores",
+      "4K/16K/64K pages, old/new callback and gather, 7 BTF profiles and hook-install rollback unchanged"
+    ]
+  },
+  "device": {
+    "model": "Pixel 6",
+    "android": "16 / API 36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "arch": "arm64",
+    "page_size": 4096,
+    "selinux": "Enforcing",
+    "kpatch": "/data/local/tmp/kpatch",
+    "boot_ids": {
+      "zero_post_reboot": "ee0901f8-0b96-4a3c-992a-e40562824a86",
+      "zero_and_baseline": "bbad920f-d667-4a3f-8586-ee6d7757f0b0"
+    }
+  },
+  "app_growth_scan_zero": {
+    "run": "build/growth-audit-a3da34ab0168",
+    "command": "test/app_growth_audit/device_test.py --serial <serial> --zero",
+    "boot_id": "ee0901f8-0b96-4a3c-992a-e40562824a86",
+    "ready_log": "ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1 growth=1",
+    "samples": 69,
+    "mode4_steps": 30,
+    "sweeps": [
+      {
+        "label": "no-kpm-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.047000000020489,
+        "planned_bytes": 531790548992,
+        "processed_bytes": 531790548992,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67862528,
+        "visible_bytes": 17897402368,
+        "queries": 68119,
+        "growth_ok": 63483,
+        "growth_refused": 4636,
+        "point_pages": 15756,
+        "cpu_ns": 2111782978,
+        "wall_ns": 2504297489,
+        "max_vma_hold_ns": 10843546,
+        "maps_reads": 1066
+      },
+      {
+        "label": "kpm-only-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.39000000001397,
+        "planned_bytes": 532083920896,
+        "processed_bytes": 532083920896,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67862528,
+        "visible_bytes": 17604030464,
+        "queries": 68294,
+        "growth_ok": 63490,
+        "growth_refused": 4804,
+        "point_pages": 16460,
+        "cpu_ns": 2343382321,
+        "wall_ns": 2780778565,
+        "max_vma_hold_ns": 10339030,
+        "maps_reads": 1069
+      },
+      {
+        "label": "resident-full-0",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.2339999999385327,
+        "planned_bytes": 531864829952,
+        "processed_bytes": 531864829952,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67940352,
+        "visible_bytes": 17823043584,
+        "queries": 68105,
+        "growth_ok": 63457,
+        "growth_refused": 4648,
+        "point_pages": 15931,
+        "cpu_ns": 2278817666,
+        "wall_ns": 2663969524,
+        "max_vma_hold_ns": 15952677,
+        "maps_reads": 1066
+      },
+      {
+        "label": "released-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.51500000001397,
+        "planned_bytes": 532140347392,
+        "processed_bytes": 532140347392,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67940352,
+        "visible_bytes": 17547526144,
+        "queries": 68346,
+        "growth_ok": 63495,
+        "growth_refused": 4851,
+        "point_pages": 16641,
+        "cpu_ns": 2383161463,
+        "wall_ns": 2854426718,
+        "max_vma_hold_ns": 15818319,
+        "maps_reads": 1070
+      },
+      {
+        "label": "resident-full-1",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.7179999999934807,
+        "planned_bytes": 531817086976,
+        "processed_bytes": 531817086976,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67952640,
+        "visible_bytes": 17870774272,
+        "queries": 68023,
+        "growth_ok": 63448,
+        "growth_refused": 4575,
+        "point_pages": 15678,
+        "cpu_ns": 2457665478,
+        "wall_ns": 2898762615,
+        "max_vma_hold_ns": 8017375,
+        "maps_reads": 1065
+      },
+      {
+        "label": "resident-full-2",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.5929999999934807,
+        "planned_bytes": 531843579904,
+        "processed_bytes": 531843579904,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67858432,
+        "visible_bytes": 17844375552,
+        "queries": 68084,
+        "growth_ok": 63453,
+        "growth_refused": 4631,
+        "point_pages": 15833,
+        "cpu_ns": 2428121230,
+        "wall_ns": 2836964318,
+        "max_vma_hold_ns": 8029785,
+        "maps_reads": 1066
+      }
+    ],
+    "totals": {
+      "queries": 408971,
+      "growth_ok": 380826,
+      "growth_refused": 28145,
+      "point_pages": 96299,
+      "processed_bytes": 3191540314112,
+      "cpu_ns": 14002931136,
+      "wall_ns": 16539199229,
+      "max_vma_hold_ns": 15952677
+    },
+    "resident_images": [
+      {
+        "base": "0x7fa6fa0000",
+        "window_bytes": 94208,
+        "expected_pages": 8,
+        "mode1_confirmed_per_repeat": [
+          8,
+          8
+        ]
+      },
+      {
+        "base": "0x7e26546000",
+        "window_bytes": 94208,
+        "expected_pages": 8,
+        "mode1_confirmed_per_repeat": [
+          8,
+          8
+        ]
+      },
+      {
+        "base": "0x7e842dc000",
+        "window_bytes": 94208,
+        "expected_pages": 8,
+        "mode1_confirmed_per_repeat": [
+          8,
+          8
+        ]
+      }
+    ],
+    "growth_calibration_known_address": [
+      {
+        "label": "growth-known-0",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": 1,
+            "expanded": 1,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 1,
+            "released": 1
+          }
+        ]
+      },
+      {
+        "label": "growth-known-1",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": 1,
+            "expanded": 1,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 1,
+            "released": 1
+          }
+        ]
+      },
+      {
+        "label": "growth-known-2",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": 1,
+            "expanded": 1,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 1,
+            "released": 1
+          }
+        ]
+      }
+    ],
+    "restoration_evidence": "within each trial the known-address growth calibration extends over the whole reservation and munmaps it before the two mode-1 confirmations; those still find 8/8 pages (mincore ENOMEM + one-byte pipe read + maps absence), so the withdrawn leaves were reinstated",
+    "kernel_alerts": [],
+    "cleanup": {
+      "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "experiment_completed": true
+  },
+  "app_growth_scan_zero_second_batch": {
+    "run": "build/growth-audit-aad1a92d713f",
+    "command": "test/app_growth_audit/device_test.py --serial <serial> --zero",
+    "boot_id": "bbad920f-d667-4a3f-8586-ee6d7757f0b0",
+    "ready_log": "ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1 growth=1",
+    "samples": 69,
+    "mode4_steps": 30,
+    "sweeps": [
+      {
+        "label": "no-kpm-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.202999999979511,
+        "planned_bytes": 531811053568,
+        "processed_bytes": 531811053568,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67178496,
+        "visible_bytes": 17877581824,
+        "queries": 67927,
+        "growth_ok": 63462,
+        "growth_refused": 4465,
+        "point_pages": 15497,
+        "cpu_ns": 2188206629,
+        "wall_ns": 2535614542,
+        "max_vma_hold_ns": 9491333,
+        "maps_reads": 1063
+      },
+      {
+        "label": "kpm-only-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.577999999979511,
+        "planned_bytes": 532104421376,
+        "processed_bytes": 532104421376,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67178496,
+        "visible_bytes": 17584214016,
+        "queries": 68136,
+        "growth_ok": 63489,
+        "growth_refused": 4647,
+        "point_pages": 16167,
+        "cpu_ns": 2405500428,
+        "wall_ns": 2833373984,
+        "max_vma_hold_ns": 11654663,
+        "maps_reads": 1066
+      },
+      {
+        "label": "resident-full-0",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.530999999959022,
+        "planned_bytes": 531811794944,
+        "processed_bytes": 531811794944,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67338240,
+        "visible_bytes": 17876680704,
+        "queries": 67941,
+        "growth_ok": 63450,
+        "growth_refused": 4491,
+        "point_pages": 15623,
+        "cpu_ns": 2437378895,
+        "wall_ns": 2817613363,
+        "max_vma_hold_ns": 7293661,
+        "maps_reads": 1064
+      },
+      {
+        "label": "released-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.609000000054948,
+        "planned_bytes": 532105199616,
+        "processed_bytes": 532105199616,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67338240,
+        "visible_bytes": 17583276032,
+        "queries": 68173,
+        "growth_ok": 63488,
+        "growth_refused": 4685,
+        "point_pages": 16301,
+        "cpu_ns": 2326678051,
+        "wall_ns": 2649098836,
+        "max_vma_hold_ns": 6242595,
+        "maps_reads": 1067
+      },
+      {
+        "label": "resident-full-1",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.562999999965541,
+        "planned_bytes": 531798978560,
+        "processed_bytes": 531798978560,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67301376,
+        "visible_bytes": 17889533952,
+        "queries": 67940,
+        "growth_ok": 63445,
+        "growth_refused": 4495,
+        "point_pages": 15612,
+        "cpu_ns": 2413618358,
+        "wall_ns": 2813323081,
+        "max_vma_hold_ns": 7715699,
+        "maps_reads": 1064
+      },
+      {
+        "label": "resident-full-2",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.515999999945052,
+        "planned_bytes": 531829657600,
+        "processed_bytes": 531829657600,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67203072,
+        "visible_bytes": 17858953216,
+        "queries": 67951,
+        "growth_ok": 63449,
+        "growth_refused": 4502,
+        "point_pages": 15683,
+        "cpu_ns": 2359892276,
+        "wall_ns": 2743942384,
+        "max_vma_hold_ns": 7283732,
+        "maps_reads": 1063
+      }
+    ],
+    "totals": {
+      "queries": 408068,
+      "growth_ok": 380783,
+      "growth_refused": 27285,
+      "point_pages": 94883,
+      "processed_bytes": 3191461105664,
+      "cpu_ns": 14131274637,
+      "wall_ns": 16392966190,
+      "max_vma_hold_ns": 11654663
+    },
+    "resident_images": [
+      {
+        "base": "0x7931677000",
+        "window_bytes": 102400,
+        "expected_pages": 8,
+        "mode1_confirmed_per_repeat": [
+          8,
+          8
+        ]
+      },
+      {
+        "base": "0x74bfe3b000",
+        "window_bytes": 102400,
+        "expected_pages": 8,
+        "mode1_confirmed_per_repeat": [
+          8,
+          8
+        ]
+      },
+      {
+        "base": "0x79dfebe000",
+        "window_bytes": 102400,
+        "expected_pages": 8,
+        "mode1_confirmed_per_repeat": [
+          8,
+          8
+        ]
+      }
+    ],
+    "growth_calibration_known_address": [
+      {
+        "label": "growth-known-0",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": 1,
+            "expanded": 1,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 1,
+            "released": 1
+          }
+        ]
+      },
+      {
+        "label": "growth-known-1",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": 1,
+            "expanded": 1,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 1,
+            "released": 1
+          }
+        ]
+      },
+      {
+        "label": "growth-known-2",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": 1,
+            "expanded": 1,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 1,
+            "released": 1
+          }
+        ]
+      }
+    ],
+    "restoration_evidence": "within each trial the known-address growth calibration extends over the whole reservation and munmaps it before the two mode-1 confirmations; those still find 8/8 pages (mincore ENOMEM + one-byte pipe read + maps absence), so the withdrawn leaves were reinstated",
+    "kernel_alerts": [],
+    "cleanup": {
+      "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=5",
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "experiment_completed": true
+  },
+  "positive_baseline": {
+    "run": "build/growth-audit-a307c317c617",
+    "command": "test/app_growth_audit/device_test.py --serial <serial> --kpm <baseline>",
+    "boot_id": "bbad920f-d667-4a3f-8586-ee6d7757f0b0",
+    "kpm_sha256": "f0695141445edb8c4e3611ea055dfc43397737607f47ff944d94e770a33565b3",
+    "sweeps": [
+      {
+        "label": "no-kpm-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.25,
+        "planned_bytes": 531811078144,
+        "processed_bytes": 531811078144,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67178496,
+        "visible_bytes": 17877557248,
+        "queries": 67880,
+        "growth_ok": 63445,
+        "growth_refused": 4435,
+        "point_pages": 15424,
+        "cpu_ns": 2174173728,
+        "wall_ns": 2508055911,
+        "max_vma_hold_ns": 7014201,
+        "maps_reads": 1063
+      },
+      {
+        "label": "kpm-only-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.452999999979511,
+        "planned_bytes": 532104445952,
+        "processed_bytes": 532104445952,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67178496,
+        "visible_bytes": 17584189440,
+        "queries": 68121,
+        "growth_ok": 63488,
+        "growth_refused": 4633,
+        "point_pages": 16094,
+        "cpu_ns": 2357061740,
+        "wall_ns": 2749301759,
+        "max_vma_hold_ns": 12535441,
+        "maps_reads": 1067
+      },
+      {
+        "label": "resident-full-0",
+        "steps": 5,
+        "hits": 8,
+        "expected": 8,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.655999999959022,
+        "planned_bytes": 531794067456,
+        "processed_bytes": 531794067456,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67297280,
+        "visible_bytes": 17894449152,
+        "queries": 67973,
+        "growth_ok": 63454,
+        "growth_refused": 4519,
+        "point_pages": 15744,
+        "cpu_ns": 2455335701,
+        "wall_ns": 2856042359,
+        "max_vma_hold_ns": 9685669,
+        "maps_reads": 1080
+      },
+      {
+        "label": "released-full",
+        "steps": 5,
+        "hits": 0,
+        "expected": 0,
+        "matches": true,
+        "mode1_confirmed_pages": 0,
+        "host_elapsed_seconds": 3.5,
+        "planned_bytes": 532087431168,
+        "processed_bytes": 532087431168,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67297280,
+        "visible_bytes": 17601085440,
+        "queries": 68186,
+        "growth_ok": 63487,
+        "growth_refused": 4699,
+        "point_pages": 16380,
+        "cpu_ns": 2361552549,
+        "wall_ns": 2734430259,
+        "max_vma_hold_ns": 8310832,
+        "maps_reads": 1067
+      },
+      {
+        "label": "resident-full-1",
+        "steps": 5,
+        "hits": 8,
+        "expected": 8,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.6410000000614673,
+        "planned_bytes": 531829698560,
+        "processed_bytes": 531829698560,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67174400,
+        "visible_bytes": 17858940928,
+        "queries": 68007,
+        "growth_ok": 63457,
+        "growth_refused": 4550,
+        "point_pages": 15761,
+        "cpu_ns": 2473314505,
+        "wall_ns": 2873350262,
+        "max_vma_hold_ns": 10889812,
+        "maps_reads": 1081
+      },
+      {
+        "label": "resident-full-2",
+        "steps": 5,
+        "hits": 8,
+        "expected": 8,
+        "matches": true,
+        "mode1_confirmed_pages": 8,
+        "host_elapsed_seconds": 3.672000000020489,
+        "planned_bytes": 531847401472,
+        "processed_bytes": 531847401472,
+        "omitted_bytes": 0,
+        "excluded_bytes": 67309568,
+        "visible_bytes": 17841102848,
+        "queries": 68000,
+        "growth_ok": 63464,
+        "growth_refused": 4536,
+        "point_pages": 15736,
+        "cpu_ns": 2452006026,
+        "wall_ns": 2872743206,
+        "max_vma_hold_ns": 10433593,
+        "maps_reads": 1080
+      }
+    ],
+    "candidate_pages_per_resident_sweep": [
+      8,
+      8,
+      8
+    ],
+    "growth_calibration_known_address": [
+      {
+        "label": "growth-known-0",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          }
+        ]
+      },
+      {
+        "label": "growth-known-1",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          }
+        ]
+      },
+      {
+        "label": "growth-known-2",
+        "known_address": true,
+        "growth": [
+          {
+            "method": 0,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 1,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          },
+          {
+            "method": 2,
+            "empty": 1,
+            "mapped": 1,
+            "copy": -14,
+            "expanded": 0,
+            "released": 1
+          }
+        ]
+      }
+    ],
+    "note": "same fixture, APK, payload, controller and boot as the first zero batch; the only difference is the KPM"
+  },
+  "allocator_regression": {
+    "run": "build/kclf-memory-691f6a6b79e9",
+    "command": "test/device_memory.py --serial <serial> --clang <NDK>/clang --repeat 3 --threads 4 --rounds 64",
+    "repeat": 3,
+    "threads": 4,
+    "rounds": 64,
+    "failed": 0,
+    "expand_admit": 1,
+    "vm_pte_kib_per_round": [
+      100,
+      100,
+      100
+    ],
+    "kernel_alerts": [],
+    "kpm_sha256": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468"
+  },
+  "sources": {
+    "kclf_ghost.c": "8a1bf4fc413834a087faa1417931663ae2ead907f17fac0779d6b0e1ef7b616f",
+    "kclf_ghost_mm.h": "8216bb3d5a1166515503074fb9bc3941f2927f8e168f17016a51808921d3b8d8",
+    "test/test_ghost.c": "ad3dc56e6c077d1775ea211e0ddc33db2a4a430e4823c6d2cfe33a2636319e01",
+    "test/app_growth_audit/device_test.py": "7cb16b43f7ebf12a51bb53d800be0e69955bd175f113e42961148d92d6417b77",
+    "test/app_growth_audit/summarize.py": "f874a7af672ab50ef0d3a085bb20f31075ce74314d44e91252ac9598016f3032",
+    "test/app_growth_audit/archive_stack_yield.py": "4d069aa7832a535a1dc587aa66f02ca9bc0145d6c19fcb35174e401e0386979f",
+    "test/app_growth_audit/growth_scan.h": "9ed2367fe1ef285072391223babdab183dafe6cc72b7336c55fc3a5c381d3d2c",
+    "test/app_growth_audit/check.c": "c5db4495f286b3da77fc86f0e013241889c50f43d7da4995f8e1cb1c741cb206",
+    "docs/VMA_LESS_STACK_GROWTH_YIELD.md": "06743a23900e3fbcd6b72d94464773945e19d536da5ebdb83755dcc451121f94"
+  },
+  "limits": [
+    "4 KiB Pixel 6 / Linux 6.1.134 device only; 16K/64K are host-model results",
+    "a kernel without a verified unmap_page_range() keeps the previous synchronous growth refusal",
+    "the brk commit-point admission is host-verified only: brk is contiguous with the current heap, so reaching the randomized window needs a multi-gigabyte jump that RLIMIT_DATA/may_expand_vm() reject before the hook; the device batch exercises the practically reachable stack-growth path",
+    "an extension over the reservation suspends the pages it covers for the lifetime of the caller's VMA; a thread executing there faults; the 64 MiB placement guard only lowers that probability",
+    "the withdrawal runs after the VMA extension and before the fault's access check and handle_mm_fault(); the mmap_region()/copy_vma()/__vma_adjust() admissions have the analogous window",
+    "a reservation whose chunk metadata is being installed or retired is refused for that window; a transition from LIVE to non-LIVE between the before and after hook (another segment of the same image being installed) makes the withdrawal skip it, the same known window as __vma_adjust() in round nine",
+    "a withdrawal that cannot be walked is fail-closed (ghost_broken) because the committed VMA tree cannot be rolled back from the hook",
+    "direct per-page readable-leaf probes (mincore + pipe) remain and are inherent to a readable present PTE; mode 4 still point-probes about 15.6k pages per sweep at hole bottoms",
+    "scope, timing and exclusion boundaries are those of the archived growth scanner; one candidate-free batch is not a global 100% guarantee"
+  ]
+}

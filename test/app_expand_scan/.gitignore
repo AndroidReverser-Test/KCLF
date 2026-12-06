@@ -1,0 +1,8 @@
+/classes/
+/dex/
+*.apk
+*.idsig
+*.so
+*.jks
+/expand-live-*/
+__pycache__/

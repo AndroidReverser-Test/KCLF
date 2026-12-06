@@ -7,6 +7,14 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
+| [栈增长与 brk 提交点准入](VMA_LESS_STACK_GROWTH_YIELD.md) | manual+ghost：`expand_downwards()`/`do_brk_flags()` 不再拒绝预留冲突，内核提交后撤销覆盖范围的叶；增长扫描零候选、基线 8/8 页、已知地址标定与恢复验证 / Stack growth and brk commit-point admission, withdrawal after commit, zero-candidate sweep and baseline control |
+| [栈增长准入证据](EVIDENCE_VMA_LESS_STACK_GROWTH_YIELD_20261206.json) | 产物、主机套件、零候选完整批次、正向基线、分配器回归与清理的哈希和结论 / Artifact, host, zero-candidate, baseline and allocator evidence |
+| [原地 mremap 扩展准入与 vma_expandable 拒绝去除](VMA_LESS_APP_SELF_CHECK_EXPAND_YIELD.md) | manual+ghost：无效 `MAP_TYPE` 选址交给内核，`__vma_adjust()` 提交后返回 EL0 前撤销叶；原地扩展扫描零候选、基线 8/8 页 / In-place expansion admission, commit-point leaf withdrawal and zero-candidate scan |
+| [原地扩展准入证据](EVIDENCE_VMA_LESS_EXPAND_YIELD_20261206.json) | 产物、主机套件、零候选完整批次、正向基线与分配器回归的哈希与结论 / Artifact, host, zero-candidate and baseline evidence |
+| [原地 mremap 扩展无地址扫描](VMA_LESS_APP_SELF_CHECK_EXPAND_SCAN.md) | 第八轮后报告：约 495 GiB 规划空洞、静默/短驻留/多镜像、大镜像续扫、业务对照及边界；其定位信号已由第九轮去除 / Round-eight locator; removed by round nine |
+| [原地扩展扫描证据](EVIDENCE_APP_SELF_CHECK_EXPAND_SCAN_20261206.json) | 3 批正式记录、17 次加载、331 步、控制器中断与修正、覆盖恒等式及清理 |
+| [第八轮后的只读自检分析](VMA_LESS_APP_SELF_CHECK_AFTER_REMAP_YIELD.md) | 只读确认、逐页扫描成本及普通映射反例；后续已由原地扩展报告补充快速主动发现 |
+| [第八轮后只读自检证据](EVIDENCE_APP_SELF_CHECK_AFTER_REMAP_YIELD_20261206.json) | 3 次真实加载、48 次已知隐藏页确认、6 次合法竞争反例、成本测量和清理 |
 | [非固定 remap 目的准入与 copy_vma 拒绝去除](VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md) | manual+ghost：`copy_vma()` 与 mmap 同规则，内核创建目的 VMA 后先撤销叶再移动页表；完整 PMD/PUD 空表释放；普通 App 的 remap 搜索零候选 / copy_vma admission parity, pre-move leaf withdrawal, empty-table release and zero-candidate remap scan |
 | [非固定 remap 目的准入证据](EVIDENCE_VMA_LESS_REMAP_YIELD_20261206.json) | 产物、主机、分配器回归、零候选完整批次与清理的哈希和统计 / Artifact, host, allocator and zero-candidate evidence |
 | [第七轮后的无地址 remap 扫描](VMA_LESS_APP_SELF_CHECK_REMAP_SCAN.md) | 第七轮报告：非固定 DONTUNMAP 范围查询与二分；该信号已由第八轮去除 / Round-seven autonomous remap search; removed by round eight |

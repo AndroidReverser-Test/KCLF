@@ -204,7 +204,8 @@ static unsigned long kclf_lookup(const char *name)
     if (!strcmp(name, "__start_BTF")) return (unsigned long)btf_data;
     if (!strcmp(name, "__stop_BTF")) return (unsigned long)btf_data + btf_size;
     if (!strcmp(name, "init_mm")) return (unsigned long)init_bytes;
-    if (strstr(name, "get_unmapped_area") || strstr(name, "mmap_region") || !strcmp(name, "copy_vma")) {
+    if (strstr(name, "get_unmapped_area") || strstr(name, "mmap_region") ||
+        !strcmp(name, "copy_vma") || !strcmp(name, "__vma_adjust")) {
         struct kclf_btf b;
         assert(!kclf_btf_open(&b, btf_data, btf_size));
         return (unsigned long)kclf_btf_func_proto(&b, name);
@@ -234,6 +235,7 @@ static void setup(struct mm_struct *m, int page, int old)
     ghost_do_munmap = host_do_munmap; ghost_defer = 1;
     ghost_may_expand_vm = host_may_expand; host_expand_fail = 0;
     ghost_unmap_hook = host_unmap_page_range; ghost_unmap_hooked = 1; ghost_yield = 1;
+    ghost_adjust = 0; ghost_adjust_hook = 0;
     ghost_notifier_register = host_register; ghost_notifier_unregister = host_unregister;
     ghost_vmalloc_to_pfn = host_pfn; ghost_free_pgd = host_free_pgd;
     ghost_tlb_gather = host_gather; ghost_tlb_finish = host_finish;
@@ -654,13 +656,196 @@ static void exercise(int page, int old)
         assert(*gp==g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte==gp);
         g->state=GHOST_LIVE;
     }
-    a=(hook_fargs5_t){.arg0=g->vaddr,.arg1=page}; ghost_brk_new=0;
-    ghost_brk_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
-    a=(hook_fargs5_t){.arg2=g->vaddr,.arg3=page}; ghost_brk_new=1;
-    ghost_brk_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
-    m.vma[0]=(struct vm_area_struct){g->vaddr+8*page,g->vaddr+9*page,&m};
-    a=(hook_fargs5_t){.arg0=(u64)&m.vma[0],.arg1=g->vaddr};
-    ghost_stack_before(&a,NULL); assert(a.skip_origin);
+    /* In-place mremap() expansion: vma_expandable() calls get_unmapped_area()
+     * with MAP_FIXED and no MAP_TYPE, so the selector must answer like a hole
+     * and the commit point (__vma_adjust) withdraws the leaves the kernel really
+     * covered.  Refusing the selector was the address-free expansion locator. */
+    {
+        struct vm_area_struct av = {g->vaddr, g->vaddr + page, &m};
+        u64 *gp = host_leaf_pte(m.pgd, g->vaddr);
+        hook_fargs6_t adj;
+        hook_fargs5_t nu;
+        assert(gp && *gp == g->chunk[0].leaf[0].value);
+        area_calls = 0;
+        ghost_adjust = 1;
+        a = (hook_fargs5_t){.ret=g->vaddr, .arg2=page, .arg4=GHOST_MAP_FIXED};
+        ghost_area_after(&a, NULL);
+        assert(a.ret == g->vaddr && !area_calls);
+        a = (hook_fargs5_t){.ret=g->vaddr, .arg2=page, .arg4=GHOST_MAP_FIXED_NOREPLACE};
+        ghost_area_after(&a, NULL);
+        assert(a.ret == g->vaddr && !area_calls);
+        /* A failed adjust covered nothing: the leaf must keep serving the image. */
+        adj = (hook_fargs6_t){.arg0=(u64)&av, .arg1=g->vaddr,
+                              .arg2=g->vaddr + page, .ret=(u64)(long)-ENOMEM};
+        ghost_adjust_before(&adj, NULL);
+        assert(adj.local.data[7] == GHOST_ADJUST_MAGIC);
+        assert(adj.local.data[0] == (u64)&m && adj.local.data[1] == g->vaddr);
+        kclf_mmap_write_lock(&m);
+        ghost_adjust_after(&adj, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(adj.local.data[7] == 0 && *gp == g->chunk[0].leaf[0].value);
+        /* A success means a VMA covers the range: withdraw the leaf until that
+         * VMA is removed, then reinstate it through the existing unmap hook. */
+        adj = (hook_fargs6_t){.arg0=(u64)&av, .arg1=g->vaddr,
+                              .arg2=g->vaddr + page};
+        ghost_adjust_before(&adj, NULL);
+        assert(adj.local.data[7] == GHOST_ADJUST_MAGIC);
+        m.vma[0] = av; m.nvma = 1;
+        kclf_mmap_write_lock(&m);
+        ghost_adjust_after(&adj, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(adj.local.data[7] == 0 && !*gp && !g->chunk[0].leaf[0].pte);
+        assert(!kclf_ghost_access(g->vaddr, dst, 1, 0));
+        m.nvma = 0;
+        kclf_mmap_write_lock(&m);
+        nu = (hook_fargs5_t){.arg1=(u64)&av, .arg2=g->vaddr, .arg3=g->vaddr + page};
+        ghost_unmap_after(&nu, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(*gp == g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte == gp);
+        /* Uninstalled padding is not a conflict: no admission record at all. */
+        {
+            struct kclf_ghost *pad;
+            assert(!kclf_ghost_reserve(&m, 0, 8, &pad));
+            assert(!kclf_ghost_install(pad, 0, 4, 3));
+            adj = (hook_fargs6_t){.arg0=(u64)&av, .arg1=pad->vaddr + 6 * page,
+                                  .arg2=pad->vaddr + 7 * page};
+            ghost_adjust_before(&adj, NULL);
+            assert(!adj.local.data[7]);
+            assert(!kclf_ghost_release(pad));
+        }
+        /* Without the capability the selector keeps the old synchronous answer,
+         * which is exactly the expansion locator this change removes. */
+        ghost_adjust = 0;
+        a = (hook_fargs5_t){.ret=g->vaddr, .arg2=page, .arg4=GHOST_MAP_FIXED};
+        ghost_area_after(&a, NULL);
+        assert((long)a.ret == -EINVAL && !area_calls);
+        ghost_adjust = 1;
+        /* A suspend that cannot complete must stop new reservations instead of
+         * leaving a readable leaf under the caller's VMA. */
+        adj = (hook_fargs6_t){.arg0=(u64)&av, .arg1=g->vaddr,
+                              .arg2=g->vaddr + page};
+        ghost_adjust_before(&adj, NULL);
+        assert(adj.local.data[7] == GHOST_ADJUST_MAGIC);
+        apply_step = 0; apply_fail = 1;
+        kclf_mmap_write_lock(&m);
+        ghost_adjust_after(&adj, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(ghost_broken && !kclf_ghost_ok && *gp == g->chunk[0].leaf[0].value);
+        apply_fail = 0; ghost_broken = 0; kclf_ghost_ok = 1;
+        ghost_adjust = 0;
+    }
+    /* Stack growth and brk are the last two VMA-extension commit points.  They
+     * no longer refuse a range that intersects the reservation: the kernel
+     * commits first and the after hook withdraws the owned leaves the committed
+     * VMA really covers; unmap_page_range() reinstates them afterwards.  The
+     * refusal was the address-free locator (a growth probe answered by its own
+     * VMA start), so only the fail-closed capability fallback may skip. */
+    {
+        hook_fargs5_t s, nu;
+        struct vm_area_struct st = {g->vaddr + 8 * page, g->vaddr + 9 * page, &m};
+        u64 *gp = host_leaf_pte(m.pgd, g->vaddr);
+        assert(gp && *gp == g->chunk[0].leaf[0].value);
+        m.vma[0] = st; m.nvma = 1;
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr};
+        ghost_stack_before(&s, NULL);
+        assert(!s.skip_origin && s.local.data[7] == GHOST_STACK_MAGIC);
+        assert(s.local.data[0] == (u64)&m && s.local.data[1] == g->vaddr &&
+               s.local.data[2] == g->vaddr + 8 * page);
+        /* A rejected extension covers nothing and must not withdraw a leaf. */
+        s.ret = (u64)(long)-ENOMEM;
+        kclf_mmap_write_lock(&m);
+        ghost_stack_after(&s, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(s.local.data[7] == 0 && *gp == g->chunk[0].leaf[0].value);
+        /* The kernel really moved the start down: the covered leaves go away
+         * for the lifetime of the caller's VMA. */
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr};
+        ghost_stack_before(&s, NULL);
+        assert(s.local.data[7] == GHOST_STACK_MAGIC);
+        m.vma[0].start = g->vaddr;
+        kclf_mmap_write_lock(&m);
+        ghost_stack_after(&s, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(s.local.data[7] == 0 && !*gp && !g->chunk[0].leaf[0].pte);
+        assert(!kclf_ghost_access(g->vaddr, dst, 1, 0));
+        /* The caller's VMA is removed: the existing unmap hook restores it. */
+        m.nvma = 0;
+        nu = (hook_fargs5_t){.arg1 = (u64)&m.vma[0], .arg2 = g->vaddr,
+                             .arg3 = g->vaddr + 8 * page};
+        kclf_mmap_write_lock(&m);
+        ghost_unmap_after(&nu, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(*gp == g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte == gp);
+        /* A range that only touches uninstalled padding has no admission
+         * record: the extension must keep its ordinary hole result. */
+        m.vma[0] = (struct vm_area_struct){g->vaddr + 80 * page, g->vaddr + 81 * page, &m};
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr + 64 * page};
+        ghost_stack_before(&s, NULL);
+        assert(!s.skip_origin && !s.local.data[7]);
+        /* Without unmap_page_range() the leaves could not be reinstated: that
+         * kernel keeps the previous whole-reservation refusal. */
+        ghost_yield = 0;
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr};
+        ghost_stack_before(&s, NULL);
+        assert(s.skip_origin && (long)s.ret == -ENOMEM && !s.local.data[7]);
+        ghost_yield = 1;
+        /* A reservation being installed or retired cannot be walked. */
+        g->state = GHOST_MUTATING;
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr};
+        ghost_stack_before(&s, NULL);
+        assert(s.skip_origin && (long)s.ret == -ENOMEM && !s.local.data[7]);
+        g->state = GHOST_LIVE;
+        /* The withdraw walks current's page tables: an extension of a foreign
+         * mm cannot clear its leaves and keeps the fail-closed answer. */
+        host_current = &other;
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr};
+        ghost_stack_before(&s, NULL);
+        assert(s.skip_origin && (long)s.ret == -ENOMEM && !s.local.data[7]);
+        host_current = &m;
+        /* A withdrawal that cannot complete must stop new reservations instead
+         * of leaving a readable leaf under the caller's VMA. */
+        s = (hook_fargs5_t){.arg0 = (u64)&m.vma[0], .arg1 = g->vaddr};
+        ghost_stack_before(&s, NULL);
+        assert(s.local.data[7] == GHOST_STACK_MAGIC);
+        apply_step = 0; apply_fail = 1;
+        kclf_mmap_write_lock(&m);
+        ghost_stack_after(&s, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(ghost_broken && !kclf_ghost_ok && *gp == g->chunk[0].leaf[0].value);
+        apply_fail = 0; ghost_broken = 0; kclf_ghost_ok = 1;
+        /* brk goes through the same policy: the kernel's do_brk_flags() decides
+         * and the committed heap range is withdrawn before it returns. */
+        for (int abi = 0; abi < 2; abi++) {
+            ghost_brk_new = abi;
+            s = abi ? (hook_fargs5_t){.arg2 = g->vaddr, .arg3 = page}
+                    : (hook_fargs5_t){.arg0 = g->vaddr, .arg1 = page};
+            ghost_brk_before(&s, NULL);
+            assert(!s.skip_origin && s.local.data[7] == GHOST_BRK_MAGIC);
+            assert(s.local.data[1] == g->vaddr && s.local.data[2] == (u64)page);
+            s.ret = (u64)(long)-ENOMEM;
+            kclf_mmap_write_lock(&m);
+            ghost_brk_after(&s, NULL);
+            kclf_mmap_write_unlock(&m);
+            assert(s.local.data[7] == 0 && *gp == g->chunk[0].leaf[0].value);
+            s = abi ? (hook_fargs5_t){.arg2 = g->vaddr, .arg3 = page}
+                    : (hook_fargs5_t){.arg0 = g->vaddr, .arg1 = page};
+            ghost_brk_before(&s, NULL);
+            assert(s.local.data[7] == GHOST_BRK_MAGIC);
+            s.ret = 0; /* do_brk_flags() committed the range */
+            kclf_mmap_write_lock(&m);
+            ghost_brk_after(&s, NULL);
+            kclf_mmap_write_unlock(&m);
+            assert(s.local.data[7] == 0 && !*gp && !g->chunk[0].leaf[0].pte);
+            nu = (hook_fargs5_t){.arg1 = (u64)&m.vma[0], .arg2 = g->vaddr,
+                                 .arg3 = g->vaddr + page};
+            kclf_mmap_write_lock(&m);
+            ghost_unmap_after(&nu, NULL);
+            kclf_mmap_write_unlock(&m);
+            assert(*gp == g->chunk[0].leaf[0].value);
+        }
+        ghost_brk_new = 1;
+        m.nvma = 0;
+    }
     assert(!kclf_ghost_discard(g)); ghost_reap(); assert(ghost_bytes); /* shared mm still live */
     m.users=0; ghost_mm_release(g->notifier,&m); ghost_reap(); m.users=1; drained(&m);
 
@@ -803,6 +988,9 @@ int main(int argc, char **argv)
                 assert(!rc && ghost_cb_old==(profile==0) && ghost_tlb_old==(profile<=1));
                 assert(ghost_brk_new==(profile>=3 && profile<6) && ghost_area_new==(profile==5));
                 assert(ghost_brk_argc==(profile==6?4:profile>=3?5:3));
+                /* __vma_adjust() exists up to 6.1; 6.6+ expands through
+                 * vma_merge()/vma_merge_extend() and must keep the fallback. */
+                assert(ghost_adjust==(profile!=4 && profile!=5));
                 assert(kclf_ghost_quiesce()); /* flag alone is NOT proof of thread exit */
                 assert(!ghost_reaper_fn(NULL));
                 assert(kclf_ghost_quiesce()); /* function returned, kernel exit still pending */

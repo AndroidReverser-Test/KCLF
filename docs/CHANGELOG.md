@@ -4,6 +4,28 @@
 
 ## 未发布 / Unreleased
 
+- 去除 manual+ghost 的栈增长与 brk 定位信号（第十轮）：`expand_downwards()`
+  与 `do_brk_flags()` 不再对与已安装叶相交的范围返回 `ENOMEM`，改由内核自己的
+  `stack_guard_gap`/`mmap_min_addr`/`may_expand_vm()`/记账判定；成功后在提交点
+  之后、缺页权限判定之前撤销内核实际覆盖范围的预留叶，`munmap` 后由既有
+  `unmap_page_range()` after hook 恢复。`MAP_GROWSDOWN` 锚点的“自己的 VMA 起点”
+  不再能回答区间查询；已知地址增长标定与真实空洞一致（methods 0/2
+  `expanded=1`，method 1 的 `process_vm_readv` 仍不扩展）。`yield=0`、非 `LIVE`
+  reservation 窗口、其他 mm 与撤销失败保持 fail-closed。完整批次 30 个 mode 4
+  步骤零候选、驻留遍历 3/3 零候选且 mode 1 仍 8/8、基线同一装置 3/3 找回 8 页；
+  未新增 VMA/文件/fd/线程/syscall/hook 符号，加载日志新增只读字段 `growth=1`。见
+  [栈增长与 brk 提交点准入](VMA_LESS_STACK_GROWTH_YIELD.md)。
+- 去除 manual+ghost 的原地 mremap 扩展定位信号（第九轮）：`vma_expandable()`
+  内部的 `get_unmapped_area(MAP_FIXED)` 不再对与已安装叶相交的请求返回 `EINVAL`，
+  无效 `MAP_TYPE` 的固定请求与空洞一样由 `do_mmap()` 返回 `EINVAL`、NOREPLACE
+  相交由内核返回 `EEXIST`。真正的提交点 `__vma_adjust()`（`vma_merge()` 与
+  `mremap()` 的 `vma_adjust()` 都经过它）after hook 在返回 EL0 前撤销内核实际
+  覆盖范围内的预留叶，`munmap` 后由既有 `unmap_page_range()` after hook 恢复；
+  失败的 adjust 不触碰 reservation，撤销失败置 `ghost_broken`。没有可验证
+  `__vma_adjust()` ABI 的内核（6.6+ 已移除该函数）保留同步拒绝。普通 App 的
+  原地扩展扫描在完整批次 171 个启用轮次中零候选，基线构建同一静默镜像 3/3 轮
+  找回全部 8 页；未新增 VMA/文件/fd/线程/syscall。见
+  [原地扩展准入](VMA_LESS_APP_SELF_CHECK_EXPAND_YIELD.md)。
 - 去除 manual+ghost 的非固定 remap 定位信号（第八轮）：`copy_vma()` 不再对
   与已安装叶相交的目的区间返回 NULL，而是和 mmap 一样先让内核创建目的 VMA，
   在 `copy_vma()` 返回后、`move_page_tables()` 之前撤销该范围的预留叶，

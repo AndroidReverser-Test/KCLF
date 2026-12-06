@@ -1,0 +1,3754 @@
+{
+  "schema": "kclf.app_expand_scan.v1",
+  "date": "2026-12-06",
+  "repo_head": "0c542e6e4f678f026a2fa10597769067c821d9e5",
+  "kpm_sha256": "9a7a5b159e85487c2a5ffd45563b0ad32499bc0f0bab45b0b16bb170252057b5",
+  "framework_implementation_modified": false,
+  "capabilities_observed": "hooks=df defer=1 repair=1 yield=1",
+  "scope": "Ordinary Android ARM64 App; address-free in-place expansion locator; current KCLF build and one 4 KiB Pixel 6 verified. Explicit low/growth exclusions, temporal observations and mutation risks remain.",
+  "aggregate": {
+    "formal_runs": 3,
+    "completed_runs": 2,
+    "partial_runs_preserved": [
+      "expand-live-7f3b7cf6e1f4"
+    ],
+    "processes": 24,
+    "real_loads": 17,
+    "enabled_steps": 331,
+    "scope_complete_steps": 315,
+    "snapshot_gaps_complete_steps": 0,
+    "stable_single_image_rounds": 80,
+    "positive_stable_single_image_rounds": 80,
+    "negative_rounds": 201,
+    "positive_negative_rounds": 0,
+    "fully_within_execution_lifetime": 18,
+    "positive_within_execution_lifetime": 18,
+    "unknown": 0,
+    "omitted_sweep_bytes": 0,
+    "logical_queries": 284529,
+    "budget_hit_steps": 13,
+    "capacity_hit_steps": 3,
+    "total_frames": 19145,
+    "over_deadline_frames": 0,
+    "lost_frame_reports": 0,
+    "all_cleanup_verified": true,
+    "all_source_and_raw_verdict_rechecks_passed": true
+  },
+  "limitations": [
+    "Not an unconditional all-address-space or same-instant coverage claim.",
+    "The range signal depends on the current framework/kernel; ordinary-page calibration cannot verify an adversarial hidden-mapping oracle.",
+    "Anchor admission and successful expansion mutate address ownership; zero business impact is not guaranteed.",
+    "Leaf confirmation spans multiple syscalls and has a known legal-mapping interleaving counterexample.",
+    "Short-lived executing samples were scheduled after entry was observed by the controller; random-arrival recall was not measured.",
+    "High-churn mode relaxes candidate/completeness assertions; raw verdicts were separately recomputed.",
+    "Per-step timings exclude initial scanner creation; frequent scans consumed a material CPU fraction.",
+    "No device validation for 16K/64K pages, other OEM kernels, real production apps, long-term energy or ANR rates."
+  ],
+  "final_source_sha256": {
+    "docs/VMA_LESS_APP_SELF_CHECK_EXPAND_SCAN.md": "61cdf76a6dce8ebea2872818f3a486851d6cdf47c7064225bbd2caefed17486f",
+    "examples/app-self-check/expand_scan/expand_scan.c": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a",
+    "examples/app-self-check/expand_scan/expand_scan.h": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7",
+    "examples/app-self-check/expand_scan/README.md": "5af0855e70d5bac3d423e4bc9ae58c4f766a87114672e6c2413d7a803ecf28a2",
+    "test/app_expand_scan/AndroidManifest.xml": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326",
+    "test/app_expand_scan/archive_evidence.py": "f0451e4290fb0389f0b07bf0f95cacc5e03d6d3e03e9fc9f3e8fb5a9ad35d5ca",
+    "test/app_expand_scan/build.py": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5",
+    "test/app_expand_scan/check.c": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611",
+    "test/app_expand_scan/device_test.py": "30b2650bc89a2170ebd5866eb9f2a2aee2368a2dea5147dc90dc245bf32aba3a",
+    "test/app_expand_scan/MainActivity.java": "b334c67f3909fe9a5828458a4516104e1b0e0777f8609666c3c7f72aa0abc9b5",
+    "test/app_expand_scan/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+    "test/app_expand_scan/passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+    "test/app_expand_scan/payload.c": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118",
+    "test/app_expand_scan/ProbeReceiver.java": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635",
+    "test/app_expand_scan/README.md": "99d801d22cd7ed1ee7ac9db9bd8b9eaa54b3d145eac4323ce5c9b718afd32718",
+    "test/app_expand_scan/summarize.py": "7d80a299e30daeb5d7410b6de0704d5bfe03381d67bcbd621a4b17965e106fb9",
+    "test/app_expand_scan/workload.c": "f624876caad9cc86098e695a3c18b3d3d4dc91d90bba3ff1d16a6ab4e63216c2",
+    "test/app_expand_scan/workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+  },
+  "runs": [
+    {
+      "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4",
+      "flags": {
+        "smoke": false,
+        "extended_enabled": true,
+        "high_churn": false,
+        "growth_control": null,
+        "rounds_override": null
+      },
+      "device": {
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "debuggable": "0",
+        "selinux": "Enforcing"
+      },
+      "detector_input": "count, pause_ms, enabled, max_queries only",
+      "run_source_and_artifact_sha256": {
+        "check.c": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611",
+        "workload.c": "f9c2910dc809a679ac647b8b31c6686ad4aba09c28f10244a902aafe738d117a",
+        "workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64",
+        "MainActivity.java": "5d2df581ac4c1a924c237f0ebc8ceae772be5fe3e3dd423eea184142e828db32",
+        "ProbeReceiver.java": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635",
+        "AndroidManifest.xml": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326",
+        "build.py": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5",
+        "device_test.py": "2965139ca392626d339fc2048578b065f35b6befd1d284ed73a20fe11b1e2bd7",
+        "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "payload.c": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "798891ae81161bd89038c73fd08ba7e6b53209dbacadf47d331e2c36e9bc8ea1",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "libhold.so": "ee7a9744b059d02980a1e69a91f15ede3d9d459576da2fbd5c551842b0b49919",
+        "libpayload2.so": "074379753a10147afd205c3539924571019367a5e0907ed1d5792ba517aa75d0",
+        "libpayload3.so": "f247ccc1ac09157be5ffd0bf1154a239cfc7c202a6f65030c81b7a1055eed1b1",
+        "liblarge.so": "e36e58765327113cd82002feae8e7c4c4739e76cd9856a8b4098380175122d9c",
+        "kclf.kpm": "9a7a5b159e85487c2a5ffd45563b0ad32499bc0f0bab45b0b16bb170252057b5",
+        "expand_scan.c": "d245508bdb0e8043b8357acd5965d7b52930e3d4a257b86d3104e7c738131efb",
+        "expand_scan.h": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7"
+      },
+      "summary": {
+        "run": "expand-live-7f3b7cf6e1f4",
+        "high_churn": false,
+        "experiment_completed": false,
+        "processes": 15,
+        "real_loads": 10,
+        "enabled_rounds": 204,
+        "scope_complete_steps": 204,
+        "base_matrix": {
+          "steps": 198,
+          "scope_complete": 198
+        },
+        "stable_live_rounds": 57,
+        "positive_stable_live_rounds": 57,
+        "expected_negative_rounds": 123,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 81,
+        "unknown": 0,
+        "ordinary_exclusions": 389,
+        "unreadable_leaf_pages": 2,
+        "unstable": 0,
+        "queries": 184170,
+        "refused_ranges": 2268,
+        "control_queries": 2268,
+        "successful_mappings": 175267,
+        "budget_hit_steps": 0,
+        "capacity_hit_steps": 0,
+        "omitted_sweep_bytes": 0,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-1",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-2",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-low-rate",
+            "rounds": 3,
+            "reservation_in_window": 3,
+            "matching_elf_layout": 3,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-foreground",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-background",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-resumed",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "planned_gib": {
+          "count": 204,
+          "min": 495.13794708251953,
+          "median": 495.17127990722656,
+          "p95": 495.44380950927734,
+          "p99": 495.46812438964844,
+          "max": 495.46812438964844
+        },
+        "coverage": {
+          "visible_vma_bytes": {
+            "count": 204,
+            "min": 17683791872,
+            "median": 18002526208.0,
+            "p95": 18020909056,
+            "p99": 18021740544,
+            "max": 18038317056
+          },
+          "excluded_low_gap_bytes": {
+            "count": 204,
+            "min": 65536,
+            "median": 65536.0,
+            "p95": 65536,
+            "p99": 65536,
+            "max": 65536
+          },
+          "excluded_growth_gap_bytes": {
+            "count": 204,
+            "min": 67108864,
+            "median": 67108864.0,
+            "p95": 67108864,
+            "p99": 67108864,
+            "max": 67108864
+          },
+          "pending_bytes": {
+            "count": 204,
+            "min": 0,
+            "median": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "snapshot_gaps_complete_steps": 0,
+        "completed_scope_gib": {
+          "count": 204,
+          "min": 495.13794708251953,
+          "median": 495.17127990722656,
+          "p95": 495.44380950927734,
+          "p99": 495.46812438964844,
+          "max": 495.46812438964844
+        },
+        "step_timing": {
+          "cpu_us": {
+            "count": 204,
+            "min": 18294,
+            "median": 76105.0,
+            "p95": 117301,
+            "p99": 186490,
+            "max": 258273
+          },
+          "wall_us": {
+            "count": 204,
+            "min": 30899,
+            "median": 121659.5,
+            "p95": 183266,
+            "p99": 231845,
+            "max": 293130
+          },
+          "queries": {
+            "count": 204,
+            "min": 856,
+            "median": 865.5,
+            "p95": 1037,
+            "p99": 1089,
+            "max": 1091
+          },
+          "maps_reads": {
+            "count": 204,
+            "min": 0,
+            "median": 2.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 204,
+            "min": 0,
+            "median": 38194.5,
+            "p95": 99191,
+            "p99": 122967,
+            "max": 173393
+          },
+          "max_mapped_us": {
+            "count": 204,
+            "min": 88,
+            "median": 1534.5,
+            "p95": 3699,
+            "p99": 6587,
+            "max": 10906
+          },
+          "max_query_us": {
+            "count": 204,
+            "min": 162,
+            "median": 2320.0,
+            "p95": 5176,
+            "p99": 8330,
+            "max": 10922
+          }
+        },
+        "base_matrix_timing": {
+          "cpu_us": {
+            "count": 198,
+            "min": 18294,
+            "median": 75810.5,
+            "p95": 118985,
+            "p99": 216337,
+            "max": 258273
+          },
+          "wall_us": {
+            "count": 198,
+            "min": 30899,
+            "median": 120656.0,
+            "p95": 183533,
+            "p99": 257477,
+            "max": 293130
+          },
+          "queries": {
+            "count": 198,
+            "min": 856,
+            "median": 865.0,
+            "p95": 1021,
+            "p99": 1053,
+            "max": 1070
+          },
+          "maps_reads": {
+            "count": 198,
+            "min": 0,
+            "median": 2.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 198,
+            "min": 0,
+            "median": 37715.0,
+            "p95": 102521,
+            "p99": 142922,
+            "max": 173393
+          }
+        },
+        "window_bounds": [
+          [
+            "10000",
+            "8000000000"
+          ]
+        ],
+        "groups": {
+          "no-kpm-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1182,
+              "min": 3.371502,
+              "median": 7.4154165,
+              "p95": 9.183618,
+              "p99": 9.9695,
+              "max": 12.7511
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.010592258871544023,
+              "median": 0.011595033039562695,
+              "p95": 0.012399700183478307,
+              "p99": 0.012399700183478307,
+              "max": 0.012399700183478307
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1539,
+              "min": 3.05198,
+              "median": 7.304306,
+              "p95": 9.252852,
+              "p99": 10.354622,
+              "max": 15.806437
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 13.719162176557196,
+              "median": 14.40921916126586,
+              "p95": 14.868123103655273,
+              "p99": 14.868123103655273,
+              "max": 14.868123103655273
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 18294,
+              "median": 66987.5,
+              "p95": 101659,
+              "p99": 104166,
+              "max": 104166
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 30899,
+              "median": 110325.0,
+              "p95": 152345,
+              "p99": 154449,
+              "max": 154449
+            },
+            "query_us": {
+              "count": 36,
+              "min": 9206,
+              "median": 36023.5,
+              "p95": 104077,
+              "p99": 104871,
+              "max": 104871
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 0,
+              "median": 31174.5,
+              "p95": 102521,
+              "p99": 111395,
+              "max": 111395
+            },
+            "queries": {
+              "count": 36,
+              "min": 857,
+              "median": 862.0,
+              "p95": 879,
+              "p99": 881,
+              "max": 881
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 88,
+              "median": 1140.0,
+              "p95": 3960,
+              "p99": 5111,
+              "max": 5111
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 258,
+              "median": 1908.0,
+              "p95": 6054,
+              "p99": 9040,
+              "max": 9040
+            },
+            "cached_wall_us": {
+              "count": 5,
+              "min": 68291,
+              "median": 91746,
+              "p95": 121470,
+              "p99": 121470,
+              "max": 121470
+            },
+            "cached_cpu_us": {
+              "count": 5,
+              "min": 39604,
+              "median": 55154,
+              "p95": 67740,
+              "p99": 67740,
+              "max": 67740
+            },
+            "fresh_wall_us": {
+              "count": 31,
+              "min": 30899,
+              "median": 111427,
+              "p95": 152345,
+              "p99": 154449,
+              "max": 154449
+            },
+            "fresh_cpu_us": {
+              "count": 31,
+              "min": 18294,
+              "median": 68404,
+              "p95": 101659,
+              "p99": 104166,
+              "max": 104166
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "kpm-only-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1182,
+              "min": 4.323505,
+              "median": 7.875927,
+              "p95": 9.447296,
+              "p99": 10.261539,
+              "max": 12.366067
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.018822630993711946,
+              "median": 0.019946390978144917,
+              "p95": 0.023664981302994777,
+              "p99": 0.023664981302994777,
+              "max": 0.023664981302994777
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1582,
+              "min": 3.678204,
+              "median": 7.4204740000000005,
+              "p95": 9.361666,
+              "p99": 10.188372,
+              "max": 14.987248
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 15.725042661142814,
+              "median": 15.903559778089194,
+              "p95": 16.07437314814509,
+              "p99": 16.07437314814509,
+              "max": 16.07437314814509
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 30056,
+              "median": 73434.5,
+              "p95": 117301,
+              "p99": 119648,
+              "max": 119648
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 45351,
+              "median": 116882.5,
+              "p95": 177988,
+              "p99": 183266,
+              "max": 183266
+            },
+            "query_us": {
+              "count": 36,
+              "min": 12691,
+              "median": 59832.0,
+              "p95": 115334,
+              "p99": 119294,
+              "max": 119294
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 0,
+              "median": 27022.0,
+              "p95": 116794,
+              "p99": 122967,
+              "max": 122967
+            },
+            "queries": {
+              "count": 36,
+              "min": 856,
+              "median": 860.0,
+              "p95": 897,
+              "p99": 930,
+              "max": 930
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 121,
+              "median": 2194.0,
+              "p95": 3699,
+              "p99": 3822,
+              "max": 3822
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 211,
+              "median": 2843.5,
+              "p95": 4691,
+              "p99": 7394,
+              "max": 7394
+            },
+            "cached_wall_us": {
+              "count": 10,
+              "min": 76054,
+              "median": 112958.0,
+              "p95": 136007,
+              "p99": 136007,
+              "max": 136007
+            },
+            "cached_cpu_us": {
+              "count": 10,
+              "min": 44935,
+              "median": 65223.0,
+              "p95": 78922,
+              "p99": 78922,
+              "max": 78922
+            },
+            "fresh_wall_us": {
+              "count": 26,
+              "min": 45351,
+              "median": 124138.0,
+              "p95": 177988,
+              "p99": 183266,
+              "max": 183266
+            },
+            "fresh_cpu_us": {
+              "count": 26,
+              "min": 30056,
+              "median": 77771.5,
+              "p95": 117301,
+              "p99": 119648,
+              "max": 119648
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "passive-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1180,
+              "min": 4.547687,
+              "median": 7.4249030000000005,
+              "p95": 9.36446,
+              "p99": 10.77666,
+              "max": 14.785117
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.011747226304227946,
+              "median": 0.02422732451222582,
+              "p95": 0.028735659380018576,
+              "p99": 0.028735659380018576,
+              "max": 0.028735659380018576
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1663,
+              "min": 3.410937,
+              "median": 7.30066,
+              "p95": 9.325731,
+              "p99": 10.215813,
+              "max": 13.802596
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 18.290744116920038,
+              "median": 18.66125895866818,
+              "p95": 18.85903008049748,
+              "p99": 18.85903008049748,
+              "max": 18.85903008049748
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 54987,
+              "median": 94226.5,
+              "p95": 119303,
+              "p99": 127622,
+              "max": 127622
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 84887,
+              "median": 145805.5,
+              "p95": 183844,
+              "p99": 196238,
+              "max": 196238
+            },
+            "query_us": {
+              "count": 36,
+              "min": 22012,
+              "median": 64298.5,
+              "p95": 107719,
+              "p99": 114896,
+              "max": 114896
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 29743,
+              "median": 45450.0,
+              "p95": 112151,
+              "p99": 116506,
+              "max": 116506
+            },
+            "queries": {
+              "count": 36,
+              "min": 920,
+              "median": 923.0,
+              "p95": 945,
+              "p99": 946,
+              "max": 946
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 199,
+              "median": 2061.0,
+              "p95": 6587,
+              "p99": 7285,
+              "max": 7285
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 209,
+              "median": 2720.0,
+              "p95": 6641,
+              "p99": 7306,
+              "max": 7306
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 36,
+              "min": 84887,
+              "median": 145805.5,
+              "p95": 183844,
+              "p99": 196238,
+              "max": 196238
+            },
+            "fresh_cpu_us": {
+              "count": 36,
+              "min": 54987,
+              "median": 94226.5,
+              "p95": 119303,
+              "p99": 127622,
+              "max": 127622
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 3,
+              "median": 3.0,
+              "p95": 4,
+              "p99": 4,
+              "max": 4
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": -0.035904
+          },
+          {
+            "label": "kpm-only-1",
+            "delta_ms": -0.281923
+          },
+          {
+            "label": "kpm-only-2",
+            "delta_ms": -0.189069
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": 0.728801
+          },
+          {
+            "label": "no-kpm-1",
+            "delta_ms": 0.801588
+          },
+          {
+            "label": "no-kpm-2",
+            "delta_ms": -0.452486
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -1.109519
+          },
+          {
+            "label": "passive-1",
+            "delta_ms": -0.223598
+          },
+          {
+            "label": "passive-2",
+            "delta_ms": -0.749577
+          }
+        ],
+        "total_frames": 11965,
+        "over_deadline_frames": 0,
+        "lost_frame_reports": 0,
+        "enabled_frames": 8421,
+        "enabled_over_deadline_frames": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=15",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "events_baseline_available": false,
+        "growth_control": false,
+        "growth_vmas_at_start": [],
+        "workload": {
+          "business_calls": 13159,
+          "business_errors": 0,
+          "plugin_cycles": 876,
+          "plugin_errors": 0,
+          "churn_cycles": 53510,
+          "churn_errors": 0,
+          "high_cycles": 0,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "short_lifetimes": [
+          {
+            "label": "transient-0",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-1",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-2",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          }
+        ],
+        "extended": [
+          {
+            "label": "multiple",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 2,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 3,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 4,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 5,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 6,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              48
+            ],
+            "cross_request_resume": false
+          }
+        ],
+        "operation_retries": [
+          {
+            "command": "release,9141,8,wake",
+            "attempt": 1,
+            "queue": "queued id=16 tid=9141 comm=inject-idle path=8 mode=safe,wake,unload prep=worker",
+            "error": "#0 id=15 pid=9141(inject-idle) state=done stage=restore handle=9 done=syscall stack=transient/0 via=manual image=9 refs=0 resident=0+0 hdr=scrubbed unload=ok rc=0 by=manual\n#1 id=16 pid=9141(inject-idle) state=failed stage=prepare err=\"vma-less transient install failed rc=-11\"\n#2 id=13 pid=9141(inject-idle) state=done stage=restore handle=a done=syscall stack=transient/0 via=manual image=10 refs=1 resident=7eaf580000+151552 hdr=scrubbed\n#3 id=14 pid=9141(inject-idle) state=done stage=restore handle=a done=syscall stack=transient/0 via=manual image=10 refs=0 resident=0+0 hdr=scrubbed unload=ok rc=0 by=manual\nwatch=on installed=70/70 loading=0 page=4096"
+          }
+        ],
+        "error": "Temporary preparation failure retained state",
+        "source_hashes_verified": true,
+        "independent_layout_recheck": [
+          {
+            "label": "passive-0",
+            "rounds": 12,
+            "matched": 12,
+            "outside": 0
+          },
+          {
+            "label": "passive-1",
+            "rounds": 12,
+            "matched": 12,
+            "outside": 0
+          },
+          {
+            "label": "passive-2",
+            "rounds": 12,
+            "matched": 12,
+            "outside": 0
+          },
+          {
+            "label": "passive-low-rate",
+            "rounds": 3,
+            "matched": 3,
+            "outside": 0
+          },
+          {
+            "label": "lifecycle-foreground",
+            "rounds": 6,
+            "matched": 6,
+            "outside": 0
+          },
+          {
+            "label": "lifecycle-background",
+            "rounds": 6,
+            "matched": 6,
+            "outside": 0
+          },
+          {
+            "label": "lifecycle-resumed",
+            "rounds": 6,
+            "matched": 6,
+            "outside": 0
+          }
+        ],
+        "raw_verdict_recheck_passed": true
+      },
+      "evidence_files": [
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/app-logcat.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/controller.log",
+          "bytes": 84141,
+          "sha256": "809878a096fc3f17569f20f55637230ac3068d5fc1f61ff62da6d2f4355b1282"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/dmesg-after.txt",
+          "bytes": 1072932,
+          "sha256": "b2f7ec96b7dfbf10e630f40e53af8f9d50bce280041fd5a1b098575adee7b4a2"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/dmesg-before.txt",
+          "bytes": 913298,
+          "sha256": "7cab3953523039e9517d56f66a0377698d5a1af02de143e6da04c461fb42a4f1"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/dmesg-new.txt",
+          "bytes": 159414,
+          "sha256": "1257c38bd41a88948dd7b40e2e3eb975f4d351848631ac8c2cb66d9d18bbca44"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/events-after.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/lifecycle-maps.txt",
+          "bytes": 264975,
+          "sha256": "f752b6e6f0feb66a1ec8a260d50d956dc62121350f464dd837583785ab582dd3"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/multiple-maps.txt",
+          "bytes": 264490,
+          "sha256": "42f34833fd44b70b36994887e37f286233596adf68da1a85003e8d847bddc1b6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/package.txt",
+          "bytes": 3304,
+          "sha256": "d3039cc5b35e6bb1b5148514ba752c2f24ff15aec1efb1c4eb8fb28c4078b1ec"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/passive-0-maps.txt",
+          "bytes": 264761,
+          "sha256": "5e1dc9ab78a538db653da2db9bf502d4cedd860fc1cf98a1b6de6cfec7ba19f1"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/passive-1-maps.txt",
+          "bytes": 265742,
+          "sha256": "3236a17286a66d38d86663c91b57cbf1bcaafe17fc865741690240a1a284a2ae"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/passive-2-maps.txt",
+          "bytes": 265748,
+          "sha256": "467d52295f405caf7969c9bbbed342ef5ded89d3ca316d782fdac48b710ea12a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-7523-status.txt",
+          "bytes": 1114,
+          "sha256": "891468e7c33b1a0aefb764e1c817be9b574a870696155719a52cd389ab4756a0"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-7634-status.txt",
+          "bytes": 1114,
+          "sha256": "b8769c0cb3905cfe2ffdd8434d1c63b73d8d2338659d6844bb40da82780477d6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-7731-status.txt",
+          "bytes": 1114,
+          "sha256": "878a64937f76dd59ab9856e30c7b7a2b2c9b53079463623d32287e168a5eb34f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-7843-status.txt",
+          "bytes": 1114,
+          "sha256": "2e34471eea9687e1cf5571afe5484a7d511fadc2135a244dedc8328a4ec39c73"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-7926-status.txt",
+          "bytes": 1114,
+          "sha256": "459e08a7e00b8fd6f0656a9fe1a00b2bc47e4af35d31afc808e1fc1d608e8f26"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8013-status.txt",
+          "bytes": 1114,
+          "sha256": "c05933d1495637e04b0d0eac44bbf16201b2358836d400d5ad21752486914671"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8105-status.txt",
+          "bytes": 1114,
+          "sha256": "bd106a34b93fd4797f835ca6d19d63fc0f30be4c1301130a0426f1b8577bff45"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8240-status.txt",
+          "bytes": 1114,
+          "sha256": "bd0806a21ea0c1bcb289ea2a1f3f2755749521ae5f9b3cb366375919dca7e628"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8380-status.txt",
+          "bytes": 1113,
+          "sha256": "f6ba54d4f39f7d19596d9427992bff2d0dba72d33a1752b79413034aa65f4a10"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8533-status.txt",
+          "bytes": 1114,
+          "sha256": "39b7aafb0db36a1bf15c643c0a3063145a419f0963d4512a34762ab01eedd8d2"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8657-status.txt",
+          "bytes": 1113,
+          "sha256": "28a0806fbf4d411b5dad95f440386f8bdc4a0441e64ba054236ff10f48401109"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8783-status.txt",
+          "bytes": 1114,
+          "sha256": "9c48cb6fb1c8ddb6cae331cfff00d7f8c4783b6316434561ed6f915e1f4ab791"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-8906-status.txt",
+          "bytes": 1113,
+          "sha256": "3e247b86be0d9348bb2346f4ba2fc55fff5706cf851d40e113185f507f15a657"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-9047-status.txt",
+          "bytes": 1113,
+          "sha256": "16c441d79e3808edd3fdc51e872efb99e2aee5ab8bca569069e6102e72cfdb04"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/pid-9127-status.txt",
+          "bytes": 1114,
+          "sha256": "3bce62f93408a0c71e57a93aeb0e398a5384e511d7efbe72f8f4cd03dae6b720"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/results.json",
+          "bytes": 1052482,
+          "sha256": "2c51264d1f6f00fb26950853b47b76e011d7ab02f3aa11b020d9cb2ae5ebc42b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-1.json",
+          "bytes": 1107,
+          "sha256": "b06251e62e33a08f5fadc0810a091b008dadaa7148352a81a706aa6c50b8a90a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-10.json",
+          "bytes": 1110,
+          "sha256": "0232d6bc18e55af052754d2c0d6d2278c9914f43ac3a9c544d9053dd1d66ef35"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-11.json",
+          "bytes": 38277,
+          "sha256": "adde4cb64e8de970d9ae31f06fe67c6ddb5751b0b49c996a972daa6a79df820b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-12.json",
+          "bytes": 14430,
+          "sha256": "08d3cf40f5de32993b84989f6df41bfb57e4ab9ad0630148f405ab1b4509f3c3"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-13.json",
+          "bytes": 1110,
+          "sha256": "3c55b3cd087c5102f333699c9ca0cdb76abf6b07d6818dba8802c4832319b7c0"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-14.json",
+          "bytes": 14466,
+          "sha256": "96fabf4c9719ef4aa513842fe6eca34815759b914da334a0f15e88d4d916205a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-15.json",
+          "bytes": 37933,
+          "sha256": "3bfc3dc6e2a8750b8413ad49e9c0bb1d4d22d441ee38386eb6424cc0aaa8cb75"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-16.json",
+          "bytes": 1110,
+          "sha256": "3fc14c44eb2907c91ee9458383e331329dd0a7728ef63ab7054b477ff94aaacc"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-17.json",
+          "bytes": 37891,
+          "sha256": "abdb810e9401de92b92eb6151db5011d8806f330ccea9f29a9182803d92acf22"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-18.json",
+          "bytes": 14500,
+          "sha256": "ba167a845fe4475c945054ebf322790bd14d291eecdf563aa70c8b967a2ceefc"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-19.json",
+          "bytes": 1109,
+          "sha256": "3ca579b58b9c16c9caeea4b612eec282140a1cb0df03c1c87578c369850e9225"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-2.json",
+          "bytes": 14455,
+          "sha256": "4aea60d8f6f5a9a9225fe4599033a1b1c49c6fbca839e691d5de3f891f7af03e"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-20.json",
+          "bytes": 14437,
+          "sha256": "ebab42b51dedf8cf86250bc4a0cccdc4b97a24beaaf6f77f9c3569433beb5a39"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-21.json",
+          "bytes": 41283,
+          "sha256": "398682e533fdc2c90528bf1a7a553006aa5cd18bf7ca899cd4b022c74e4a55f8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-22.json",
+          "bytes": 37881,
+          "sha256": "8ac1c02133ff350f120d89f5455f489758c47b2490a46ab9baaae89a4c316de4"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-23.json",
+          "bytes": 1109,
+          "sha256": "35161776a24db194af9db502b47268c7c948ba8a16ab11d1e23d1ee67c453401"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-24.json",
+          "bytes": 41085,
+          "sha256": "92393c09bd294e131ac87e704602ca684c9138040a7a00b9bb2314db644b5149"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-25.json",
+          "bytes": 14431,
+          "sha256": "91d4fad118189d24168b012bbd676a219b137b14524c5f715d38fa81d307dca2"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-26.json",
+          "bytes": 37873,
+          "sha256": "74a0e240c27df61302ce12e63a5fa3ca54ea513918909c553f68227427a5d9a6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-27.json",
+          "bytes": 1109,
+          "sha256": "ee77a09f1608da42a6de828dfc024e0f471b545780b86eeea0b5be8df540ef21"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-28.json",
+          "bytes": 14465,
+          "sha256": "6617f229b77d6ecae0f95c3ebb9bdbe631e294acfecf6d0be693317da893216f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-29.json",
+          "bytes": 41414,
+          "sha256": "f31ab97a67be24d906b643f30142513c2993caf0bfd4a0c332effaae64a69d01"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-3.json",
+          "bytes": 37422,
+          "sha256": "d0cb726670c3cb1ce77d773494f56c67dafc34eba06db2bf278d958502f4b198"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-30.json",
+          "bytes": 19770,
+          "sha256": "5cde29ffd1db82856ef41dcbb81d17ec79f8f52d00ce8d7e9bc228a08ef290e2"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-31.json",
+          "bytes": 38049,
+          "sha256": "aa87a3b6c321676771f548dd3a64e556f39d5d3850be352f236f5d20fea98d40"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-32.json",
+          "bytes": 1111,
+          "sha256": "45b2fd7e400e4127330c8a13d37c1c0c61a69d09bc3ef7ec95dc2b75d6c2c015"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-33.json",
+          "bytes": 19242,
+          "sha256": "3cde4e8978ad3102b9260c32891ef2fd3a02127fd2d94f825eac6145f4ff64d8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-34.json",
+          "bytes": 9066,
+          "sha256": "7513555a7efd3ac9810f911dc053b12ef85c442cc05c016b2d88a8e37f323222"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-35.json",
+          "bytes": 1111,
+          "sha256": "f1d046e928d3b7ca7e8d33161c4b12ed5e5eccfa8fecb64193bb7381cc8097f6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-36.json",
+          "bytes": 18625,
+          "sha256": "233d975ef5087ca3016241e73bda4c38f5688d3a67b8a3a24c971db9a8b1877f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-37.json",
+          "bytes": 9306,
+          "sha256": "3905f8f2cc77b1cb55720c913d61072228802ac75db52844270a26f884e15bac"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-38.json",
+          "bytes": 1111,
+          "sha256": "c31c48414527f1eddda4640994510af66aca4e332a1d503c2bdab9346ba841ea"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-39.json",
+          "bytes": 19003,
+          "sha256": "c96492265b8e6d80d41f90b88870f06953760e7706c69113658827a1e8a95a0d"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-4.json",
+          "bytes": 1107,
+          "sha256": "9a0f1ed683db6969308635ac011f2c56017ae8f3b9a1e2033e4f5e7b6fe7d09e"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-40.json",
+          "bytes": 9202,
+          "sha256": "7dfc135aaf689522f6c08d63504fd80cff7e14739c78fcafef31fa57305c47b1"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-41.json",
+          "bytes": 1109,
+          "sha256": "0c3ddd6c468a4b7e87b416bfe29aeb1e72cb8c429dd9e6bdfc2c0c833f652c5b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-42.json",
+          "bytes": 20809,
+          "sha256": "23fc3112757a25d92a602bef83e96a7dcbe8b69b7731544bcee2bf442bf55427"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-43.json",
+          "bytes": 11943,
+          "sha256": "2c3fc946df01e5599fb47fe062ea188366fddf95feed7d2dffce122b6365d27e"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-44.json",
+          "bytes": 20478,
+          "sha256": "9ae7c989bf783df7e1a1d87024a4c24cc9752b85650c85062bf92cfd617cf69a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-45.json",
+          "bytes": 1117,
+          "sha256": "3fb3f4f5e2711b152c6bf3454606b586e8e2df6941b7dc6b983deaf63d815524"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-46.json",
+          "bytes": 18890,
+          "sha256": "69792f6f23977efc40b059d5e9d663cfcdc769be5cb0447328d10be5e900792c"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-47.json",
+          "bytes": 1108,
+          "sha256": "0c560566cab1b2c08bd3c0b1164b06e6a1b19714d4ed30c6524594fbed81216e"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-48.json",
+          "bytes": 25426,
+          "sha256": "b821702c0128ae383ca8a53af87a7bbc5f40a5e7e4f718661910e44395992168"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-5.json",
+          "bytes": 37691,
+          "sha256": "dd2523ff3ba83c08c034a7e1ce335bd574f816593aec3ad72a87b9cca1686ee5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-6.json",
+          "bytes": 14457,
+          "sha256": "93257c48e30d8a4110c3878c49f3b4fbcd848583f6dbc0a9dec4d3a512bb0a2e"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-7.json",
+          "bytes": 1107,
+          "sha256": "5184f3ee572e568d1b54d36a439e3c7f873866bc3a696ecf1fb49c55aceac818"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-8.json",
+          "bytes": 14459,
+          "sha256": "d81c528d489f73be6da612289c989993b63e400e48d4971838b2298e5a79f20d"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sample-9.json",
+          "bytes": 37551,
+          "sha256": "0797ed1d9a880e3332df2ab1d3a2285f4c93eb7711a5af044f216355723361d6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/AndroidManifest.xml",
+          "bytes": 610,
+          "sha256": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/build.py",
+          "bytes": 3001,
+          "sha256": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/check.c",
+          "bytes": 6108,
+          "sha256": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/device_test.py",
+          "bytes": 27618,
+          "sha256": "2965139ca392626d339fc2048578b065f35b6befd1d284ed73a20fe11b1e2bd7"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/expand_scan.c",
+          "bytes": 22029,
+          "sha256": "d245508bdb0e8043b8357acd5965d7b52930e3d4a257b86d3104e7c738131efb"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/expand_scan.h",
+          "bytes": 1581,
+          "sha256": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/MainActivity.java",
+          "bytes": 8974,
+          "sha256": "5d2df581ac4c1a924c237f0ebc8ceae772be5fe3e3dd423eea184142e828db32"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/ordinary.c",
+          "bytes": 197,
+          "sha256": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/passive.c",
+          "bytes": 598,
+          "sha256": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/payload.c",
+          "bytes": 1521,
+          "sha256": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/ProbeReceiver.java",
+          "bytes": 3540,
+          "sha256": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/workload.c",
+          "bytes": 5880,
+          "sha256": "f9c2910dc809a679ac647b8b31c6686ad4aba09c28f10244a902aafe738d117a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/sources/workload.h",
+          "bytes": 259,
+          "sha256": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/summary.json",
+          "bytes": 22053,
+          "sha256": "214468cfb75d3930cd1e30515ccee4e5e82268893533f9352f3aaa31c3f95cc0"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/summary.txt",
+          "bytes": 9627,
+          "sha256": "17aac19717d7ff58413864ff78718d95ee0e1732d4389ed4d133ac6937806c0b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/thermal-after.txt",
+          "bytes": 6467,
+          "sha256": "9b4f36b32a93c0241068b0286d702b022794c6ad2ee81516f6809238c41dd2dd"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-7f3b7cf6e1f4/thermal-before.txt",
+          "bytes": 6461,
+          "sha256": "1329e2ab581480aab2cb8c3178289adb79ad57a2c6493ef9192b2495ba661b2f"
+        }
+      ]
+    },
+    {
+      "path": "test/app_expand_scan/expand-live-a60c80965884",
+      "flags": {
+        "smoke": true,
+        "extended_enabled": true,
+        "high_churn": false,
+        "growth_control": false,
+        "rounds_override": null
+      },
+      "device": {
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "debuggable": "0",
+        "selinux": "Enforcing"
+      },
+      "detector_input": "count, pause_ms, enabled, max_queries only",
+      "run_source_and_artifact_sha256": {
+        "check.c": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611",
+        "workload.c": "f624876caad9cc86098e695a3c18b3d3d4dc91d90bba3ff1d16a6ab4e63216c2",
+        "workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64",
+        "MainActivity.java": "b334c67f3909fe9a5828458a4516104e1b0e0777f8609666c3c7f72aa0abc9b5",
+        "ProbeReceiver.java": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635",
+        "AndroidManifest.xml": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326",
+        "build.py": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5",
+        "device_test.py": "30b2650bc89a2170ebd5866eb9f2a2aee2368a2dea5147dc90dc245bf32aba3a",
+        "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "payload.c": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "f3c5385d0562ca6799af8b2c3b84784ce39a4f5fc4a8aa2f91bc2f5b59f4048d",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "libhold.so": "ee7a9744b059d02980a1e69a91f15ede3d9d459576da2fbd5c551842b0b49919",
+        "libpayload2.so": "074379753a10147afd205c3539924571019367a5e0907ed1d5792ba517aa75d0",
+        "libpayload3.so": "f247ccc1ac09157be5ffd0bf1154a239cfc7c202a6f65030c81b7a1055eed1b1",
+        "liblarge.so": "e36e58765327113cd82002feae8e7c4c4739e76cd9856a8b4098380175122d9c",
+        "kclf.kpm": "9a7a5b159e85487c2a5ffd45563b0ad32499bc0f0bab45b0b16bb170252057b5",
+        "expand_scan.c": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a",
+        "expand_scan.h": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7"
+      },
+      "summary": {
+        "run": "expand-live-a60c80965884",
+        "high_churn": false,
+        "experiment_completed": true,
+        "processes": 6,
+        "real_loads": 6,
+        "enabled_rounds": 47,
+        "scope_complete_steps": 31,
+        "base_matrix": {
+          "steps": 12,
+          "scope_complete": 12
+        },
+        "stable_live_rounds": 3,
+        "positive_stable_live_rounds": 3,
+        "expected_negative_rounds": 18,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 17,
+        "unknown": 0,
+        "ordinary_exclusions": 31,
+        "unreadable_leaf_pages": 0,
+        "unstable": 0,
+        "queries": 29957,
+        "refused_ranges": 398,
+        "control_queries": 398,
+        "successful_mappings": 26757,
+        "budget_hit_steps": 13,
+        "capacity_hit_steps": 3,
+        "omitted_sweep_bytes": 0,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 3,
+            "reservation_in_window": 3,
+            "matching_elf_layout": 3,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "planned_gib": {
+          "count": 47,
+          "min": 495.15382385253906,
+          "median": 495.17115783691406,
+          "p95": 495.18775177001953,
+          "p99": 495.1877555847168,
+          "max": 495.1877555847168
+        },
+        "coverage": {
+          "visible_vma_bytes": {
+            "count": 47,
+            "min": 17984835584,
+            "median": 18002657280,
+            "p95": 18021269504,
+            "p99": 18021269504,
+            "max": 18021269504
+          },
+          "excluded_low_gap_bytes": {
+            "count": 47,
+            "min": 65536,
+            "median": 65536,
+            "p95": 65536,
+            "p99": 65536,
+            "max": 65536
+          },
+          "excluded_growth_gap_bytes": {
+            "count": 47,
+            "min": 67108864,
+            "median": 67108864,
+            "p95": 67108864,
+            "p99": 67108864,
+            "max": 67108864
+          },
+          "pending_bytes": {
+            "count": 47,
+            "min": 0,
+            "median": 0,
+            "p95": 260083130368,
+            "p99": 397522083840,
+            "max": 397522083840
+          }
+        },
+        "snapshot_gaps_complete_steps": 0,
+        "completed_scope_gib": {
+          "count": 31,
+          "min": 495.15382385253906,
+          "median": 495.1711311340332,
+          "p95": 495.1877555847168,
+          "p99": 495.1877555847168,
+          "max": 495.1877555847168
+        },
+        "step_timing": {
+          "cpu_us": {
+            "count": 47,
+            "min": 2256,
+            "median": 41812,
+            "p95": 118026,
+            "p99": 129516,
+            "max": 129516
+          },
+          "wall_us": {
+            "count": 47,
+            "min": 3928,
+            "median": 70111,
+            "p95": 188070,
+            "p99": 199416,
+            "max": 199416
+          },
+          "queries": {
+            "count": 47,
+            "min": 22,
+            "median": 860,
+            "p95": 1399,
+            "p99": 1401,
+            "max": 1401
+          },
+          "maps_reads": {
+            "count": 47,
+            "min": 0,
+            "median": 1,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 47,
+            "min": 0,
+            "median": 24379,
+            "p95": 84554,
+            "p99": 93889,
+            "max": 93889
+          },
+          "max_mapped_us": {
+            "count": 47,
+            "min": 29,
+            "median": 860,
+            "p95": 3750,
+            "p99": 8215,
+            "max": 8215
+          },
+          "max_query_us": {
+            "count": 47,
+            "min": 102,
+            "median": 1459,
+            "p95": 4000,
+            "p99": 8233,
+            "max": 8233
+          }
+        },
+        "base_matrix_timing": {
+          "cpu_us": {
+            "count": 12,
+            "min": 20963,
+            "median": 47304.5,
+            "p95": 89015,
+            "p99": 89015,
+            "max": 89015
+          },
+          "wall_us": {
+            "count": 12,
+            "min": 40123,
+            "median": 91085.5,
+            "p95": 129274,
+            "p99": 129274,
+            "max": 129274
+          },
+          "queries": {
+            "count": 12,
+            "min": 856,
+            "median": 861.0,
+            "p95": 921,
+            "p99": 921,
+            "max": 921
+          },
+          "maps_reads": {
+            "count": 12,
+            "min": 0,
+            "median": 1.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 12,
+            "min": 0,
+            "median": 21836.5,
+            "p95": 65434,
+            "p99": 65434,
+            "max": 65434
+          }
+        },
+        "window_bounds": [
+          [
+            "10000",
+            "8000000000"
+          ]
+        ],
+        "groups": {
+          "no-kpm-off": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 70,
+              "min": 3.238041,
+              "median": 4.3167089999999995,
+              "p95": 5.288277,
+              "p99": 5.688946,
+              "max": 5.688946
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 0.0024559626913311684,
+              "median": 0.0024559626913311684,
+              "p95": 0.0024559626913311684,
+              "p99": 0.0024559626913311684,
+              "max": 0.0024559626913311684
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 90,
+              "min": 3.080639,
+              "median": 4.252234,
+              "p95": 7.389747,
+              "p99": 8.517492,
+              "max": 8.517492
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 13.608460311904384,
+              "median": 13.608460311904384,
+              "p95": 13.608460311904384,
+              "p99": 13.608460311904384,
+              "max": 13.608460311904384
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 3,
+              "min": 20963,
+              "median": 41350,
+              "p95": 51263,
+              "p99": 51263,
+              "max": 51263
+            },
+            "wall_us": {
+              "count": 3,
+              "min": 40123,
+              "median": 65349,
+              "p95": 89572,
+              "p99": 89572,
+              "max": 89572
+            },
+            "query_us": {
+              "count": 3,
+              "min": 16825,
+              "median": 24969,
+              "p95": 69209,
+              "p99": 69209,
+              "max": 69209
+            },
+            "maps_us": {
+              "count": 3,
+              "min": 0,
+              "median": 0,
+              "p95": 33605,
+              "p99": 33605,
+              "max": 33605
+            },
+            "queries": {
+              "count": 3,
+              "min": 856,
+              "median": 856,
+              "p95": 856,
+              "p99": 856,
+              "max": 856
+            },
+            "max_mapped_us": {
+              "count": 3,
+              "min": 155,
+              "median": 299,
+              "p95": 1195,
+              "p99": 1195,
+              "max": 1195
+            },
+            "max_query_us": {
+              "count": 3,
+              "min": 195,
+              "median": 1246,
+              "p95": 3605,
+              "p99": 3605,
+              "max": 3605
+            },
+            "cached_wall_us": {
+              "count": 2,
+              "min": 40123,
+              "median": 64847.5,
+              "p95": 89572,
+              "p99": 89572,
+              "max": 89572
+            },
+            "cached_cpu_us": {
+              "count": 2,
+              "min": 20963,
+              "median": 36113.0,
+              "p95": 51263,
+              "p99": 51263,
+              "max": 51263
+            },
+            "fresh_wall_us": {
+              "count": 1,
+              "min": 65349,
+              "median": 65349,
+              "p95": 65349,
+              "p99": 65349,
+              "max": 65349
+            },
+            "fresh_cpu_us": {
+              "count": 1,
+              "min": 41350,
+              "median": 41350,
+              "p95": 41350,
+              "p99": 41350,
+              "max": 41350
+            },
+            "maps_reads": {
+              "count": 3,
+              "min": 0,
+              "median": 0,
+              "p95": 1,
+              "p99": 1,
+              "max": 1
+            }
+          },
+          "kpm-only-off": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 70,
+              "min": 6.039897,
+              "median": 8.032171,
+              "p95": 9.943503,
+              "p99": 10.22634,
+              "max": 10.22634
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 0.01948401829102656,
+              "median": 0.01948401829102656,
+              "p95": 0.01948401829102656,
+              "p99": 0.01948401829102656,
+              "max": 0.01948401829102656
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 94,
+              "min": 5.587276,
+              "median": 7.1392955,
+              "p95": 9.466685,
+              "p99": 11.086776,
+              "max": 11.086776
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 13.39444033379448,
+              "median": 13.39444033379448,
+              "p95": 13.39444033379448,
+              "p99": 13.39444033379448,
+              "max": 13.39444033379448
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 3,
+              "min": 39702,
+              "median": 40289,
+              "p95": 43346,
+              "p99": 43346,
+              "max": 43346
+            },
+            "wall_us": {
+              "count": 3,
+              "min": 64812,
+              "median": 69281,
+              "p95": 122447,
+              "p99": 122447,
+              "max": 122447
+            },
+            "query_us": {
+              "count": 3,
+              "min": 29031,
+              "median": 53283,
+              "p95": 78681,
+              "p99": 78681,
+              "max": 78681
+            },
+            "maps_us": {
+              "count": 3,
+              "min": 0,
+              "median": 10342,
+              "p95": 20805,
+              "p99": 20805,
+              "max": 20805
+            },
+            "queries": {
+              "count": 3,
+              "min": 861,
+              "median": 861,
+              "p95": 863,
+              "p99": 863,
+              "max": 863
+            },
+            "max_mapped_us": {
+              "count": 3,
+              "min": 956,
+              "median": 2267,
+              "p95": 8215,
+              "p99": 8215,
+              "max": 8215
+            },
+            "max_query_us": {
+              "count": 3,
+              "min": 2519,
+              "median": 2621,
+              "p95": 8233,
+              "p99": 8233,
+              "max": 8233
+            },
+            "cached_wall_us": {
+              "count": 1,
+              "min": 69281,
+              "median": 69281,
+              "p95": 69281,
+              "p99": 69281,
+              "max": 69281
+            },
+            "cached_cpu_us": {
+              "count": 1,
+              "min": 40289,
+              "median": 40289,
+              "p95": 40289,
+              "p99": 40289,
+              "max": 40289
+            },
+            "fresh_wall_us": {
+              "count": 2,
+              "min": 64812,
+              "median": 93629.5,
+              "p95": 122447,
+              "p99": 122447,
+              "max": 122447
+            },
+            "fresh_cpu_us": {
+              "count": 2,
+              "min": 39702,
+              "median": 41524.0,
+              "p95": 43346,
+              "p99": 43346,
+              "max": 43346
+            },
+            "maps_reads": {
+              "count": 3,
+              "min": 0,
+              "median": 1,
+              "p95": 1,
+              "p99": 1,
+              "max": 1
+            }
+          },
+          "passive-off": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 69,
+              "min": 5.535923,
+              "median": 7.755379,
+              "p95": 9.484558,
+              "p99": 9.781158,
+              "max": 9.781158
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 0.010803202197219924,
+              "median": 0.010803202197219924,
+              "p95": 0.010803202197219924,
+              "p99": 0.010803202197219924,
+              "max": 0.010803202197219924
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 103,
+              "min": 5.580593,
+              "median": 6.518064,
+              "p95": 9.157662,
+              "p99": 9.678101,
+              "max": 9.968314
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 21.75259736376873,
+              "median": 21.75259736376873,
+              "p95": 21.75259736376873,
+              "p99": 21.75259736376873,
+              "max": 21.75259736376873
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 3,
+              "min": 61563,
+              "median": 73689,
+              "p95": 89015,
+              "p99": 89015,
+              "max": 89015
+            },
+            "wall_us": {
+              "count": 3,
+              "min": 92599,
+              "median": 113167,
+              "p95": 128703,
+              "p99": 128703,
+              "max": 128703
+            },
+            "query_us": {
+              "count": 3,
+              "min": 26203,
+              "median": 43536,
+              "p95": 60330,
+              "p99": 60330,
+              "max": 60330
+            },
+            "maps_us": {
+              "count": 3,
+              "min": 33981,
+              "median": 48416,
+              "p95": 65434,
+              "p99": 65434,
+              "max": 65434
+            },
+            "queries": {
+              "count": 3,
+              "min": 920,
+              "median": 921,
+              "p95": 921,
+              "p99": 921,
+              "max": 921
+            },
+            "max_mapped_us": {
+              "count": 3,
+              "min": 174,
+              "median": 860,
+              "p95": 2342,
+              "p99": 2342,
+              "max": 2342
+            },
+            "max_query_us": {
+              "count": 3,
+              "min": 882,
+              "median": 1259,
+              "p95": 2431,
+              "p99": 2431,
+              "max": 2431
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 3,
+              "min": 92599,
+              "median": 113167,
+              "p95": 128703,
+              "p99": 128703,
+              "max": 128703
+            },
+            "fresh_cpu_us": {
+              "count": 3,
+              "min": 61563,
+              "median": 73689,
+              "p95": 89015,
+              "p99": 89015,
+              "max": 89015
+            },
+            "maps_reads": {
+              "count": 3,
+              "min": 3,
+              "median": 4,
+              "p95": 4,
+              "p99": 4,
+              "max": 4
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": 0.860436
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": 2.828546
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -0.103057
+          }
+        ],
+        "total_frames": 1460,
+        "over_deadline_frames": 0,
+        "lost_frame_reports": 0,
+        "enabled_frames": 1251,
+        "enabled_over_deadline_frames": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=12",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "events_baseline_available": true,
+        "growth_control": false,
+        "growth_vmas_at_start": [],
+        "workload": {
+          "business_calls": 1573,
+          "business_errors": 0,
+          "plugin_cycles": 104,
+          "plugin_errors": 0,
+          "churn_cycles": 6368,
+          "churn_errors": 0,
+          "high_cycles": 0,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "short_lifetimes": [],
+        "extended": [
+          {
+            "label": "multiple",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 2,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 3,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 4,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 5,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 6,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              12
+            ],
+            "cross_request_resume": false
+          },
+          {
+            "label": "large",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 2,
+                "pages": 260,
+                "matched_images": 1,
+                "outside": 0
+              },
+              {
+                "sweep_id": 2,
+                "steps": 2,
+                "pages": 260,
+                "matched_images": 1,
+                "outside": 0
+              },
+              {
+                "sweep_id": 3,
+                "steps": 2,
+                "pages": 260,
+                "matched_images": 1,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              15
+            ],
+            "cross_request_resume": false
+          },
+          {
+            "label": "budget",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 8,
+                "pages": 8,
+                "matched_images": 1,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              18,
+              19
+            ],
+            "cross_request_resume": true
+          }
+        ],
+        "operation_retries": [],
+        "error": null,
+        "source_hashes_verified": true,
+        "independent_layout_recheck": [
+          {
+            "label": "passive-0",
+            "rounds": 3,
+            "matched": 3,
+            "outside": 0
+          }
+        ],
+        "raw_verdict_recheck_passed": true
+      },
+      "evidence_files": [
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/app-logcat.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/budget-maps.txt",
+          "bytes": 264540,
+          "sha256": "242fbd6058747703699ab814773a87f7560b9583484af20e438716774f9aaa99"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/controller.log",
+          "bytes": 34126,
+          "sha256": "1048a2b497f69ac9c1f12188d3e201dc14ccc8b793456a0208efae3ae8cb0d88"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/dmesg-after.txt",
+          "bytes": 1089651,
+          "sha256": "759dc947dc05462e808d1076b20c648123d54d0bcbb6c43a1e10321a6a1f17aa"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/dmesg-before.txt",
+          "bytes": 1088477,
+          "sha256": "b1a82938bbaeb6c97e36e075608de855aa29c8d3ca63a22dcf9c2b8ae8d1cc0f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/dmesg-new.txt",
+          "bytes": 69566,
+          "sha256": "134f346925db6dee79882a8d202b2cc5b1cec70bf98e84040cf187d5ab90eebc"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/events-after.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/events-before.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/large-maps.txt",
+          "bytes": 264540,
+          "sha256": "b38e4bf9cc08d1bb7e360a5f36f2a83fd58ee8250828b3300acc6242099128c9"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/multiple-maps.txt",
+          "bytes": 264303,
+          "sha256": "453c4b2769ca4e44606ade47314b2ceea656400b6171c2eb7d2fce261ce928d7"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/package.txt",
+          "bytes": 3304,
+          "sha256": "ecd04b573efadf12c1f2855c5ba0732375cfda73ee07206f083c2f03421b0915"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/passive-0-maps.txt",
+          "bytes": 264217,
+          "sha256": "65284b5e264cf2a81696a4b8a349413e4fa39b8b0664a9a57348367772dd21a1"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/pid-10001-status.txt",
+          "bytes": 1116,
+          "sha256": "64551366689ec7e36ac6aae7b15338803b01d5d1009b1d52cba94f7c27949d4c"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/pid-10093-status.txt",
+          "bytes": 1116,
+          "sha256": "ab569366c46fe3fca69753ba69fcf8b5f1eb720f63d1afdd7900039a29363d53"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/pid-10220-status.txt",
+          "bytes": 1116,
+          "sha256": "bf12eddae08827920a50b91cf7c1fdc0842cea5d45884820791ee8c06f82c5de"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/pid-10387-status.txt",
+          "bytes": 1116,
+          "sha256": "97f3a2ea5e0bb02ea7791ce700f92b1e1c1e6a6b7000efef10330920dce1e953"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/pid-10506-status.txt",
+          "bytes": 1115,
+          "sha256": "d65b426fc6cce5dea2fa65d8597503ce7467550430693ee53727ebfe5f92163f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/pid-9890-status.txt",
+          "bytes": 1114,
+          "sha256": "43a290f02fe844d580cf4b8b8e928fd4861c3debbb28f409ed328053d2665707"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/results.json",
+          "bytes": 262134,
+          "sha256": "2cf546ba98fa028f1619ce5945198495966130cc86e651a53b7db64db1b7b7e6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-1.json",
+          "bytes": 1107,
+          "sha256": "fff7c910e4d734cd743864954dec7340cfd51cfbfb3560d3c219febe0a851e5c"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-10.json",
+          "bytes": 9369,
+          "sha256": "91b3cddaae9ce00906b0e3a07b35202e4c11bbb4a901d919423986a265480366"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-11.json",
+          "bytes": 1110,
+          "sha256": "54a2e7c458b7bfed6a50ba7375272ea1aef8ca2eb4351dafb7d4fc738fab1982"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-12.json",
+          "bytes": 25396,
+          "sha256": "fd8146d3535d1dba0c1d80cd9274583222bf649d01282d22233ffe8a2cd05bf8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-13.json",
+          "bytes": 9237,
+          "sha256": "e4763b70a75e07c0887841e5acce8291d4dee99ba7c8e537a75ee50ae2c53209"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-14.json",
+          "bytes": 1107,
+          "sha256": "fef9657fcae2a6c088e934b6a16d5f493cce57bbf4576b5d79ae3fcb3928c111"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-15.json",
+          "bytes": 37042,
+          "sha256": "5fd6adc6fd74f7448ded3b0a436f918385354df587d87b8646e458f555a36875"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-16.json",
+          "bytes": 9432,
+          "sha256": "1655f46a1a7612945055e958b21e68c1f90876d06204fef1b1985ab19e557669"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-17.json",
+          "bytes": 1108,
+          "sha256": "a4629bd15e3b935b01da662404124d54273df32cb53d5aafb9a2a0b098505b2a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-18.json",
+          "bytes": 4712,
+          "sha256": "2cffc3490559832dcdd11fe6920944bbffa6ec614f949d400ee500937c156f42"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-19.json",
+          "bytes": 23031,
+          "sha256": "5f6606b98b932049a7ff21520a7b9c9afb011d17a7229f29fcd0dfd4d635cb50"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-2.json",
+          "bytes": 3671,
+          "sha256": "0a7364e0c5997884ea9250790734f241d4de2f85be0c21728103f3114240806f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-20.json",
+          "bytes": 9162,
+          "sha256": "8f6d1c1eb9066bd39a0cde975a8dd5d868de085f7066b2fca915e849275b9cee"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-3.json",
+          "bytes": 9115,
+          "sha256": "55e83a19ecfd77b2162cb655e64a03ab55426faa80f0a2e7e2fff1e14cf99e50"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-4.json",
+          "bytes": 1111,
+          "sha256": "6a5a06c024e8868b25996dddd9e85517d1f180280511d4024726858f8690e8f9"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-5.json",
+          "bytes": 9264,
+          "sha256": "b1122c8bb87b372a489dd1a345ef5460b2877bf9c74d7d4b619dfe5f66b1ef35"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-6.json",
+          "bytes": 3681,
+          "sha256": "e0bb14da22096a47b46b0be51cae9c1db53fc0daed717496d3b2cb5c039b981d"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-7.json",
+          "bytes": 1110,
+          "sha256": "90d52450372bf5ce832bf39522ff893f18cc020e7f407f89968b1e797c096859"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-8.json",
+          "bytes": 3642,
+          "sha256": "7b9e9d9e2bce8f7974179339bd0723acef13ee7ac6a12364cda72cf1650ffe1d"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sample-9.json",
+          "bytes": 10142,
+          "sha256": "cd2b8d0557baef1f337b32abf66f87891f24c5f97721ef585d1616c8c182aa8b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/AndroidManifest.xml",
+          "bytes": 610,
+          "sha256": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/build.py",
+          "bytes": 3001,
+          "sha256": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/check.c",
+          "bytes": 6108,
+          "sha256": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/device_test.py",
+          "bytes": 28809,
+          "sha256": "30b2650bc89a2170ebd5866eb9f2a2aee2368a2dea5147dc90dc245bf32aba3a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/expand_scan.c",
+          "bytes": 22141,
+          "sha256": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/expand_scan.h",
+          "bytes": 1581,
+          "sha256": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/MainActivity.java",
+          "bytes": 9255,
+          "sha256": "b334c67f3909fe9a5828458a4516104e1b0e0777f8609666c3c7f72aa0abc9b5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/ordinary.c",
+          "bytes": 197,
+          "sha256": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/passive.c",
+          "bytes": 598,
+          "sha256": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/payload.c",
+          "bytes": 1521,
+          "sha256": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/ProbeReceiver.java",
+          "bytes": 3540,
+          "sha256": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/workload.c",
+          "bytes": 6448,
+          "sha256": "f624876caad9cc86098e695a3c18b3d3d4dc91d90bba3ff1d16a6ab4e63216c2"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/sources/workload.h",
+          "bytes": 259,
+          "sha256": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/summary.json",
+          "bytes": 19344,
+          "sha256": "bfdc5d70dbfc171351ae0a30ed885be72e74457ffa9c3abe934daf9188d4a141"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/summary.txt",
+          "bytes": 8129,
+          "sha256": "436c989a8210edea554baa2e16b99e2290498d18cbf73a6d8d0654f323f3ba52"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/thermal-after.txt",
+          "bytes": 6470,
+          "sha256": "1dffce37527db00076588b61327b6e3f3399c7c78ab2a00c42402c68a0ffc766"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-a60c80965884/thermal-before.txt",
+          "bytes": 6458,
+          "sha256": "b0ee7fc23cdc1b746f08abd250ad3f6ced188ed6a0ab01bf4440685c2b84e181"
+        }
+      ]
+    },
+    {
+      "path": "test/app_expand_scan/expand-live-2259a4c58522",
+      "flags": {
+        "smoke": true,
+        "extended_enabled": false,
+        "high_churn": true,
+        "growth_control": true,
+        "rounds_override": 20
+      },
+      "device": {
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "debuggable": "0",
+        "selinux": "Enforcing"
+      },
+      "detector_input": "count, pause_ms, enabled, max_queries only",
+      "run_source_and_artifact_sha256": {
+        "check.c": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611",
+        "workload.c": "f624876caad9cc86098e695a3c18b3d3d4dc91d90bba3ff1d16a6ab4e63216c2",
+        "workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64",
+        "MainActivity.java": "b334c67f3909fe9a5828458a4516104e1b0e0777f8609666c3c7f72aa0abc9b5",
+        "ProbeReceiver.java": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635",
+        "AndroidManifest.xml": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326",
+        "build.py": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5",
+        "device_test.py": "30b2650bc89a2170ebd5866eb9f2a2aee2368a2dea5147dc90dc245bf32aba3a",
+        "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "payload.c": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "f3c5385d0562ca6799af8b2c3b84784ce39a4f5fc4a8aa2f91bc2f5b59f4048d",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "libhold.so": "ee7a9744b059d02980a1e69a91f15ede3d9d459576da2fbd5c551842b0b49919",
+        "libpayload2.so": "074379753a10147afd205c3539924571019367a5e0907ed1d5792ba517aa75d0",
+        "libpayload3.so": "f247ccc1ac09157be5ffd0bf1154a239cfc7c202a6f65030c81b7a1055eed1b1",
+        "liblarge.so": "e36e58765327113cd82002feae8e7c4c4739e76cd9856a8b4098380175122d9c",
+        "kclf.kpm": "9a7a5b159e85487c2a5ffd45563b0ad32499bc0f0bab45b0b16bb170252057b5",
+        "expand_scan.c": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a",
+        "expand_scan.h": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7"
+      },
+      "summary": {
+        "run": "expand-live-2259a4c58522",
+        "high_churn": true,
+        "experiment_completed": true,
+        "processes": 3,
+        "real_loads": 1,
+        "enabled_rounds": 80,
+        "scope_complete_steps": 80,
+        "base_matrix": {
+          "steps": 80,
+          "scope_complete": 80
+        },
+        "stable_live_rounds": 20,
+        "positive_stable_live_rounds": 20,
+        "expected_negative_rounds": 60,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 20,
+        "unknown": 0,
+        "ordinary_exclusions": 108,
+        "unreadable_leaf_pages": 0,
+        "unstable": 0,
+        "queries": 70402,
+        "refused_ranges": 315,
+        "control_queries": 315,
+        "successful_mappings": 68369,
+        "budget_hit_steps": 0,
+        "capacity_hit_steps": 0,
+        "omitted_sweep_bytes": 0,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 20,
+            "reservation_in_window": 20,
+            "matching_elf_layout": 20,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "planned_gib": {
+          "count": 80,
+          "min": 495.1536865234375,
+          "median": 495.4105758666992,
+          "p95": 495.4109878540039,
+          "p99": 495.4275817871094,
+          "max": 495.4275817871094
+        },
+        "coverage": {
+          "visible_vma_bytes": {
+            "count": 80,
+            "min": 17727283200,
+            "median": 17745582080.0,
+            "p95": 18020696064,
+            "p99": 18021404672,
+            "max": 18021404672
+          },
+          "excluded_low_gap_bytes": {
+            "count": 80,
+            "min": 65536,
+            "median": 65536.0,
+            "p95": 65536,
+            "p99": 65536,
+            "max": 65536
+          },
+          "excluded_growth_gap_bytes": {
+            "count": 80,
+            "min": 67108864,
+            "median": 67117056.0,
+            "p95": 67149824,
+            "p99": 67149824,
+            "max": 67149824
+          },
+          "pending_bytes": {
+            "count": 80,
+            "min": 0,
+            "median": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        "snapshot_gaps_complete_steps": 0,
+        "completed_scope_gib": {
+          "count": 80,
+          "min": 495.1536865234375,
+          "median": 495.4105758666992,
+          "p95": 495.4109878540039,
+          "p99": 495.4275817871094,
+          "max": 495.4275817871094
+        },
+        "step_timing": {
+          "cpu_us": {
+            "count": 80,
+            "min": 24034,
+            "median": 78645.0,
+            "p95": 112884,
+            "p99": 132807,
+            "max": 132807
+          },
+          "wall_us": {
+            "count": 80,
+            "min": 55263,
+            "median": 132736.5,
+            "p95": 182089,
+            "p99": 219840,
+            "max": 219840
+          },
+          "queries": {
+            "count": 80,
+            "min": 857,
+            "median": 864.0,
+            "p95": 948,
+            "p99": 974,
+            "max": 974
+          },
+          "maps_reads": {
+            "count": 80,
+            "min": 0,
+            "median": 1.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 80,
+            "min": 0,
+            "median": 30277.5,
+            "p95": 116714,
+            "p99": 123981,
+            "max": 123981
+          },
+          "max_mapped_us": {
+            "count": 80,
+            "min": 227,
+            "median": 1751.5,
+            "p95": 4042,
+            "p99": 8544,
+            "max": 8544
+          },
+          "max_query_us": {
+            "count": 80,
+            "min": 521,
+            "median": 2801.0,
+            "p95": 7579,
+            "p99": 9856,
+            "max": 9856
+          }
+        },
+        "base_matrix_timing": {
+          "cpu_us": {
+            "count": 80,
+            "min": 24034,
+            "median": 78645.0,
+            "p95": 112884,
+            "p99": 132807,
+            "max": 132807
+          },
+          "wall_us": {
+            "count": 80,
+            "min": 55263,
+            "median": 132736.5,
+            "p95": 182089,
+            "p99": 219840,
+            "max": 219840
+          },
+          "queries": {
+            "count": 80,
+            "min": 857,
+            "median": 864.0,
+            "p95": 948,
+            "p99": 974,
+            "max": 974
+          },
+          "maps_reads": {
+            "count": 80,
+            "min": 0,
+            "median": 1.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 80,
+            "min": 0,
+            "median": 30277.5,
+            "p95": 116714,
+            "p99": 123981,
+            "max": 123981
+          }
+        },
+        "window_bounds": [
+          [
+            "10000",
+            "8000000000"
+          ]
+        ],
+        "groups": {
+          "no-kpm-off": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 682,
+              "min": 5.455121,
+              "median": 7.1803384999999995,
+              "p95": 9.309289,
+              "p99": 10.697445,
+              "max": 11.739812
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 0.011723441540610592,
+              "median": 0.011723441540610592,
+              "p95": 0.011723441540610592,
+              "p99": 0.011723441540610592,
+              "max": 0.011723441540610592
+            },
+            "high_cycles": 9815,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 892,
+              "min": 5.387316,
+              "median": 7.2855475,
+              "p95": 9.376151,
+              "p99": 10.786028,
+              "max": 14.929383
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 13.777757477368619,
+              "median": 13.777757477368619,
+              "p95": 13.777757477368619,
+              "p99": 13.777757477368619,
+              "max": 13.777757477368619
+            },
+            "high_cycles": 10348,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 20,
+              "min": 32549,
+              "median": 67141.5,
+              "p95": 88129,
+              "p99": 98390,
+              "max": 98390
+            },
+            "wall_us": {
+              "count": 20,
+              "min": 58502,
+              "median": 116627.0,
+              "p95": 143192,
+              "p99": 167740,
+              "max": 167740
+            },
+            "query_us": {
+              "count": 20,
+              "min": 14314,
+              "median": 53456.5,
+              "p95": 90665,
+              "p99": 93067,
+              "max": 93067
+            },
+            "maps_us": {
+              "count": 20,
+              "min": 0,
+              "median": 25497.5,
+              "p95": 94133,
+              "p99": 120093,
+              "max": 120093
+            },
+            "queries": {
+              "count": 20,
+              "min": 861,
+              "median": 863.0,
+              "p95": 865,
+              "p99": 868,
+              "max": 868
+            },
+            "max_mapped_us": {
+              "count": 20,
+              "min": 354,
+              "median": 1314.5,
+              "p95": 3591,
+              "p99": 3969,
+              "max": 3969
+            },
+            "max_query_us": {
+              "count": 20,
+              "min": 521,
+              "median": 2554.5,
+              "p95": 4175,
+              "p99": 4281,
+              "max": 4281
+            },
+            "cached_wall_us": {
+              "count": 3,
+              "min": 60870,
+              "median": 87436,
+              "p95": 106202,
+              "p99": 106202,
+              "max": 106202
+            },
+            "cached_cpu_us": {
+              "count": 3,
+              "min": 35222,
+              "median": 43273,
+              "p95": 60580,
+              "p99": 60580,
+              "max": 60580
+            },
+            "fresh_wall_us": {
+              "count": 17,
+              "min": 58502,
+              "median": 127681,
+              "p95": 167740,
+              "p99": 167740,
+              "max": 167740
+            },
+            "fresh_cpu_us": {
+              "count": 17,
+              "min": 32549,
+              "median": 68886,
+              "p95": 98390,
+              "p99": 98390,
+              "max": 98390
+            },
+            "maps_reads": {
+              "count": 20,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "kpm-only-off": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 682,
+              "min": 5.441244,
+              "median": 7.3627994999999995,
+              "p95": 9.043267,
+              "p99": 10.238723,
+              "max": 13.015995
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 0.010306131182113685,
+              "median": 0.010306131182113685,
+              "p95": 0.010306131182113685,
+              "p99": 0.010306131182113685,
+              "max": 0.010306131182113685
+            },
+            "high_cycles": 8728,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 903,
+              "min": 5.410772,
+              "median": 7.03603,
+              "p95": 9.218058,
+              "p99": 10.202412,
+              "max": 11.528731
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 14.170472538887052,
+              "median": 14.170472538887052,
+              "p95": 14.170472538887052,
+              "p99": 14.170472538887052,
+              "max": 14.170472538887052
+            },
+            "high_cycles": 9839,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 20,
+              "min": 37548,
+              "median": 68554.0,
+              "p95": 104209,
+              "p99": 117428,
+              "max": 117428
+            },
+            "wall_us": {
+              "count": 20,
+              "min": 59717,
+              "median": 120563.5,
+              "p95": 177058,
+              "p99": 184236,
+              "max": 184236
+            },
+            "query_us": {
+              "count": 20,
+              "min": 18853,
+              "median": 61663.0,
+              "p95": 109276,
+              "p99": 111402,
+              "max": 111402
+            },
+            "maps_us": {
+              "count": 20,
+              "min": 0,
+              "median": 19184.5,
+              "p95": 116714,
+              "p99": 118753,
+              "max": 118753
+            },
+            "queries": {
+              "count": 20,
+              "min": 857,
+              "median": 858.0,
+              "p95": 861,
+              "p99": 862,
+              "max": 862
+            },
+            "max_mapped_us": {
+              "count": 20,
+              "min": 227,
+              "median": 1061.0,
+              "p95": 7311,
+              "p99": 7517,
+              "max": 7517
+            },
+            "max_query_us": {
+              "count": 20,
+              "min": 1070,
+              "median": 2722.5,
+              "p95": 9640,
+              "p99": 9828,
+              "max": 9828
+            },
+            "cached_wall_us": {
+              "count": 7,
+              "min": 85766,
+              "median": 90189,
+              "p95": 125643,
+              "p99": 125643,
+              "max": 125643
+            },
+            "cached_cpu_us": {
+              "count": 7,
+              "min": 37548,
+              "median": 50216,
+              "p95": 65987,
+              "p99": 65987,
+              "max": 65987
+            },
+            "fresh_wall_us": {
+              "count": 13,
+              "min": 59717,
+              "median": 134350,
+              "p95": 184236,
+              "p99": 184236,
+              "max": 184236
+            },
+            "fresh_cpu_us": {
+              "count": 13,
+              "min": 37935,
+              "median": 82332,
+              "p95": 117428,
+              "p99": 117428,
+              "max": 117428
+            },
+            "maps_reads": {
+              "count": 20,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "passive-off": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 682,
+              "min": 5.497332,
+              "median": 7.628226,
+              "p95": 9.530155,
+              "p99": 10.439273,
+              "max": 11.148616
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 0.022030434523845663,
+              "median": 0.022030434523845663,
+              "p95": 0.022030434523845663,
+              "p99": 0.022030434523845663,
+              "max": 0.022030434523845663
+            },
+            "high_cycles": 8095,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 1,
+            "frames_ms": {
+              "count": 971,
+              "min": 5.432715,
+              "median": 6.981016,
+              "p95": 9.135889,
+              "p99": 10.015948,
+              "max": 12.074961
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 1,
+              "min": 18.5717972063913,
+              "median": 18.5717972063913,
+              "p95": 18.5717972063913,
+              "p99": 18.5717972063913,
+              "max": 18.5717972063913
+            },
+            "high_cycles": 10121,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 20,
+              "min": 56754,
+              "median": 99938.5,
+              "p95": 124447,
+              "p99": 132807,
+              "max": 132807
+            },
+            "wall_us": {
+              "count": 20,
+              "min": 90365,
+              "median": 159253.5,
+              "p95": 191802,
+              "p99": 219840,
+              "max": 219840
+            },
+            "query_us": {
+              "count": 20,
+              "min": 26612,
+              "median": 53266.5,
+              "p95": 100015,
+              "p99": 128629,
+              "max": 128629
+            },
+            "maps_us": {
+              "count": 20,
+              "min": 20928,
+              "median": 84615.0,
+              "p95": 111231,
+              "p99": 123306,
+              "max": 123306
+            },
+            "queries": {
+              "count": 20,
+              "min": 923,
+              "median": 924.5,
+              "p95": 959,
+              "p99": 974,
+              "max": 974
+            },
+            "max_mapped_us": {
+              "count": 20,
+              "min": 269,
+              "median": 1751.5,
+              "p95": 3169,
+              "p99": 8544,
+              "max": 8544
+            },
+            "max_query_us": {
+              "count": 20,
+              "min": 564,
+              "median": 2615.0,
+              "p95": 9333,
+              "p99": 9856,
+              "max": 9856
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 20,
+              "min": 90365,
+              "median": 159253.5,
+              "p95": 191802,
+              "p99": 219840,
+              "max": 219840
+            },
+            "fresh_cpu_us": {
+              "count": 20,
+              "min": 56754,
+              "median": 99938.5,
+              "p95": 124447,
+              "p99": 132807,
+              "max": 132807
+            },
+            "maps_reads": {
+              "count": 20,
+              "min": 3,
+              "median": 4.0,
+              "p95": 4,
+              "p99": 4,
+              "max": 4
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": -0.036311
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": 0.088583
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -0.423325
+          }
+        ],
+        "total_frames": 5720,
+        "over_deadline_frames": 0,
+        "lost_frame_reports": 0,
+        "enabled_frames": 3674,
+        "enabled_over_deadline_frames": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=2",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "events_baseline_available": true,
+        "growth_control": true,
+        "growth_vmas_at_start": [
+          3,
+          3,
+          3
+        ],
+        "workload": {
+          "business_calls": 6144,
+          "business_errors": 0,
+          "plugin_cycles": 406,
+          "plugin_errors": 0,
+          "churn_cycles": 25191,
+          "churn_errors": 0,
+          "high_cycles": 67151,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "short_lifetimes": [],
+        "extended": [],
+        "operation_retries": [],
+        "error": null,
+        "source_hashes_verified": true,
+        "independent_layout_recheck": [
+          {
+            "label": "passive-0",
+            "rounds": 20,
+            "matched": 20,
+            "outside": 0
+          }
+        ],
+        "raw_verdict_recheck_passed": true
+      },
+      "evidence_files": [
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/app-logcat.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/controller.log",
+          "bytes": 8129,
+          "sha256": "79a3b856003141596e588da90bf111861179f1ea0dbcea4088f12881d13b6e2e"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/dmesg-after.txt",
+          "bytes": 1088238,
+          "sha256": "0a2c7c8d0401616d3dc1d6b79d3223918b3922c96a1e84d8720c5f9945ba108f"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/dmesg-before.txt",
+          "bytes": 1088313,
+          "sha256": "cbb56f50709898292d6b5b1ac01b383aef0a350fbfd0610f16b8f60db9ab08db"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/dmesg-new.txt",
+          "bytes": 61314,
+          "sha256": "bb151691f5355ba5ac10778f0b469da7cb948ee2be27664b0dac1068b20f1e13"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/events-after.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/events-before.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/package.txt",
+          "bytes": 2869,
+          "sha256": "78b2d80e15155e934d147880f3d95abd78abe2585e804a070374dd1a7c693aa6"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/passive-0-maps.txt",
+          "bytes": 265287,
+          "sha256": "ef78b9053a0a6b3a5c26b132b6864fa1556cd007b01d88c6192e3bcb3c71ccb5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/pid-10997-smaps.txt",
+          "bytes": 1967115,
+          "sha256": "10a8dbcae5dea7f44cfd8da9aeea135999f98ecb3d28ba5dce783d99a91c1a94"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/pid-10997-status.txt",
+          "bytes": 1116,
+          "sha256": "95ce161d3b69bd21bfcf482ee1cd0a7d53a16320ccbb634e4f6afc3677c71ba1"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/pid-11136-smaps.txt",
+          "bytes": 1952782,
+          "sha256": "dc8c6eb398efedc497852e467813b9852c7dc572fe71ab5cf29b95cc9fa79134"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/pid-11136-status.txt",
+          "bytes": 1116,
+          "sha256": "8cf41bf36074b92fb2a35b7748bb99ce95cac6c6f1d6136bb208aa9ee0dcaa8b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/pid-11249-smaps.txt",
+          "bytes": 1954173,
+          "sha256": "a9da375998f80ecc97538aaf9eee664be35ef577ef756fd127f21b0f64178e11"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/pid-11249-status.txt",
+          "bytes": 1116,
+          "sha256": "f66944e3077fd010a7879e73578a23bfdc278f2845e35403b08fcf8999e57500"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/results.json",
+          "bytes": 424568,
+          "sha256": "53ef9a3ee2212926df133a15a60b320a19b268c5c9bd1ddf9072d4d9556b3c92"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-1.json",
+          "bytes": 1109,
+          "sha256": "f8ebc535a8a0dc44c6afad6f87e78d2acb72f62d53fbdfa976e21b59ebd0dafd"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-10.json",
+          "bytes": 64971,
+          "sha256": "6685330c853af214a689c07617dfb237d684e976a6ee8d62a5d9b0c24f366471"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-2.json",
+          "bytes": 24053,
+          "sha256": "fb5d4700845b4ba17cb2c7123a2cd17ffdd4b96c3888af4aa406271741f687e8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-3.json",
+          "bytes": 64377,
+          "sha256": "8235052f8ddca0dfc02869f49f33cee082a3e12a9eb19ca9ebaf47ffd077dabb"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-4.json",
+          "bytes": 1111,
+          "sha256": "378329003df8e3d9d09445afdc24b57b5c8ecce9e10e917a32ad511743727eae"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-5.json",
+          "bytes": 64774,
+          "sha256": "1f695aa3f99ff67280259d69316270525cade212e410486895e9b112be13eee4"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-6.json",
+          "bytes": 24049,
+          "sha256": "47da296a0bd4fafddf6b34ee3bea96501feb78393ee62370c1a1cf8b0b0e01eb"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-7.json",
+          "bytes": 1111,
+          "sha256": "1642d53c3af0aa50dd9c53de5c01145a828806f36dcf92b306a8d167958a56cd"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-8.json",
+          "bytes": 24055,
+          "sha256": "32c4944e7d97ed475dc61ea630ef1c724256b4fe1bdaa28bf58ca715b9705351"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sample-9.json",
+          "bytes": 70935,
+          "sha256": "83cb46a492f42ffd730b824816dabe17be62823ead8c8b309767d2a00abedd73"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/AndroidManifest.xml",
+          "bytes": 610,
+          "sha256": "04aa1236bb004581cbe7705fc8016f4657e4a4ccc08fd237b9f8ea9964d56326"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/build.py",
+          "bytes": 3001,
+          "sha256": "9aed4f14954bee97751643f06e8665e0c406f37a99c8816acb548631ab35fda5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/check.c",
+          "bytes": 6108,
+          "sha256": "6b1607d81005f863e7329cf7c0d2df3bd0c62abe812281dbd36a38fa9ebbd611"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/device_test.py",
+          "bytes": 28809,
+          "sha256": "30b2650bc89a2170ebd5866eb9f2a2aee2368a2dea5147dc90dc245bf32aba3a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/expand_scan.c",
+          "bytes": 22141,
+          "sha256": "297bdd8ef7e14a90e09e585179e1ad2f98b73a1dab089faa71bf5bf7a8e0f13a"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/expand_scan.h",
+          "bytes": 1581,
+          "sha256": "f7b1c546f0cd168361d734f867227082fe7e71843ae6f29fa406f735a32550d7"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/MainActivity.java",
+          "bytes": 9255,
+          "sha256": "b334c67f3909fe9a5828458a4516104e1b0e0777f8609666c3c7f72aa0abc9b5"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/ordinary.c",
+          "bytes": 197,
+          "sha256": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/passive.c",
+          "bytes": 598,
+          "sha256": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/payload.c",
+          "bytes": 1521,
+          "sha256": "6c145e9b22b3e21805dfc032f6eba28da414cbb006f253d53d55ba6d36c56118"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/ProbeReceiver.java",
+          "bytes": 3540,
+          "sha256": "0bfa8932e452c25db50229b19dd0188c81795bb5f4ea11f251f318983f70d635"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/workload.c",
+          "bytes": 6448,
+          "sha256": "f624876caad9cc86098e695a3c18b3d3d4dc91d90bba3ff1d16a6ab4e63216c2"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/sources/workload.h",
+          "bytes": 259,
+          "sha256": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/summary.json",
+          "bytes": 17524,
+          "sha256": "d8e25f452165fd7b80f08b3a41420c5910d862ed456b4826cb99d21781ac0596"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/summary.txt",
+          "bytes": 6158,
+          "sha256": "062ecc31f7fcd429316517ff244a0f06ce16b246ebe634e7f6070120cccf103b"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/thermal-after.txt",
+          "bytes": 6473,
+          "sha256": "f1df0dd8208797d8c531eb3a52d72fba0a1a335e917ebc7e147cac697643e13c"
+        },
+        {
+          "path": "test/app_expand_scan/expand-live-2259a4c58522/thermal-before.txt",
+          "bytes": 6459,
+          "sha256": "4e8d47d1bf72d5634e21e7a107f1140ccb5d02087554ba65d6e3245a7010a671"
+        }
+      ]
+    }
+  ]
+}

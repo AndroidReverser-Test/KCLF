@@ -24,7 +24,7 @@ assert re.fullmatch(r'[A-Za-z0-9_@.+-]+',key) and 1<=a.repeat<=100
 run='kclf-memory-'+uuid.uuid4().hex[:12]
 out=ROOT/'build'/run;out.mkdir(parents=True)
 remote='/data/local/tmp/'+run
-log=[];pid=None;loaded=False;passed=False
+log=[];pid=None;loaded=False;passed=False;expand_admit=0
 pte_samples=[]
 def adb(*args,allow=False):
     r=subprocess.run(['adb','-s',a.serial,*map(str,args)],capture_output=True,text=True,errors='replace',timeout=40)
@@ -57,7 +57,11 @@ try:
     adb('shell','chmod','755',remote+'/tls-host')
     kpm('load',remote+'/kclf.kpm');loaded=True
     check('ghost=on' in ctl('probe'),'VMA-less backend required')
-    pid=int(adb('shell',f'nohup env KCLF_TLS_DIR={remote} KCLF_MEMORY_THREADS={a.threads} KCLF_MEMORY_ROUNDS={a.rounds} {remote}/tls-host >{remote}/host.log 2>&1 </dev/null & echo $!'))
+    ready=root("dmesg | grep -a 'ghost ready' | tail -1")
+    log.append('ghost ready: '+ready);print(log[-1],flush=True)
+    expand_admit=1 if 'adjust=1' in ready else 0
+    log.append(f'in-place mremap expansion admission: expand_admit={expand_admit}');print(log[-1],flush=True)
+    pid=int(adb('shell',f'nohup env KCLF_TLS_DIR={remote} KCLF_MEMORY_THREADS={a.threads} KCLF_MEMORY_ROUNDS={a.rounds} KCLF_EXPAND_ADMIT={expand_admit} {remote}/tls-host >{remote}/host.log 2>&1 </dev/null & echo $!'))
     for iteration in range(a.repeat):
         adb('shell','rm','-f',remote+f'/memory-{pid}.txt')
         ctl(f'inject,{pid},{remote}/libmemory.so,manual,wake,unload')
@@ -69,7 +73,7 @@ try:
         else: raise AssertionError('request timed out')
         check('unload=ok' in status,'payload finalized')
         check(adb('shell','cat',remote+f'/memory-{pid}.txt')==f'MEMORY failed=0 threads={a.threads} rounds={a.rounds}',
-              f'round {iteration+1}: non-fixed hint stays at the kernel address, fixed overlap, mremap, neighbor unmap')
+              f'round {iteration+1}: non-fixed hint stays at the kernel address, fixed overlap, mremap, in-place expansion admission, neighbor unmap')
         drain()
         vm=re.search(r'^VmPTE:\s+(\d+)',adb('shell','cat',f'/proc/{pid}/status'),re.M)
         if vm: pte_samples.append(int(vm[1]))
@@ -101,7 +105,8 @@ finally:
         passed=False;raise
     finally:
         (out/'results.json').write_text(json.dumps({'passed':passed,'repeat':a.repeat,
-            'threads':a.threads,'rounds':a.rounds,'vm_pte_kib_after_each_round':pte_samples,
+            'threads':a.threads,'rounds':a.rounds,'expand_admit':expand_admit,
+            'vm_pte_kib_after_each_round':pte_samples,
             'sha256':hashlib.sha256((ROOT/'kclf.kpm').read_bytes()).hexdigest()},indent=2),encoding='utf-8')
         (out/'results.txt').write_text('\n'.join(log),encoding='utf-8')
         print('Evidence:',out)
