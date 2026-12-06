@@ -195,13 +195,13 @@ static int ghost_clear_cb(u64 *pte, unsigned long addr, void *data)
     u64 index = (addr - c->vaddr) / ghost_page(), expected;
     if (addr < c->vaddr || index >= c->installed) return -EFAULT;
     leaf = &c->leaf[index];
-    if (!leaf->pte) return 0;
+    if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE)) return 0;
     expected = leaf->value;
     if (!__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         clear->error = -ESTALE; /* keep RAM on mismatch; never erase foreign PTEs */
         return 0;
     }
-    leaf->pte = 0;
+    __atomic_store_n(&leaf->pte, 0, __ATOMIC_RELEASE);
     if (addr < clear->low) clear->low = addr;
     if (addr + ghost_page() > clear->high) clear->high = addr + ghost_page();
     return 0;
@@ -469,7 +469,7 @@ static int ghost_install_cb(u64 *ptep, unsigned long addr, void *data)
     l = &c->leaf[c->installed];
     if (!__atomic_compare_exchange_n(ptep, &expected, l->value, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
         return -EEXIST;
-    l->pte = ptep;
+    __atomic_store_n(&l->pte, ptep, __ATOMIC_RELEASE);
     c->installed++;
     return 0;
 }
@@ -600,24 +600,43 @@ static int ghost_chunk_index(struct kclf_ghost *g, u64 va)
     }
     return -1;
 }
-static int ghost_span(struct kclf_ghost *g, u64 off, u64 n)
+/* True when every page in [addr,addr+len) is currently installed.  A leaf the
+ * caller's VMA replaced (yield mode) is suspended: its PTE is gone and the
+ * address must be served through the normal user-memory path, not the ghost
+ * alias.  Called under ghost_lock or with the reservation pinned; leaf->pte is
+ * published atomically because the syscall accessors do not hold mmap_lock. */
+static int ghost_live_range(struct kclf_ghost *g, u64 addr, u64 len)
 {
-    u64 size = g->npages * ghost_page(), cursor, end;
+    u64 end, cursor = addr;
     int idx;
-    if (off > size || n > size - off) return -EINVAL;
-    if (!n) return 0;
-    cursor = g->vaddr + off;
-    end = cursor + n;
+    if (!len || addr > ~0ULL - len) return 0;
+    end = addr + len;
+    if (addr < g->vaddr || end > g->vaddr + g->npages * ghost_page()) return 0;
     idx = ghost_chunk_index(g, cursor);
-    if (idx < 0) return -EFAULT;
+    if (idx < 0) return 0;
     while (cursor < end) {
         struct kclf_ghost_chunk *c;
-        if ((u32)idx >= g->nchunk) return -EFAULT;
+        u64 stop, first, last, j;
+        if ((u32)idx >= g->nchunk) return 0;
         c = &g->chunk[idx++];
-        if (cursor < c->vaddr || c->installed != c->npages) return -EFAULT;
-        cursor = c->vaddr + c->npages * ghost_page();
+        if (!c->installed || c->installed != c->npages || cursor < c->vaddr) return 0;
+        stop = c->vaddr + (u64)c->installed * ghost_page();
+        if (cursor >= stop) return 0;
+        if (stop > end) stop = end;
+        first = (cursor - c->vaddr) / ghost_page();
+        last = (stop - 1 - c->vaddr) / ghost_page();
+        for (j = first; j <= last; j++)
+            if (!__atomic_load_n(&c->leaf[j].pte, __ATOMIC_ACQUIRE)) return 0;
+        cursor = stop;
     }
-    return 0;
+    return 1;
+}
+static int ghost_span(struct kclf_ghost *g, u64 off, u64 n)
+{
+    u64 size = g->npages * ghost_page();
+    if (off > size || n > size - off) return -EINVAL;
+    if (!n) return 0;
+    return ghost_live_range(g, g->vaddr + off, n) ? 0 : -EFAULT;
 }
 static long ghost_copy(struct kclf_ghost *g, u64 off, void *buf, unsigned long n, int write)
 {
@@ -678,6 +697,7 @@ static int ghost_find_pin(u64 addr, u64 len, struct kclf_ghost **out)
         if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE) rc = -EAGAIN;
         else if (__atomic_load_n(&g->detached, __ATOMIC_ACQUIRE) || __atomic_load_n(&g->dead, __ATOMIC_ACQUIRE)) rc = -ESRCH;
         else if (addr < g->vaddr || addr + len > end) rc = -EFAULT;
+        else if (!ghost_live_range(g, addr, len)) rc = 0; /* caller owns it */
         else { __atomic_add_fetch(&g->busy, 1, __ATOMIC_ACQUIRE); *out = g; rc = 1; }
         break;
     }
@@ -702,8 +722,9 @@ static int ghost_protect_check(u64 *pte, unsigned long addr, void *data)
     u64 index = (addr - c->vaddr) / ghost_page();
     if (addr < c->vaddr || index >= c->installed) return -EFAULT;
     leaf = &c->leaf[index];
-    if (!leaf->pte || __atomic_load_n(pte, __ATOMIC_ACQUIRE) != leaf->value) return -ESTALE;
-    leaf->pte = pte; /* valid only until we drop mmap_lock */
+    if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(pte, __ATOMIC_ACQUIRE) != leaf->value) return -ESTALE;
+    __atomic_store_n(&leaf->pte, pte, __ATOMIC_RELEASE); /* valid until mmap_lock drops */
     return 0;
 }
 static long ghost_protect_pinned(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
@@ -733,8 +754,9 @@ static long ghost_protect_pinned(struct kclf_ghost *g, u64 off, u64 npages, u32 
             if (stop > end) stop = end;
             for (; va < stop; va += page) {
                 struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
+                u64 *ptep = __atomic_load_n(&l->pte, __ATOMIC_ACQUIRE);
                 l->value = ghost_pte_value(l->value, l->pa, prot);
-                __atomic_store_n(l->pte, l->value, __ATOMIC_RELEASE);
+                if (ptep) __atomic_store_n(ptep, l->value, __ATOMIC_RELEASE);
             }
         }
         ghost_flush(start, npages);

@@ -4,6 +4,14 @@
 
 ## 未发布 / Unreleased
 
+- 放行有效映射并撤销 manual+ghost 的预留叶（第六轮）：冲突的固定请求在
+  `mmap_region()` 入口交给内核；内核真正创建 VMA 后保留调用方映射，撤销该范围内
+  框架拥有的 PTE，`munmap` 后由 `unmap_page_range()` after hook 恢复。内核拒绝
+  时返回自己的错误码，预留不变；暂停叶不再由 ghost 别名服务，syscall 访问回落到
+  正常用户内存路径。没有 `unmap_page_range()` 的内核保持第四轮文件回滚和同步
+  `EEXIST` 回退。普通 App 的范围查询不再得到 `EEXIST`，完整批次零候选；原生夹具
+  8/8 轮通过，3×4×64 分配器回归无告警。未新增 VMA/文件/fd/线程/syscall/hook
+  符号。见[有效映射放行与预留撤销](VMA_LESS_VALID_MAPPING_YIELD.md)。
 - 随机化 manual+ghost 的镜像选址（第五轮）：每个 VMA-less reservation 从
   `[mmap_base, TASK_SIZE)` 中随机取页作为起点，向上 first-fit 能容纳整个
   reservation 的空洞；4 次随机尝试，失败时回落旧地址。范围停在 `mmap_base`

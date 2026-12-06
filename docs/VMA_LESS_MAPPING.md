@@ -1,5 +1,8 @@
 # VMA-less 内存后端
 
+> 第六轮（2026-12-06）更新了最终准入：有效固定映射由内核创建后保留，框架仅
+> 暂停/恢复重叠的预留叶；详见[有效映射放行与预留撤销](VMA_LESS_VALID_MAPPING_YIELD.md)。
+
 本文描述 2026-12-05 优化后的实现。修复依据、产物及测试范围见
 [1.7.1 接续审计](MEMORY_CONTINUATION_1.7.1.md)及
 [1.7.0 内存优化报告](MEMORY_OPTIMIZATION_2026-12-05.md)；旧实现的缺陷保留在
@@ -31,14 +34,15 @@ ghost 注册表和已有 PTE；窗口上方 64 MiB 内有 VMA 时跳过（栈等
 MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。普通 hint
 冲突时保留原始参数、改 hint 后调用原始选址函数；带有效 `MAP_TYPE` 的固定映射
 在 `get_unmapped_area()` 阶段完全不检查，先让 `do_mmap()` 完成自己的
-`NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同）。在
-`mmap_region()` 入口不再预测内核的失败。无普通 VMA 的文件固定请求交给内核
-执行：`mmap_file()` 的拒绝（Binder 所有权、驱动检查、写封印、
-`F_SEAL_FUTURE_WRITE`、RLIMIT 等）返回内核自己的错误码；内核接受时用
-`do_munmap()` 回滚并仍返回 `EEXIST`，被清理的 ghost 叶随即恢复。匿名请求
-保持同步拒绝并复现 `may_expand_vm()` 的 `ENOMEM`。这样普通 App 的固定范围
-探针在 ghost 和空洞上得到相同错误码，见
-[晚期失败去除](VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)。
+`NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同）。
+`mmap_region()` 入口不再预测内核结果：请求与已安装叶冲突时交给内核创建 VMA。
+内核拒绝时返回它自己的错误码并保持预留不变；内核真正创建映射时，调用方保留
+该 VMA，`unmap_page_range()` before hook 先撤销该范围内框架拥有的 PTE，
+after hook 在调用方解除映射后恢复。有效匿名和文件固定映射因此都与普通空洞
+得到相同结果，见[有效映射放行与撤销](VMA_LESS_VALID_MAPPING_YIELD.md)。
+没有可验证 `unmap_page_range()` 的内核保持旧的 deferred-file 回滚模式：
+`VM_MIXEDMAP` 保护失败清理，内核接受时用 `do_munmap()` 回滚并返回 `EEXIST`；
+两种回滚能力都没有时仍同步返回 `EEXIST`。
 无效 `MAP_TYPE` 的非固定请求交给 `do_mmap()` 返回与普通空洞相同的 `EINVAL`；
 无效 `MAP_TYPE` 的固定请求在选址阶段按已安装 span 检查，并按内核优先级返回
 与空洞一致的 `EEXIST`（`MAP_FIXED_NOREPLACE` 且与 VMA 相交）或 `EINVAL`，让
@@ -51,8 +55,8 @@ mremap 的原地扩展和迁移选址也经过这些内核选址接口。
 除 `get_unmapped_area` / `__get_unmapped_area` 外，还检查并保护实际架构选址函数、
 可用的 shmem/THP/hugetlb 回调，避免只 hook 一个可能被 LTO 内联的分发函数。
 `mmap_region`（以及存在时的 `__mmap_region`）和 `copy_vma` 在实际创建/迁移 VMA
-之前再检查一次范围；无普通 VMA 的文件请求在此 defer 给内核，其余冲突仍拒绝。
-这需要针对厂商内核验证调用路径；BTF 原型匹配本身不证明没有额外路径。
+之前再检查一次范围；这与调度顺序和厂商路径有关，需单独核对。BTF 原型匹配
+本身不证明没有额外路径。
 
 ## 分配与访问
 
@@ -70,6 +74,10 @@ chunk 排序后使用二分查找；复制前验证整个跨度，越界或存�
 权限修改和回收也按 chunk 使用同一内核 visitor，能访问 VALID 位清零的 PROT_NONE
 条目，不再逐页调用 KP 的地址翻译 walker。权限修改先完整检查，再写入；回收按实际
 清除的最小/最大 VA 刷新 TLB，即使遍历部分失败，也不会跳过已改动部分的失效。
+被调用方 VMA 暂停的叶（`leaf->pte == 0`）不再通过内核别名服务：syscall 用户
+缓冲区访问回落到正常的 `copy_from_user`/GUP 路径，权限修改回落到 `mprotect`。
+这样调用方在自己的映射上读到的是自己的页，而不是预留 backing；解除映射、恢复
+叶之后别名访问才重新生效。
 
 物理 PFN 来自 `vmalloc_to_pfn`。内核别名 PTE 只用于验证属性和首个 PFN，
 MAIR 必须为普通 write-back 内存。页表 walker 支持的物理地址范围限定为 ≤48 位，

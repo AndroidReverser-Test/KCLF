@@ -7,6 +7,10 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
+| [有效映射放行与预留撤销](VMA_LESS_VALID_MAPPING_YIELD.md) | manual+ghost：内核真正创建 VMA 后保留调用方映射并暂停预留叶，解除后恢复；主动范围搜索零候选 / Valid mapping wins, reservation leaves suspended and restored, zero range-search candidates |
+| [有效映射证据](EVIDENCE_VMA_LESS_VALID_MAPPING_YIELD_20261206.json) | 产物、主机套件、原生夹具、App 范围搜索和分配器回归的哈希与结论 / Artifact, host, native, App and allocator evidence |
+| [随机选址后的主动范围搜索](VMA_LESS_APP_SELF_CHECK_ACTIVE_RANGE.md) | 普通 App 用有效匿名 NOREPLACE 范围查询与二分定位隐藏页，14 次真实加载、396 轮扫描，以及一次高地址分配竞争 |
+| [主动范围搜索证据](EVIDENCE_APP_SELF_CHECK_ACTIVE_RANGE_20261206.json) | 两组正式测试、App 权限、扫描成本、业务负载、清理结果和原始文件校验和 |
 | [1.7.1 接续内存审计](MEMORY_CONTINUATION_1.7.1.md) | PROT_NONE、Android 5.15/BTI、native TLS 修复、最终产物和验证边界 |
 | [1.7.1 证据索引](EVIDENCE_MEMORY_1.7.1.json) | 最终产物、源码和本地验证日志的 SHA-256 |
 | [2026-12-05 内存优化](MEMORY_OPTIMIZATION_2026-12-05.md) | G01–G10 修复、并发故障定位、当前产物及兼容性验证边界 |

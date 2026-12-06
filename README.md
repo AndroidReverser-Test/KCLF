@@ -21,12 +21,17 @@ VMA 的文件固定请求整体交给内核判定：Binder 所有权、驱动检
 第五轮把 manual+ghost 的预留窗口从固定的 `mmap_base` first-fit 改为
 `[mmap_base, TASK_SIZE)` 内的随机起点，再找能容纳整个 reservation 的空洞；
 公开的“linker 上方 64 页窗口”自检在真机 10 个新进程中零候选，普通 `mmap()`
-地址语义和错误码不变。见
+地址语义和错误码不变。第六轮让内核真正创建的有效固定映射保留给调用方：
+`mmap_region()` 不再提前返回 `EEXIST`，成功后只撤销该范围内的预留 PTE，
+`munmap` 后由 `unmap_page_range()` after hook 恢复。普通 App 的主动范围搜索
+在 198 个启用轮次中零候选、0 次冲突；没有 `unmap_page_range()` 的内核保持
+第四轮文件回滚和同步 `EEXIST` 回退。见
 [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)、
 [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md)、
 [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)、
-[第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)与
-[第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md)。
+[第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)、
+[第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md)与
+[第六轮](docs/VMA_LESS_VALID_MAPPING_YIELD.md)。
 
 KCLF 通过内核 `task_work` 借用目标线程，在 EL0 执行 SO 的构造与析构函数。
 默认 `manual` 后端映射并重定位 ELF；可显式选择 `linker` 后端调用目标 bionic loader。

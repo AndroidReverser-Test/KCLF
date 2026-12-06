@@ -22,6 +22,36 @@ static size_t page;
 static unsigned rounds = 64;
 static int backing_fd = -1;
 static int read_fd = -1, write_fd = -1;
+/* One isolated ghost data page per worker.  The probe never reads or writes
+ * these pages while the caller-owned mapping exists, so suspending their PTEs
+ * cannot break the payload's own text or control data.  A successful fixed
+ * mapping over one of them is the yield backend's expected result. */
+#define PROBE_WORKERS 4
+#define PROBE_MAX_PAGE 65536UL
+/* Two probe pages per worker plus a dedicated page for requests that must be
+ * rejected before mmap_region() (a concurrent VMA must not turn EACCES into
+ * EEXIST on the NOREPLACE check). */
+static volatile unsigned char probe_area[(PROBE_WORKERS * 2 + 2) * PROBE_MAX_PAGE]
+    __attribute__((aligned(PROBE_MAX_PAGE), section(".bss.kclfprobe")));
+static int yield_mode;
+static uintptr_t probe_page(unsigned worker)
+{
+    return (uintptr_t)probe_area + (uintptr_t)(2 * worker + 1) * page;
+}
+static uintptr_t rejected_page(void)
+{
+    return (uintptr_t)probe_area + (uintptr_t)(PROBE_WORKERS * 2) * page;
+}
+static void init_probe_pages(void)
+{
+    unsigned i;
+    for (i = 0; i < PROBE_WORKERS; i++)
+        ((volatile unsigned char *)probe_page(i))[0] = (unsigned char)(0x40 + i);
+}
+static int probe_pattern_ok(unsigned worker)
+{
+    return ((volatile unsigned char *)probe_page(worker))[0] == (unsigned char)(0x40 + worker);
+}
 /* Errno produced by a request that do_mmap() rejects before it creates a VMA.
  * The same request must produce the same errno on a ghost leaf: the reservation
  * is invisible to address selection, and the VMA-creation guard is never
@@ -83,10 +113,12 @@ out:
 static int probe_rejected_requests(void)
 {
     int failed = 0;
-    if (fd_probe(code_page, write_fd, PROT_NONE, MAP_PRIVATE, 0) != hole_wo_private) failed++;
-    if (fd_probe(code_page, read_fd, PROT_READ | PROT_WRITE, MAP_SHARED, 0) != hole_shared_write) failed++;
+    /* These requests are rejected by do_mmap() before mmap_region(); using the
+     * isolated data page keeps an unexpected success from replacing text. */
+    if (fd_probe(rejected_page(), write_fd, PROT_NONE, MAP_PRIVATE, 1) != hole_wo_private) failed++;
+    if (fd_probe(rejected_page(), read_fd, PROT_READ | PROT_WRITE, MAP_SHARED, 1) != hole_shared_write) failed++;
     if (hole_shared_validate &&
-        fd_probe(code_page, read_fd, PROT_READ | PROT_WRITE, MAP_SHARED_VALIDATE, 0) != hole_shared_validate)
+        fd_probe(rejected_page(), read_fd, PROT_READ | PROT_WRITE, MAP_SHARED_VALIDATE, 1) != hole_shared_validate)
         failed++;
     return failed;
 }
@@ -103,16 +135,32 @@ static int probe_expand(void)
         p = mmap((void *)at, page, PROT_NONE,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
         if (p == MAP_FAILED) continue;
-        q = mmap((void *)(at + page), page, PROT_NONE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-        if (q == MAP_FAILED) {
-            /* at is an uninstalled pad directly below an installed leaf. */
-            r = mremap(p, page, (size_t)(code_page - at) + page, 0);
-            if (r != MAP_FAILED) return -1; /* do not unmap: it covers the image */
-            if (munmap(p, page)) return -1;
-            return 0;
+        if (at + page != code_page) {
+            /* The next page is still a pad: mapping it is safe and tells us
+             * whether a lower installed leaf is directly above. */
+            q = mmap((void *)(at + page), page, PROT_NONE,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            if (q == MAP_FAILED) {
+                /* at is an uninstalled pad directly below an installed leaf. */
+                r = mremap(p, page, (size_t)(code_page - at) + page, 0);
+                if (r != MAP_FAILED) return -1;
+                if (munmap(p, page)) return -1;
+                return 0;
+            }
+            if (munmap(q, page) || munmap(p, page)) return -1;
+            continue;
         }
-        if (munmap(q, page) || munmap(p, page)) return -1;
+        /* at is the pad directly below the executing text page.  Do not map
+         * the text page: in yield mode that valid request would suspend the
+         * leaf this constructor is executing from.  The in-place expansion
+         * into the installed leaf must still be refused. */
+        r = mremap(p, page, (size_t)(code_page - at) + page, 0);
+        if (r != MAP_FAILED) {
+            (void)munmap(r, 2 * page);
+            return -1;
+        }
+        if (munmap(p, page)) return -1;
+        return 0;
     }
     return 0; /* no pad below an installed leaf in this direction */
 }
@@ -144,28 +192,72 @@ static int probe_uninstalled(void)
     if (p != MAP_FAILED && munmap(p, page)) failed++;
     return failed;
 }
-/* A readable file fixed request would succeed on an ordinary hole.  Final
- * admission lets the kernel create the transient VMA, removes it again and
- * still answers EEXIST; the ghost leaf must be restored and stay executable. */
-static int probe_file_rollback(void)
+/* A readable file fixed request succeeds on an ordinary hole.  With the yield
+ * backend the kernel creates the caller's VMA and the reservation's leaves are
+ * suspended; munmap must reinstate them.  The fallback rollback mode still
+ * answers EEXIST after removing the transient VMA. */
+static int probe_file_mapping(unsigned worker)
 {
+    uintptr_t at = probe_page(worker);
     int failed = 0;
     void *p;
     errno = 0;
-    p = mmap((void *)code_page, page, PROT_READ,
+    p = mmap((void *)at, page, PROT_READ,
              MAP_SHARED | MAP_FIXED_NOREPLACE, read_fd, 0);
-    if (p != MAP_FAILED || errno != EEXIST) failed++;
+    if (yield_mode) {
+        if (p != (void *)at) failed++;
+        else if (munmap(p, page)) failed++;
+    } else if (p != MAP_FAILED || errno != EEXIST) {
+        if (p != MAP_FAILED) munmap(p, page);
+        failed++;
+    }
     errno = 0;
-    p = mmap((void *)code_page, page, PROT_READ,
+    p = mmap((void *)at, page, PROT_READ,
              MAP_PRIVATE | MAP_FIXED_NOREPLACE, read_fd, 0);
-    if (p != MAP_FAILED || errno != EEXIST) failed++;
+    if (yield_mode) {
+        if (p != (void *)at) failed++;
+        else if (munmap(p, page)) failed++;
+    } else if (p != MAP_FAILED || errno != EEXIST) {
+        if (p != MAP_FAILED) munmap(p, page);
+        failed++;
+    }
     /* A shared writable file mapping takes mapping_map_writable() and the
-     * VMA's mapping_allow_writable(); do_munmap() must balance both. */
+     * VMA's mapping_allow_writable(); the normal unmap path must balance both. */
     errno = 0;
-    p = mmap((void *)code_page, page, PROT_READ | PROT_WRITE,
+    p = mmap((void *)at, page, PROT_READ | PROT_WRITE,
              MAP_SHARED | MAP_FIXED_NOREPLACE, backing_fd, 0);
-    if (p != MAP_FAILED || errno != EEXIST) failed++;
+    if (yield_mode) {
+        if (p != (void *)at) failed++;
+        else if (munmap(p, page)) failed++;
+        if (!probe_pattern_ok(worker)) failed++;
+    } else if (p != MAP_FAILED || errno != EEXIST) {
+        if (p != MAP_FAILED) munmap(p, page);
+        failed++;
+    }
     return failed;
+}
+/* A valid fixed mapping over an installed leaf is the discriminator between
+ * the yield backend (the mapping succeeds) and the fallback rollback mode
+ * (EEXIST).  The constructor runs from text, so this touches only the isolated
+ * .bss probe page. */
+static int detect_yield(void)
+{
+    unsigned char vec = 0;
+    void *p;
+    /* A VMA backend exposes the image's .bss page through /proc/self/maps;
+     * mincore succeeds there and ENOMEM means the page is VMA-less. */
+    errno = 0;
+    if (mincore((void *)probe_page(0), page, &vec) == 0 || errno != ENOMEM) return -1;
+    errno = 0;
+    p = mmap((void *)probe_page(0), page, PROT_READ | PROT_WRITE,
+             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (p == (void *)probe_page(0)) {
+        yield_mode = 1;
+        return munmap(p, page) ? -1 : 0;
+    }
+    if (p == MAP_FAILED && errno == EEXIST) return 0;
+    if (p != MAP_FAILED) munmap(p, page);
+    return -1;
 }
 static void *exercise(void *unused)
 {
@@ -201,21 +293,35 @@ static void *exercise(void *unused)
         /* do_mmap()-level rejections must be identical on a ghost leaf and on
          * an ordinary hole; the address-selection guard must not answer first. */
         if (probe_rejected_requests()) failed++;
-        STEP("file-rollback");
-        if (probe_file_rollback()) failed++;
+        STEP("file-mapping");
+        if (probe_file_mapping(worker)) failed++;
         errno=0;
         STEP("noreplace");
-        /* A valid fixed request that would create a VMA is stopped at final
-         * admission.  That residual needs the address and keeps the kernel's
-         * NOREPLACE collision errno. */
-        p=mmap((void *)code_page,page,PROT_READ|PROT_WRITE,
+        /* A valid fixed request owns the address: in yield mode it succeeds
+         * and the reservation is reinstated after munmap; the fallback still
+         * answers EEXIST. */
+        p=mmap((void *)probe_page(worker),page,PROT_READ|PROT_WRITE,
                MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
-        if(p!=MAP_FAILED || errno!=EEXIST) failed++;
+        if (yield_mode) {
+            if(p!=(void *)probe_page(worker)) failed++;
+            else if(munmap(p,page)) failed++;
+            if(!probe_pattern_ok(worker)) failed++;
+        } else if (p!=MAP_FAILED || errno!=EEXIST) {
+            if(p!=MAP_FAILED) munmap(p,page);
+            failed++;
+        }
         errno=0;
         STEP("fixed");
-        p=mmap((void *)code_page,page,PROT_READ|PROT_WRITE,
+        p=mmap((void *)probe_page(worker),page,PROT_READ|PROT_WRITE,
                MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED,-1,0);
-        if(p!=MAP_FAILED || errno!=EEXIST) failed++;
+        if (yield_mode) {
+            if(p!=(void *)probe_page(worker)) failed++;
+            else if(munmap(p,page)) failed++;
+            if(!probe_pattern_ok(worker)) failed++;
+        } else if (p!=MAP_FAILED || errno!=EEXIST) {
+            if(p!=MAP_FAILED) munmap(p,page);
+            failed++;
+        }
         /* An invalid MAP_TYPE over an owned ghost page must look exactly like
          * an ordinary hole: do_mmap() selects the address and then returns
          * EINVAL before any mapping exists. */
@@ -240,6 +346,7 @@ __attribute__((constructor)) static void memory_checks(void)
     if(n<1 || n>4) n=4;
     if(count && atoi(count)>0 && atoi(count)<=64) rounds=(unsigned)atoi(count);
     page=(size_t)sysconf(_SC_PAGESIZE);code_page=(uintptr_t)memory_checks & ~(page-1);
+    init_probe_pages();
     backing_fd=(int)syscall(__NR_memfd_create,"kclf-memory-test",1);
     if(backing_fd<0 || ftruncate(backing_fd,2*page)) failed++;
     {
@@ -261,10 +368,11 @@ __attribute__((constructor)) static void memory_checks(void)
         if(read_fd<0 || write_fd<0) failed++;
     }
     if(calibrate_hole()) { dprintf(2,"hole calibration failed\n"); failed++; }
+    if(detect_yield()) { dprintf(2,"mapping admission detection failed\n"); failed++; }
     if(probe_uninstalled()) { dprintf(2,"uninstalled-page probe failed\n"); failed++; }
     if(probe_expand()) { dprintf(2,"mremap expansion probe failed\n"); failed++; }
     if(sentinel!=0x6b636c666d656d31ULL) failed++;
-    dprintf(2,"constructor threads=%u rounds=%u\n",n,rounds);
+    dprintf(2,"constructor threads=%u rounds=%u yield=%d\n",n,rounds,yield_mode);
     for(unsigned i=0;i<n;i++) {
         if(pthread_create(&threads[created],NULL,exercise,(void *)(uintptr_t)i)) failed++;
         else created++;

@@ -7,24 +7,27 @@
  * Fixed mmap requests are not touched during address selection: they must
  * reach do_mmap()'s own permission/type checks unchanged.
  *
- * The final admission guard does not predict kernel failures any more.  For a
- * conflicting file request that contains no ordinary VMA it lets
- * mmap_region() run so every rejection (file ->mmap permission/ownership/size
- * checks, seals, RLIMIT, allocation) is produced by the kernel itself, exactly
- * as on an empty hole.  A failed file handler runs unmap_region() over the
- * unlived VMA, which zaps the reservation's PTEs; ghost_repair_range()
- * reinstates them while the range is still under the mmap lock.  A request the
- * kernel accepted is immediately removed again with do_munmap() and still
- * answers EEXIST, which is the inherent "would have succeeded on a hole"
- * residual.  Nothing about the reservation is observable during the failing
- * path: no VMA is linked, no page-table entry is left missing, and the error is
- * the kernel's own. */
+ * The final admission guard no longer predicts the kernel's answer.  When a
+ * mapping request conflicts with installed leaves, mmap_region() runs first:
+ * every rejection (type/permission, seals, RLIMIT, allocation, driver checks)
+ * is the kernel's own, and the reservation is not touched on failure.  If the
+ * kernel really creates the VMA, ghost_mmap_after() suspends the reservation's
+ * PTEs inside the mapped range and returns that valid mapping to the caller.
+ * The caller now owns the address exactly as on an ordinary hole, so a large
+ * MAP_FIXED_NOREPLACE query cannot distinguish a reservation from a hole.
+ *
+ * Suspension keeps the backing and leaf metadata: unmap_page_range() clears
+ * the range before the kernel's PTE zap (so a failed file handler never sees a
+ * special PTE on a plain VMA) and the after hook reinstates the leaves once the
+ * caller's VMA is removed.  A zap that keeps the VMA (madvise, truncate) leaves
+ * the address owned by the caller.  Kernels without a verifiable
+ * unmap_page_range() keep the older deferred-file rollback mode below. */
 static int ghost_mm_users_off, ghost_vma_mm_off;
 static int ghost_notifier_ops_off, ghost_tlb_mm_off, ghost_tlb_size, ghost_tlb_old;
 static int (*ghost_do_munmap)(struct mm_struct *, unsigned long, unsigned long, void *);
 static int (*ghost_may_expand_vm)(struct mm_struct *, unsigned long, unsigned long);
 static void *ghost_unmap_hook;
-static int ghost_defer, ghost_unmap_hooked;
+static int ghost_defer, ghost_yield, ghost_unmap_hooked;
 static int ghost_pin(struct kclf_ghost *g);
 static void ghost_put(struct kclf_ghost *g);
 static u64 ghost_notifier_ops[32];
@@ -104,6 +107,11 @@ static int ghost_mm_present(struct mm_struct *mm)
  * only state that belongs to exactly this before/after pair, so a conflicting
  * mmap on another CPU cannot overwrite it. */
 #define GHOST_ADMIT_MAGIC 0x6b636c6661646d74ULL /* "kclfadmt" */
+/* A valid mapping is kept and the reservation's leaves are temporarily
+ * withdrawn.  The rollback mode is the pre-yield deferred-file fallback used
+ * when unmap_page_range() is unavailable; it still answers EEXIST. */
+#define GHOST_ADMIT_YIELD 1
+#define GHOST_ADMIT_ROLLBACK 2
 static int ghost_mmap_type_ok(u64 flags)
 {
     u64 type = flags & GHOST_MAP_TYPE_MASK;
@@ -149,67 +157,73 @@ static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next, i
     ghost_lock_drop(irq);
     return found;
 }
-/* True when a real VMA intersects [start,end).  Used by the address-selection
- * guard to reproduce do_mmap()'s EEXIST priority for an invalid MAP_TYPE, and
- * by admission: a range with an ordinary VMA is not a maps hole and keeps the
- * synchronous refusal. */
+/* True when a real VMA intersects [start,end).  Used by admission and by the
+ * unmap hooks: a range that is still backed by a VMA is owned by the caller,
+ * so a PTE zap inside it must not resurrect the reservation's leaves. */
 static int ghost_vma_overlap(struct mm_struct *mm, u64 start, u64 end)
 {
     struct vm_area_struct *prev = 0;
     struct vm_area_struct *v = kclf_ks.find_vma_prev(mm, start, &prev);
     return v && kclf_vma_start(v) < end;
 }
-/* A failed file ->mmap() makes mmap_region() unmap the freshly allocated but
- * never linked VMA.  That error path zaps every PTE in the requested range,
- * including the reservation's leaves.  The same happens for the explicit
- * rollback of a request the kernel accepted.  Reinstall only the owned leaves
- * whose PTE is zero: a foreign PTE installed by the file handler before it
- * failed is never overwritten, and the page-table window guard keeps the
- * surrounding tables alive until this repair runs. */
-struct ghost_repair {
+/* One walk over the installed extents of a reservation.  `suspend' clears an
+ * owned PTE and marks the leaf as not installed, keeping its backing and value;
+ * `restore' installs the leaf again when the PTE is zero.  Foreign PTEs (a
+ * file handler that installed its own entry before failing, or a caller's
+ * mapping on top of the reservation) are never overwritten.  The caller holds
+ * the mmap lock, so chunks cannot grow or disappear; ghost_pin() additionally
+ * excludes install/protect.  The walk is clamped to installed chunk extents,
+ * so a multi-gigabyte probe range only costs the reservation's own pages. */
+struct ghost_owned {
     struct kclf_ghost_chunk *chunk;
     u64 low, high;
-    u32 changed;
-    int orphan;
+    int suspend;
 };
-static int ghost_repair_cb(u64 *pte, unsigned long addr, void *data)
+static int ghost_owned_cb(u64 *pte, unsigned long addr, void *data)
 {
-    struct ghost_repair *r = data;
-    struct kclf_ghost_chunk *c = r->chunk;
+    struct ghost_owned *o = data;
+    struct kclf_ghost_chunk *c = o->chunk;
     struct kclf_ghost_leaf *leaf;
     u64 index = (addr - c->vaddr) / ghost_page(), expected;
     if (addr < c->vaddr || index >= c->installed) return -EFAULT;
     leaf = &c->leaf[index];
-    if (!leaf->pte) return 0;
-    if (r->orphan) {
+    if (!leaf->value) return 0;
+    if (o->suspend) {
+        if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE)) {
+            /* Already suspended.  Do not touch a foreign PTE that replaced the
+             * leaf while the caller owned this address. */
+            if (__atomic_load_n(pte, __ATOMIC_RELAXED) != leaf->value) return 0;
+        }
         expected = leaf->value;
-        if (!__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-            return 0;
-        leaf->pte = 0;
-    } else {
-        expected = 0;
-        if (!__atomic_compare_exchange_n(pte, &expected, leaf->value, 0, __ATOMIC_RELEASE,
-                                        __ATOMIC_RELAXED))
-            return 0;
-        leaf->pte = pte;
+        if (!__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            if (__atomic_load_n(pte, __ATOMIC_RELAXED) == leaf->value) return 0;
+        } else {
+            if (addr < o->low) o->low = addr;
+            if (addr + ghost_page() > o->high) o->high = addr + ghost_page();
+        }
+        __atomic_store_n(&leaf->pte, 0, __ATOMIC_RELEASE);
+        return 0;
     }
-    if (addr < r->low) r->low = addr;
-    if (addr + ghost_page() > r->high) r->high = addr + ghost_page();
-    r->changed++;
+    expected = 0;
+    if (__atomic_compare_exchange_n(pte, &expected, leaf->value, 0, __ATOMIC_RELEASE,
+                                    __ATOMIC_RELAXED)) {
+        __atomic_store_n(&leaf->pte, pte, __ATOMIC_RELEASE);
+        if (addr < o->low) o->low = addr;
+        if (addr + ghost_page() > o->high) o->high = addr + ghost_page();
+    } else if (expected == leaf->value) {
+        /* bookkeeping only; the leaf is already installed */
+        __atomic_store_n(&leaf->pte, pte, __ATOMIC_RELEASE);
+    }
     return 0;
 }
-/* Repair installed leaves inside [start,end) of the current task's mm.  The
- * caller holds the mmap lock, so the reservation cannot be released or its
- * chunks grown; ghost_pin() additionally excludes install/protect.  The walk
- * is clamped to installed chunk extents, so a multi-gigabyte probe range only
- * costs the reservation's own pages. */
-static int ghost_repair_range(struct mm_struct *mm, u64 start, u64 end, int orphan)
+static int ghost_owned_range(struct mm_struct *mm, u64 start, u64 end,
+                             int suspend, int flush)
 {
     int i, rc = 0;
     u64 low = ~0ULL, high = 0;
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !mm || start >= end) return 0;
     /* exit_mmap() runs after mm_users reaches zero and current->mm is gone;
-     * resurrecting leaves there would only strand page tables. */
+     * resurrecting or suspending leaves there would only strand page tables. */
     if (kclf_task_mm(current) != mm) return 0;
     for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
         struct kclf_ghost *g = &ghosts[i];
@@ -230,22 +244,32 @@ static int ghost_repair_range(struct mm_struct *mm, u64 start, u64 end, int orph
         }
         for (ci = 0; ci < g->nchunk; ci++) {
             struct kclf_ghost_chunk *c = &g->chunk[ci];
-            struct ghost_repair r = {.chunk = c, .low = ~0ULL, .orphan = orphan};
+            struct ghost_owned o = {.chunk = c, .low = ~0ULL, .suspend = suspend};
             u64 lo = c->vaddr, hi = c->vaddr + (u64)c->installed * ghost_page();
             int err;
             if (!c->installed) continue;
             if (lo < start) lo = start;
             if (hi > end) hi = end;
             if (lo >= hi) continue;
-            err = ghost_walk_range(g, lo, (hi - lo) / ghost_page(), ghost_repair_cb, &r);
+            err = ghost_walk_range(g, lo, (hi - lo) / ghost_page(), ghost_owned_cb, &o);
             if (err && !rc) rc = err;
-            if (r.low < low) low = r.low;
-            if (r.high > high) high = r.high;
+            if (o.low < low) low = o.low;
+            if (o.high > high) high = o.high;
         }
         ghost_put(g);
     }
-    if (high) ghost_flush(low, (high - low) / ghost_page());
+    if (flush && high) ghost_flush(low, (high - low) / ghost_page());
     return rc;
+}
+static int ghost_suspend_range(struct mm_struct *mm, u64 start, u64 end, int flush)
+{
+    return ghost_owned_range(mm, start, end, 1, flush);
+}
+/* Reinstall owned leaves whose PTE is zero.  A foreign PTE installed by a file
+ * handler before it failed is never overwritten. */
+static int ghost_restore_range(struct mm_struct *mm, u64 start, u64 end)
+{
+    return ghost_owned_range(mm, start, end, 0, 1);
 }
 /* Address selection must stay invisible for every fixed request do_mmap() can
  * still reject.  The architecture/file selector runs before the kernel's own
@@ -347,27 +371,22 @@ static void ghost_brk_before(hook_fargs5_t *a, void *unused)
 }
 /* Final admission.  do_mmap() has already performed its MAP_FIXED_NOREPLACE,
  * MAP_TYPE, file-permission and file-operation checks, and mmap_region() is
- * about to unmap/create a VMA.  Refusing here with a synthetic error is what
- * makes failures observable: a request that the kernel would reject later
- * (binder ownership, a driver size check, F_SEAL_FUTURE_WRITE, RLIMIT, memory
- * accounting, an allocation failure) answers EEXIST on a reservation but its
- * own error on an ordinary hole.  A normal App can scan maps holes with such
- * a request and locate the reservation without knowing any payload address.
+ * about to unmap/create a VMA.  When the request conflicts with installed
+ * leaves, the kernel alone decides whether a valid mapping is created:
  *
- * A conflicting file request without an ordinary VMA is therefore passed to
- * the kernel, which produces its own answer.  The deferred request's vm_flags
- * carry VM_MIXEDMAP, so the transient VMA neither merges with a neighbour nor
- * makes vm_normal_page() warn when the handler's failure path or the explicit
- * rollback clears the reservation's special PTEs; the admission after-hook
- * reinstates them.  A request the kernel accepted is removed again with
- * do_munmap(); the caller still sees EEXIST, which is the inherent "this
- * request would have succeeded on a hole" residual.
+ *  - success: the caller gets the mapping.  The admission after-hook suspends
+ *    the reservation's own leaves in that range, so the address is genuinely
+ *    the caller's and the result is the same as on an ordinary hole.  The
+ *    leaves are reinstated when the caller's VMA is removed.  A rejected
+ *    request never changes the reservation.
+ *  - failure: every rejection (RLIMIT, accounting, allocation, driver checks)
+ *    is the kernel's own error, exactly as on an ordinary hole.
  *
- * Anonymous requests cannot fail in a file handler, so they keep the
- * synchronous refusal; may_expand_vm() is reproduced because an exhausted
- * RLIMIT_AS/DATA is observable on an ordinary hole.  Ranges that still contain
- * a VMA also keep the refusal: they are not maps holes and the kernel would
- * unmap that VMA before a failing file handler. */
+ * Unmap_page_range() clearing runs before the kernel zap, so a failed file
+ * handler never sees a special PTE on a plain VMA.  Without a verifiable
+ * unmap_page_range() the older deferred-file rollback remains: VM_MIXEDMAP on
+ * the transient VMA makes its cleanup warning-free, and a request the kernel
+ * accepts is removed with do_munmap() and still answers EEXIST. */
 static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
 {
     struct mm_struct *mm;
@@ -380,6 +399,14 @@ static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
     if (!mm) return;
     if (!ghost_conflict(mm, start, start + len, 0, 0)) return;
     no_vma = !ghost_vma_overlap(mm, start, start + len);
+    if (ghost_yield) {
+        a->local.data[0] = (u64)mm;
+        a->local.data[1] = start;
+        a->local.data[2] = len;
+        a->local.data[3] = GHOST_ADMIT_YIELD;
+        a->local.data[7] = GHOST_ADMIT_MAGIC;
+        return;
+    }
     if (ghost_defer && file && no_vma) {
         /* VM_MIXEDMAP prevents a merge with a neighbour and lets the kernel's
          * PTE cleanup treat the reservation's special leaves as mixed pages. */
@@ -387,6 +414,7 @@ static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
         a->local.data[0] = (u64)mm;
         a->local.data[1] = start;
         a->local.data[2] = len;
+        a->local.data[3] = GHOST_ADMIT_ROLLBACK;
         a->local.data[7] = GHOST_ADMIT_MAGIC;
         return;
     }
@@ -404,19 +432,26 @@ static void ghost_mmap_after(hook_fargs6_t *a, void *unused)
 {
     struct mm_struct *mm = (void *)a->local.data[0];
     u64 start = a->local.data[1], len = a->local.data[2], ret = a->ret;
+    int mode = (int)a->local.data[3];
     (void)unused;
     if (a->local.data[7] != GHOST_ADMIT_MAGIC) return;
     a->local.data[7] = 0;
     if (!mm || !len) return;
     if (a->skip_origin) {
-        /* Another hook answered this invocation; nothing was mapped. */
-        (void)ghost_repair_range(mm, start, start + len, 0);
+        /* Another hook answered this invocation; nothing was mapped.  A VMA
+         * that was already there still owns the range, so never resurrect a
+         * suspended leaf underneath it. */
+        if (!ghost_vma_overlap(mm, start, start + len))
+            (void)ghost_restore_range(mm, start, start + len);
         return;
     }
     if (ret >= (u64)-4095) {
         /* A kernel rejection.  If it happened after the fresh VMA was
-         * allocated, the error path already zapped owned leaves. */
-        (void)ghost_repair_range(mm, start, start + len, 0);
+         * allocated, unmap_page_range() has already reinstated the leaves.
+         * A pre-existing VMA can only remain when the request failed before
+         * the unmap step; its leaves were suspended by its own admission. */
+        if (!ghost_vma_overlap(mm, start, start + len))
+            (void)ghost_restore_range(mm, start, start + len);
         return;
     }
     if (!ret || (ret & (ghost_page() - 1)) || ret > ~0UL - len) {
@@ -428,24 +463,51 @@ static void ghost_mmap_after(hook_fargs6_t *a, void *unused)
         a->ret = (u64)(long)-EEXIST;
         return;
     }
-    if (ghost_do_munmap(mm, ret, len, 0)) {
+    if (mode == GHOST_ADMIT_YIELD) {
+        /* The kernel really created the caller's VMA: revoke the reservation's
+         * leaves in that range, keep the mapping and its result. */
+        if (!ghost_suspend_range(mm, ret, ret + len, 1)) return;
+        __atomic_store_n(&ghost_broken, 1, __ATOMIC_RELEASE);
+        kclf_ghost_ok = 0;
+        logke("kclf: ghost revoke failed\n");
+        /* Revocation is a safety requirement.  If it cannot be completed and
+         * rollback is available, fail closed instead of exposing hidden PTEs. */
+        if (ghost_do_munmap && !ghost_do_munmap(mm, ret, len, 0)) {
+            (void)ghost_restore_range(mm, ret, ret + len);
+            a->ret = (u64)(long)-EEXIST;
+        }
+        return;
+    }
+    if (!ghost_do_munmap || ghost_do_munmap(mm, ret, len, 0)) {
         __atomic_store_n(&ghost_broken, 1, __ATOMIC_RELEASE);
         kclf_ghost_ok = 0;
         logke("kclf: ghost rollback failed\n");
         /* Fail closed even when the unmap could not complete: the caller's
          * VMA must not expose the owned leaves. */
-        (void)ghost_repair_range(mm, ret, ret + len, 1);
+        (void)ghost_suspend_range(mm, ret, ret + len, 1);
     } else {
-        (void)ghost_repair_range(mm, ret, ret + len, 0);
+        (void)ghost_restore_range(mm, ret, ret + len);
     }
     a->ret = (u64)(long)-EEXIST;
 }
-/* unmap_page_range() is the shared PTE-clearing step of the failed-file and
- * rollback paths.  Repair there, before the gather's TLB flush, so a thread
- * already executing from a reservation page never observes a missing PTE.
- * MIXEDMAP already makes the clear warning-free; this hook narrows the window.
- * It is optional: ghost_mmap_after() repairs as a fallback and the
- * free_pgd_range window guard keeps the page tables alive either way. */
+/* unmap_page_range() is the shared PTE-clearing step of munmap, mremap and the
+ * kernel's failed-mmap cleanup.  Before the zap, suspend owned leaves so the
+ * special descriptor never reaches vm_normal_page() on a plain VMA.  After the
+ * zap, reinstate them only when the caller's VMA is gone: a madvise/truncate
+ * zap keeps the VMA and therefore keeps the caller's ownership.  Both hooks
+ * run under the mmap lock; the gather that follows flushes the range. */
+static void ghost_unmap_before(hook_fargs5_t *a, void *unused)
+{
+    struct vm_area_struct *vma = (void *)a->arg1;
+    struct mm_struct *mm;
+    u64 start = a->arg2, end = a->arg3;
+    (void)unused;
+    if (!ghost_yield || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) ||
+        !vma || start >= end) return;
+    mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
+    if (!mm || !ghost_conflict(mm, start, end, 0, 0)) return;
+    (void)ghost_suspend_range(mm, start, end, 0);
+}
 static void ghost_unmap_after(hook_fargs5_t *a, void *unused)
 {
     struct vm_area_struct *vma = (void *)a->arg1;
@@ -455,7 +517,8 @@ static void ghost_unmap_after(hook_fargs5_t *a, void *unused)
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !vma || start >= end) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     if (!mm || !ghost_conflict(mm, start, end, 0, 0)) return;
-    (void)ghost_repair_range(mm, start, end, 0);
+    if (ghost_yield && ghost_vma_overlap(mm, start, end)) return;
+    (void)ghost_restore_range(mm, start, end);
 }
 static void ghost_copy_before(hook_fargs5_t *a, void *unused)
 {
@@ -595,7 +658,7 @@ static int ghost_btf_release(const struct kclf_btf *b, int off)
 }
 static void ghost_unhook(void)
 {
-    if (ghost_hooks & 128) hook_unwrap(ghost_unmap_hook, 0, ghost_unmap_after);
+    if (ghost_hooks & 128) hook_unwrap(ghost_unmap_hook, ghost_unmap_before, ghost_unmap_after);
     if (ghost_hooks & 64) hook_unwrap(ghost_copy_hook, ghost_copy_before, 0);
     if (ghost_hooks & 32) hook_unwrap(ghost_mmap_inner_hook, ghost_mmap_before, ghost_mmap_after);
     if (ghost_hooks & 16) hook_unwrap(ghost_mmap_hook, ghost_mmap_before, ghost_mmap_after);
@@ -688,6 +751,7 @@ int kclf_ghost_init(void)
     ghost_unmap_hook = 0;
     ghost_may_expand_vm = 0;
     ghost_defer = 0;
+    ghost_yield = 0;
     ghost_unmap_hooked = 0;
     if (!kclf_btf_ok || !begin || end <= begin || end - begin > 64 * 1024 * 1024 ||
         kclf_btf_open(&b, (void *)begin, end - begin)) return -EOPNOTSUPP;
@@ -712,10 +776,10 @@ int kclf_ghost_init(void)
     release_off = kclf_btf_member_range(&b, "mmu_notifier_ops", "release", 8, 8);
     if (ghost_mm_users_off < 0 || ghost_vma_mm_off < 0 ||
         ghost_notifier_ops_off < 0 || ghost_tlb_mm_off < 0 || release_off < 0) return -EOPNOTSUPP;
-    /* Optional late-failure reconstruction.  do_munmap() lets an accepted
-     * mapping be rolled back; unmap_page_range() closes the PTE gap of the
-     * kernel's own failure cleanup.  Without the former the guard keeps the
-     * synchronous EEXIST answer. */
+    /* Optional capabilities.  unmap_page_range() provides the revoke/restore
+     * pair for a valid mapping (preferred); without it do_munmap() keeps the
+     * older deferred-file rollback.  With neither, the synchronous EEXIST
+     * answer remains. */
     ghost_do_munmap = (void *)kclf_lookup("do_munmap");
     if (ghost_do_munmap && !ghost_btf_func(&b, "do_munmap", "i", 4, munmap))
         ghost_do_munmap = 0;
@@ -810,9 +874,10 @@ int kclf_ghost_init(void)
         ghost_hooks |= 32;
     }
     if (ghost_unmap_hook) {
-        if (hook_wrap(ghost_unmap_hook, 5, 0, ghost_unmap_after, 0)) goto fail;
+        if (hook_wrap(ghost_unmap_hook, 5, ghost_unmap_before, ghost_unmap_after, 0)) goto fail;
         ghost_hooks |= 128;
         ghost_unmap_hooked = 1;
+        ghost_yield = 1;
     }
     if (hook_wrap(ghost_copy_hook, 5, ghost_copy_before, 0, 0)) goto fail;
     ghost_hooks |= 64;
@@ -823,9 +888,9 @@ int kclf_ghost_init(void)
     ghost_reaper_stop = 0;
     kclf_ks.wake_up_process(ghost_reaper);
     kclf_ghost_ok = 1;
-    logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x defer=%d repair=%d\n",
+    logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x defer=%d repair=%d yield=%d\n",
           ghost_shift, ghost_cb_old ? "old" : "new", ghost_tlb_old ? "old" : "new",
-          ghost_notifier_ops_off, ghost_hooks, ghost_defer, ghost_unmap_hooked);
+          ghost_notifier_ops_off, ghost_hooks, ghost_defer, ghost_unmap_hooked, ghost_yield);
     return 0;
 fail:
     ghost_unhook();

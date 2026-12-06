@@ -1,0 +1,1402 @@
+{
+  "date": "2026-12-06",
+  "source_commit": "5de8e0cdae05554a5d979f767cd279d6fb216d9b",
+  "kpm_sha256": "f88067c9cca59078bc7a61007b768d15d2be33363bf559236a65eec9a34d8e4e",
+  "scope": "Ordinary non-debuggable APK finds silent manual+ghost mappings through active anonymous NOREPLACE range probing. Successful requests briefly create VMAs.",
+  "device": {
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "debuggable": "0",
+    "selinux": "Enforcing"
+  },
+  "page_bytes": 4096,
+  "user_limit": "0x8000000000",
+  "app": {
+    "package": "org.codex.vmarangelive",
+    "requested_permissions": [],
+    "debuggable": false,
+    "domain": "untrusted_app",
+    "cap_eff": 0,
+    "seccomp": 2,
+    "tracer_pid": 0
+  },
+  "detector_inputs": "count, pause_ms and enabled. A separate high_churn toggle controls a legitimate concurrent allocation workload. No injected addresses or KPM metadata enter the detector.",
+  "parameters": {
+    "maximum_probe_bytes": 1073741824,
+    "maximum_queries_per_scan": 4096,
+    "query_loop_wall_budget_ms": 300,
+    "maps_cache_ms": 2000,
+    "stack_exclusion_bytes": 67108864,
+    "maximum_candidates": 256
+  },
+  "formal_totals": {
+    "loads": 14,
+    "processes": 28,
+    "scans": 396,
+    "complete_scans": 396,
+    "known_live_scans": 150,
+    "positive_live_scans": 150,
+    "known_negative_scans": 246,
+    "positive_negative_scans": 0,
+    "stable_scans_matching_eight_elf_pages": 114,
+    "transient_scans_in_known_lifetime": 36,
+    "fresh_candidate_verifications": 47,
+    "frames": 19623,
+    "over_deadline_frames": 1,
+    "over_deadline_context": "High-address churn run, no KPM and detector disabled, 60.532627 ms against 16.6 ms deadline",
+    "kernel_alerts": [],
+    "app_crash_or_anr_events": []
+  },
+  "observed_interference": {
+    "run": "range-live-3ab07c4cfc93",
+    "window": "passive-0",
+    "pid": 32116,
+    "high_address_allocation_calls_while_enabled": 84337,
+    "eexist_collisions_while_enabled": 1,
+    "calls_while_disabled": 46670,
+    "eexist_collisions_while_disabled": 0,
+    "interpretation": "One legitimate allocator request collided with a transient probe VMA. The workload recovered on its next iteration. This disproves an unconditional zero-side-effect claim."
+  },
+  "preliminary_run": "build/app-self-check-range-20261206/range-live-6fc605e011a6",
+  "runs": [
+    {
+      "run": "range-live-da25b11f1904",
+      "fixture_sha256": {
+        "check.c": "171768d9010a0d1742a230a83914bf39506c62709014a3dd237ecc77f0b2388c",
+        "workload.c": "7977616746e2523aab9c42bddebaee397f073ff681021e2092d90478105cd20f",
+        "workload.h": "0f5903e63b3383b8f2c9006c71928bca8636bd68ce8ddc5aad03c2bceb1ba740",
+        "MainActivity.java": "9bbd2bb6fdddab09b43138de9b49786bb842b7f51ca349a1d5eed1382a3b5be6",
+        "ProbeReceiver.java": "cb97d1c8b364d128a75d3dbc41f7369c00da436f26f8cff3e16ca8d31f04542c",
+        "AndroidManifest.xml": "14884c67a02ce277ce148c227844cb54a0182537a6a40852513c51f28d539e0a",
+        "build.py": "26cc0873d35abf34dd63900fbb5840f57ba253830685639008e013e4897c729f",
+        "device_test.py": "0ee10a5346973cb0a6affc2b2f07e2bf77f9b1f229e3dfba695839619fe2acd0",
+        "passive.c": "84f0c1815458dd17770fc202f9848912dec4ead53aaa6b52e6e63b12f3b8a2e2",
+        "payload.c": "5951ff6fda8194eceb93f155d8ac9d71bc1b773f14cfb357895e593738bd298b",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "d2ebb8f0225922ea9ae1e8815318b658a7caf2566d4fa8bfed4e8015967918f9",
+        "libpayload.so": "fb761c7bbc7ff4ec107cce38a03bbd61e8afbbceeb318b9e94930fb186d4f766",
+        "libhold.so": "ebc8b7215906f6663ec3a829bb345f06b50451d989aebd88c75dce56b65f172d",
+        "kclf.kpm": "f88067c9cca59078bc7a61007b768d15d2be33363bf559236a65eec9a34d8e4e"
+      },
+      "summary": {
+        "run": "range-live-da25b11f1904",
+        "high_churn": false,
+        "experiment_completed": true,
+        "processes": 14,
+        "real_loads": 7,
+        "enabled_rounds": 198,
+        "complete_rounds": 198,
+        "expected_live_rounds": 75,
+        "positive_live_rounds": 75,
+        "expected_negative_rounds": 123,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 21,
+        "unknown": 0,
+        "ordinary_conflicts": 0,
+        "vanished_or_unreadable": 0,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-1",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-2",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-low-rate",
+            "rounds": 3,
+            "reservation_in_window": 3,
+            "matching_elf_layout": 3,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-foreground",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-background",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-resumed",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "coverage_gib": {
+          "count": 198,
+          "min": 57.603851318359375,
+          "median": 57.603851318359375,
+          "p95": 57.603851318359375,
+          "p99": 57.603851318359375,
+          "max": 57.603851318359375
+        },
+        "groups": {
+          "no-kpm-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1181,
+              "min": 5.475547,
+              "median": 8.401015,
+              "p95": 17.761075,
+              "p99": 18.191486,
+              "max": 18.94641
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 0.020295715301154295,
+              "median": 0.023571971657057357,
+              "p95": 0.03520610780740691,
+              "p99": 0.03520610780740691,
+              "max": 0.03520610780740691
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1208,
+              "min": 5.464187,
+              "median": 8.404295,
+              "p95": 17.744795,
+              "p99": 18.087794,
+              "max": 18.707956
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 1.2983842670034524,
+              "median": 1.6042894962804115,
+              "p95": 2.0231122787126483,
+              "p99": 2.0231122787126483,
+              "max": 2.0231122787126483
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 633,
+              "median": 1357.0,
+              "p95": 26550,
+              "p99": 33458,
+              "max": 33458
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 647,
+              "median": 2080.0,
+              "p95": 38746,
+              "p99": 56229,
+              "max": 56229
+            },
+            "query_us": {
+              "count": 36,
+              "min": 173,
+              "median": 1373.0,
+              "p95": 3599,
+              "p99": 4363,
+              "max": 4363
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 47,
+              "median": 97.0,
+              "p95": 37710,
+              "p99": 54243,
+              "max": 54243
+            },
+            "queries": {
+              "count": 36,
+              "min": 58,
+              "median": 58.0,
+              "p95": 58,
+              "p99": 58,
+              "max": 58
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 5,
+              "median": 159.5,
+              "p95": 637,
+              "p99": 1257,
+              "max": 1257
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 10,
+              "median": 295.0,
+              "p95": 1819,
+              "p99": 1826,
+              "max": 1826
+            },
+            "cached_wall_us": {
+              "count": 27,
+              "min": 647,
+              "median": 1516,
+              "p95": 3753,
+              "p99": 4710,
+              "max": 4710
+            },
+            "cached_cpu_us": {
+              "count": 27,
+              "min": 633,
+              "median": 1300,
+              "p95": 1833,
+              "p99": 1883,
+              "max": 1883
+            },
+            "fresh_wall_us": {
+              "count": 9,
+              "min": 2773,
+              "median": 23742,
+              "p95": 56229,
+              "p99": 56229,
+              "max": 56229
+            }
+          },
+          "kpm-only-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1182,
+              "min": 4.551149,
+              "median": 7.695913,
+              "p95": 9.609992,
+              "p99": 10.462422,
+              "max": 14.719402
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 0.016324292856032756,
+              "median": 0.017655522482481197,
+              "p95": 0.03382849871902612,
+              "p99": 0.03382849871902612,
+              "max": 0.03382849871902612
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1215,
+              "min": 4.131705,
+              "median": 7.585296,
+              "p95": 9.531452,
+              "p99": 10.389159,
+              "max": 11.556992
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 1.5568644531318232,
+              "median": 1.8061045097674908,
+              "p95": 2.2975132547700894,
+              "p99": 2.2975132547700894,
+              "max": 2.2975132547700894
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 973,
+              "median": 1725.0,
+              "p95": 28926,
+              "p99": 32498,
+              "max": 32498
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 1145,
+              "median": 2338.5,
+              "p95": 45013,
+              "p99": 54477,
+              "max": 54477
+            },
+            "query_us": {
+              "count": 36,
+              "min": 323,
+              "median": 1703.0,
+              "p95": 3599,
+              "p99": 4150,
+              "max": 4150
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 57,
+              "median": 122.0,
+              "p95": 41892,
+              "p99": 52852,
+              "max": 52852
+            },
+            "queries": {
+              "count": 36,
+              "min": 58,
+              "median": 58.0,
+              "p95": 58,
+              "p99": 58,
+              "max": 58
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 11,
+              "median": 84.5,
+              "p95": 956,
+              "p99": 1928,
+              "max": 1928
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 24,
+              "median": 231.0,
+              "p95": 1491,
+              "p99": 1939,
+              "max": 1939
+            },
+            "cached_wall_us": {
+              "count": 27,
+              "min": 1145,
+              "median": 2082,
+              "p95": 3758,
+              "p99": 4327,
+              "max": 4327
+            },
+            "cached_cpu_us": {
+              "count": 27,
+              "min": 973,
+              "median": 1544,
+              "p95": 2268,
+              "p99": 2312,
+              "max": 2312
+            },
+            "fresh_wall_us": {
+              "count": 9,
+              "min": 3644,
+              "median": 37070,
+              "p95": 54477,
+              "p99": 54477,
+              "max": 54477
+            }
+          },
+          "passive-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1180,
+              "min": 5.390467,
+              "median": 7.6228735,
+              "p95": 9.640216,
+              "p99": 10.816698,
+              "max": 16.372889
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 0.016478026407221968,
+              "median": 0.0201050097789057,
+              "p95": 0.027976814625007868,
+              "p99": 0.027976814625007868,
+              "max": 0.027976814625007868
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1248,
+              "min": 5.459401,
+              "median": 7.718272,
+              "p95": 9.544503,
+              "p99": 10.442373,
+              "max": 13.136671
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 3.3900748937398264,
+              "median": 3.8728623221921623,
+              "p95": 3.9381977648291913,
+              "p99": 3.9381977648291913,
+              "max": 3.9381977648291913
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 1982,
+              "median": 3062.5,
+              "p95": 80102,
+              "p99": 82677,
+              "max": 82677
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 2002,
+              "median": 4308.5,
+              "p95": 120269,
+              "p99": 129982,
+              "max": 129982
+            },
+            "query_us": {
+              "count": 36,
+              "min": 673,
+              "median": 2656.5,
+              "p95": 11274,
+              "p99": 13973,
+              "max": 13973
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 33,
+              "median": 133.0,
+              "p95": 110283,
+              "p99": 117618,
+              "max": 117618
+            },
+            "queries": {
+              "count": 36,
+              "min": 118,
+              "median": 122.0,
+              "p95": 124,
+              "p99": 124,
+              "max": 124
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 13,
+              "median": 192.0,
+              "p95": 2796,
+              "p99": 2889,
+              "max": 2889
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 23,
+              "median": 314.0,
+              "p95": 3986,
+              "p99": 6372,
+              "max": 6372
+            },
+            "cached_wall_us": {
+              "count": 27,
+              "min": 2002,
+              "median": 3316,
+              "p95": 12864,
+              "p99": 14744,
+              "max": 14744
+            },
+            "cached_cpu_us": {
+              "count": 27,
+              "min": 1982,
+              "median": 2699,
+              "p95": 4945,
+              "p99": 5530,
+              "max": 5530
+            },
+            "fresh_wall_us": {
+              "count": 9,
+              "min": 17663,
+              "median": 59994,
+              "p95": 129982,
+              "p99": 129982,
+              "max": 129982
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": -0.662904
+          },
+          {
+            "label": "kpm-only-1",
+            "delta_ms": -0.196419
+          },
+          {
+            "label": "kpm-only-2",
+            "delta_ms": 0.139534
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": -0.283531
+          },
+          {
+            "label": "no-kpm-1",
+            "delta_ms": -0.16616
+          },
+          {
+            "label": "no-kpm-2",
+            "delta_ms": -0.126518
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -0.718614
+          },
+          {
+            "label": "passive-1",
+            "delta_ms": -0.567866
+          },
+          {
+            "label": "passive-2",
+            "delta_ms": -0.030557
+          }
+        ],
+        "total_frames": 9792,
+        "over_deadline_frames": 0,
+        "lost_frame_reports": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=10",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "workload": {
+          "business_calls": 10809,
+          "business_errors": 0,
+          "plugin_cycles": 715,
+          "plugin_errors": 0,
+          "churn_cycles": 45737,
+          "churn_errors": 0,
+          "high_cycles": 0,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "short_lifetimes": [
+          {
+            "label": "transient-0",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-1",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-2",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          }
+        ]
+      }
+    },
+    {
+      "run": "range-live-3ab07c4cfc93",
+      "fixture_sha256": {
+        "check.c": "c3a4da630dd522ddef0c693b7d3452e219de64a82286bad8eb10e8035ba2e27a",
+        "workload.c": "9683427c5af66ce4e497ebdd79278c06c8ffe271b8843d8252f5ee05b03d3513",
+        "workload.h": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5",
+        "MainActivity.java": "0f8e78f555d665ed07b1ec0471986900b2989a9208176b8e24cfe58155a41025",
+        "ProbeReceiver.java": "cb97d1c8b364d128a75d3dbc41f7369c00da436f26f8cff3e16ca8d31f04542c",
+        "AndroidManifest.xml": "14884c67a02ce277ce148c227844cb54a0182537a6a40852513c51f28d539e0a",
+        "build.py": "26cc0873d35abf34dd63900fbb5840f57ba253830685639008e013e4897c729f",
+        "device_test.py": "4d7ecf3085fb824fdbec1aba3aaee3ae54a5085cab720da5cea041e2ba785034",
+        "passive.c": "84f0c1815458dd17770fc202f9848912dec4ead53aaa6b52e6e63b12f3b8a2e2",
+        "payload.c": "5951ff6fda8194eceb93f155d8ac9d71bc1b773f14cfb357895e593738bd298b",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "1a23dec7e51d7b7ef0025ed4c57f818d9eb796bab0f8ef5cfc256fba0972b8a5",
+        "libpayload.so": "fb761c7bbc7ff4ec107cce38a03bbd61e8afbbceeb318b9e94930fb186d4f766",
+        "libhold.so": "ebc8b7215906f6663ec3a829bb345f06b50451d989aebd88c75dce56b65f172d",
+        "kclf.kpm": "f88067c9cca59078bc7a61007b768d15d2be33363bf559236a65eec9a34d8e4e"
+      },
+      "summary": {
+        "run": "range-live-3ab07c4cfc93",
+        "high_churn": true,
+        "experiment_completed": true,
+        "processes": 14,
+        "real_loads": 7,
+        "enabled_rounds": 198,
+        "complete_rounds": 198,
+        "expected_live_rounds": 75,
+        "positive_live_rounds": 75,
+        "expected_negative_rounds": 123,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 26,
+        "unknown": 0,
+        "ordinary_conflicts": 19,
+        "vanished_or_unreadable": 2,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-1",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-2",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-low-rate",
+            "rounds": 3,
+            "reservation_in_window": 3,
+            "matching_elf_layout": 3,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-foreground",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-background",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-resumed",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "coverage_gib": {
+          "count": 198,
+          "min": 57.60383987426758,
+          "median": 57.60383987426758,
+          "p95": 57.603843688964844,
+          "p99": 57.603843688964844,
+          "max": 57.603843688964844
+        },
+        "groups": {
+          "no-kpm-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1178,
+              "min": 3.247818,
+              "median": 6.6414475,
+              "p95": 9.12759,
+              "p99": 10.711737,
+              "max": 60.532627
+            },
+            "over_deadline": 1,
+            "cpu_percent": {
+              "count": 3,
+              "min": 0.01547437278195199,
+              "median": 0.02096973772533409,
+              "p95": 0.02232242794853504,
+              "p99": 0.02232242794853504,
+              "max": 0.02232242794853504
+            },
+            "high_cycles": 13949,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1207,
+              "min": 5.379015,
+              "median": 6.465841,
+              "p95": 8.79908,
+              "p99": 10.248877,
+              "max": 17.392649
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 1.3201406369426925,
+              "median": 1.412110311820003,
+              "p95": 1.6606642821659132,
+              "p99": 1.6606642821659132,
+              "max": 1.6606642821659132
+            },
+            "high_cycles": 14960,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 418,
+              "median": 1326.5,
+              "p95": 21702,
+              "p99": 23517,
+              "max": 23517
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 421,
+              "median": 1914.0,
+              "p95": 32821,
+              "p99": 38194,
+              "max": 38194
+            },
+            "query_us": {
+              "count": 36,
+              "min": 133,
+              "median": 1234.0,
+              "p95": 2858,
+              "p99": 4478,
+              "max": 4478
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 29,
+              "median": 77.0,
+              "p95": 30018,
+              "p99": 36525,
+              "max": 36525
+            },
+            "queries": {
+              "count": 36,
+              "min": 58,
+              "median": 58.0,
+              "p95": 59,
+              "p99": 59,
+              "max": 59
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 8,
+              "median": 82.5,
+              "p95": 684,
+              "p99": 1060,
+              "max": 1060
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 13,
+              "median": 218.0,
+              "p95": 1109,
+              "p99": 1163,
+              "max": 1163
+            },
+            "cached_wall_us": {
+              "count": 27,
+              "min": 421,
+              "median": 1417,
+              "p95": 2936,
+              "p99": 3560,
+              "max": 3560
+            },
+            "cached_cpu_us": {
+              "count": 27,
+              "min": 418,
+              "median": 1265,
+              "p95": 2047,
+              "p99": 2048,
+              "max": 2048
+            },
+            "fresh_wall_us": {
+              "count": 9,
+              "min": 1662,
+              "median": 28383,
+              "p95": 38194,
+              "p99": 38194,
+              "max": 38194
+            }
+          },
+          "kpm-only-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1184,
+              "min": 3.34163,
+              "median": 7.000862,
+              "p95": 9.447393,
+              "p99": 10.561426,
+              "max": 16.479882
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 0.014428814687085921,
+              "median": 0.016416875583591825,
+              "p95": 0.02554961568292019,
+              "p99": 0.02554961568292019,
+              "max": 0.02554961568292019
+            },
+            "high_cycles": 16663,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1217,
+              "min": 3.495038,
+              "median": 7.374951,
+              "p95": 9.532924,
+              "p99": 10.155606,
+              "max": 11.666072
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 1.7470964623688647,
+              "median": 1.9862530158416218,
+              "p95": 2.0238792312475846,
+              "p99": 2.0238792312475846,
+              "max": 2.0238792312475846
+            },
+            "high_cycles": 16260,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 844,
+              "median": 1906.0,
+              "p95": 24639,
+              "p99": 25498,
+              "max": 25498
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 864,
+              "median": 2756.0,
+              "p95": 38385,
+              "p99": 40561,
+              "max": 40561
+            },
+            "query_us": {
+              "count": 36,
+              "min": 536,
+              "median": 2026.5,
+              "p95": 5239,
+              "p99": 5314,
+              "max": 5314
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 38,
+              "median": 90.5,
+              "p95": 36253,
+              "p99": 36915,
+              "max": 36915
+            },
+            "queries": {
+              "count": 36,
+              "min": 58,
+              "median": 58.0,
+              "p95": 59,
+              "p99": 59,
+              "max": 59
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 19,
+              "median": 237.5,
+              "p95": 2784,
+              "p99": 3143,
+              "max": 3143
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 32,
+              "median": 292.0,
+              "p95": 3161,
+              "p99": 3329,
+              "max": 3329
+            },
+            "cached_wall_us": {
+              "count": 25,
+              "min": 864,
+              "median": 2241,
+              "p95": 5150,
+              "p99": 5436,
+              "max": 5436
+            },
+            "cached_cpu_us": {
+              "count": 25,
+              "min": 844,
+              "median": 1615,
+              "p95": 2192,
+              "p99": 2730,
+              "max": 2730
+            },
+            "fresh_wall_us": {
+              "count": 11,
+              "min": 8174,
+              "median": 32814,
+              "p95": 40561,
+              "p99": 40561,
+              "max": 40561
+            }
+          },
+          "passive-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1183,
+              "min": 3.703781,
+              "median": 7.255523,
+              "p95": 9.371724,
+              "p99": 10.596482,
+              "max": 13.29063
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 0.014935595718953969,
+              "median": 0.027371166528107945,
+              "p95": 0.03016116656643819,
+              "p99": 0.03016116656643819,
+              "max": 0.03016116656643819
+            },
+            "high_cycles": 16058,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1267,
+              "min": 3.556572,
+              "median": 7.238574,
+              "p95": 9.399922,
+              "p99": 10.188154,
+              "max": 14.839815
+            },
+            "over_deadline": 0,
+            "cpu_percent": {
+              "count": 3,
+              "min": 4.042139375647079,
+              "median": 4.359380983335627,
+              "p95": 4.478745271567259,
+              "p99": 4.478745271567259,
+              "max": 4.478745271567259
+            },
+            "high_cycles": 16086,
+            "high_collisions": 1,
+            "cpu_us": {
+              "count": 36,
+              "min": 1914,
+              "median": 4372.5,
+              "p95": 58800,
+              "p99": 61844,
+              "max": 61844
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 1975,
+              "median": 6482.0,
+              "p95": 92960,
+              "p99": 102613,
+              "max": 102613
+            },
+            "query_us": {
+              "count": 36,
+              "min": 773,
+              "median": 3248.0,
+              "p95": 7820,
+              "p99": 16572,
+              "max": 16572
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 47,
+              "median": 122.0,
+              "p95": 84435,
+              "p99": 97068,
+              "max": 97068
+            },
+            "queries": {
+              "count": 36,
+              "min": 118,
+              "median": 119.0,
+              "p95": 121,
+              "p99": 121,
+              "max": 121
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 20,
+              "median": 256.5,
+              "p95": 3121,
+              "p99": 5223,
+              "max": 5223
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 33,
+              "median": 391.5,
+              "p95": 3273,
+              "p99": 5890,
+              "max": 5890
+            },
+            "cached_wall_us": {
+              "count": 24,
+              "min": 1975,
+              "median": 4210.0,
+              "p95": 9689,
+              "p99": 19091,
+              "max": 19091
+            },
+            "cached_cpu_us": {
+              "count": 24,
+              "min": 1914,
+              "median": 3489.0,
+              "p95": 5029,
+              "p99": 6012,
+              "max": 6012
+            },
+            "fresh_wall_us": {
+              "count": 12,
+              "min": 17703,
+              "median": 67887.0,
+              "p95": 102613,
+              "p99": 102613,
+              "max": 102613
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": -0.475148
+          },
+          {
+            "label": "kpm-only-1",
+            "delta_ms": -1.015992
+          },
+          {
+            "label": "kpm-only-2",
+            "delta_ms": -0.020464
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": 0.918957
+          },
+          {
+            "label": "no-kpm-1",
+            "delta_ms": -1.464621
+          },
+          {
+            "label": "no-kpm-2",
+            "delta_ms": -1.058664
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -1.586975
+          },
+          {
+            "label": "passive-1",
+            "delta_ms": 0.121978
+          },
+          {
+            "label": "passive-2",
+            "delta_ms": -0.681999
+          }
+        ],
+        "total_frames": 9831,
+        "over_deadline_frames": 1,
+        "lost_frame_reports": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=10",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "workload": {
+          "business_calls": 10820,
+          "business_errors": 0,
+          "plugin_cycles": 711,
+          "plugin_errors": 0,
+          "churn_cycles": 45229,
+          "churn_errors": 0,
+          "high_cycles": 131007,
+          "high_collisions": 1,
+          "high_errors": 0
+        },
+        "short_lifetimes": [
+          {
+            "label": "transient-0",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-1",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-2",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          }
+        ]
+      }
+    }
+  ],
+  "artifacts_sha256": {
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/results.json": "739c7e21d89a3246176e24eb81c8560eccb460fb4f9aeff4e5a8aa64cf24c092",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/summary.json": "8d5d08ee90f49a16cfdcca75670c9d7be99abd4e80c5e2564ae26876c4d9d86c",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/dmesg-new.txt": "883afce01e6a18b37c515255b5316deecd407bb5fcd06f8feee36efe3dc6c814",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/events-after.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/AndroidManifest.xml": "14884c67a02ce277ce148c227844cb54a0182537a6a40852513c51f28d539e0a",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/build.py": "26cc0873d35abf34dd63900fbb5840f57ba253830685639008e013e4897c729f",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/check.c": "171768d9010a0d1742a230a83914bf39506c62709014a3dd237ecc77f0b2388c",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/device_test.py": "0ee10a5346973cb0a6affc2b2f07e2bf77f9b1f229e3dfba695839619fe2acd0",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/MainActivity.java": "9bbd2bb6fdddab09b43138de9b49786bb842b7f51ca349a1d5eed1382a3b5be6",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/passive.c": "84f0c1815458dd17770fc202f9848912dec4ead53aaa6b52e6e63b12f3b8a2e2",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/payload.c": "5951ff6fda8194eceb93f155d8ac9d71bc1b773f14cfb357895e593738bd298b",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/ProbeReceiver.java": "cb97d1c8b364d128a75d3dbc41f7369c00da436f26f8cff3e16ca8d31f04542c",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/workload.c": "7977616746e2523aab9c42bddebaee397f073ff681021e2092d90478105cd20f",
+    "build/app-self-check-range-20261206/range-live-da25b11f1904/sources/workload.h": "0f5903e63b3383b8f2c9006c71928bca8636bd68ce8ddc5aad03c2bceb1ba740",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/results.json": "832a784ea344a3443e222aec6fc8af52d91854dbd309b324ceaa0928a437c559",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/summary.json": "663c563259e9704f8c6309c791a1436f0757d649b48434ca3901e41a2dcd85f8",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/dmesg-new.txt": "39edb16620361ac65307233f7e736052654ba22bb5bae732b60072aa64c4dc96",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/events-after.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/AndroidManifest.xml": "14884c67a02ce277ce148c227844cb54a0182537a6a40852513c51f28d539e0a",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/build.py": "26cc0873d35abf34dd63900fbb5840f57ba253830685639008e013e4897c729f",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/check.c": "c3a4da630dd522ddef0c693b7d3452e219de64a82286bad8eb10e8035ba2e27a",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/device_test.py": "4d7ecf3085fb824fdbec1aba3aaee3ae54a5085cab720da5cea041e2ba785034",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/MainActivity.java": "0f8e78f555d665ed07b1ec0471986900b2989a9208176b8e24cfe58155a41025",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/passive.c": "84f0c1815458dd17770fc202f9848912dec4ead53aaa6b52e6e63b12f3b8a2e2",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/payload.c": "5951ff6fda8194eceb93f155d8ac9d71bc1b773f14cfb357895e593738bd298b",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/ProbeReceiver.java": "cb97d1c8b364d128a75d3dbc41f7369c00da436f26f8cff3e16ca8d31f04542c",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/workload.c": "9683427c5af66ce4e497ebdd79278c06c8ffe271b8843d8252f5ee05b03d3513",
+    "build/app-self-check-range-20261206/range-live-3ab07c4cfc93/sources/workload.h": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5",
+    "build/app-self-check-range-20261206/AndroidManifest.xml": "14884c67a02ce277ce148c227844cb54a0182537a6a40852513c51f28d539e0a",
+    "build/app-self-check-range-20261206/build.py": "26cc0873d35abf34dd63900fbb5840f57ba253830685639008e013e4897c729f",
+    "build/app-self-check-range-20261206/check.c": "c3a4da630dd522ddef0c693b7d3452e219de64a82286bad8eb10e8035ba2e27a",
+    "build/app-self-check-range-20261206/device_test.py": "4d7ecf3085fb824fdbec1aba3aaee3ae54a5085cab720da5cea041e2ba785034",
+    "build/app-self-check-range-20261206/MainActivity.java": "0f8e78f555d665ed07b1ec0471986900b2989a9208176b8e24cfe58155a41025",
+    "build/app-self-check-range-20261206/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+    "build/app-self-check-range-20261206/passive.c": "84f0c1815458dd17770fc202f9848912dec4ead53aaa6b52e6e63b12f3b8a2e2",
+    "build/app-self-check-range-20261206/payload.c": "5951ff6fda8194eceb93f155d8ac9d71bc1b773f14cfb357895e593738bd298b",
+    "build/app-self-check-range-20261206/ProbeReceiver.java": "cb97d1c8b364d128a75d3dbc41f7369c00da436f26f8cff3e16ca8d31f04542c",
+    "build/app-self-check-range-20261206/summarize.py": "977684953c59705ff14b0214c210da64dc62ef22d723d3bc2ade1091717e73f7",
+    "build/app-self-check-range-20261206/test.apk": "1a23dec7e51d7b7ef0025ed4c57f818d9eb796bab0f8ef5cfc256fba0972b8a5",
+    "build/app-self-check-range-20261206/workload.c": "9683427c5af66ce4e497ebdd79278c06c8ffe271b8843d8252f5ee05b03d3513",
+    "build/app-self-check-range-20261206/workload.h": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5"
+  },
+  "limitations": [
+    "One Pixel 6 / Android 16 / Linux 6.1 device with 4 KiB pages.",
+    "Search covers maps holes above the runtime linker through a calibrated 39-bit task boundary. It skips VMAs and 64 MiB below the process stack.",
+    "The allocator fallback can place pages in a skipped range. These results do not prove full address-space coverage.",
+    "Each successful probe creates and removes a PROT_NONE VMA. The operation has no portable hard time bound and can affect competing fixed-address allocations.",
+    "VMA snapshots can be cached for up to 2 seconds. New candidates and periodic confirmations use fresh maps, but cross-syscall races remain possible.",
+    "Only readable page candidates are reported. Vanished or unreadable conflicts are recorded separately.",
+    "A 300 ms deadline is checked between range probes. A syscall, scheduling delay or maps read can exceed it.",
+    "Reported page samples and repeated scans are correlated within the same injection. The sample counts do not estimate population false-positive or recall rates.",
+    "Transient page candidates are bounded by the payload lifetime and may include framework temporary pages. Their individual ownership was not externally enumerated.",
+    "UI tests use a synthetic workload and exclude the cold first frame."
+  ]
+}

@@ -233,7 +233,7 @@ static void setup(struct mm_struct *m, int page, int old)
     ghost_notifier_ops_off = ghost_tlb_mm_off = 0; ghost_tlb_size = 128;
     ghost_do_munmap = host_do_munmap; ghost_defer = 1;
     ghost_may_expand_vm = host_may_expand; host_expand_fail = 0;
-    ghost_unmap_hook = host_unmap_page_range; ghost_unmap_hooked = 1;
+    ghost_unmap_hook = host_unmap_page_range; ghost_unmap_hooked = 1; ghost_yield = 1;
     ghost_notifier_register = host_register; ghost_notifier_unregister = host_unregister;
     ghost_vmalloc_to_pfn = host_pfn; ghost_free_pgd = host_free_pgd;
     ghost_tlb_gather = host_gather; ghost_tlb_finish = host_finish;
@@ -400,53 +400,122 @@ static void exercise(int page, int old)
     /* Address selection must not observe the reservation: the kernel's own
      * do_mmap() checks run first and may still reject this request. */
     assert(a.ret==g->vaddr && !area_calls);
-    /* The admission hook defers a conflicting file request without an
-     * ordinary VMA to the kernel: every rejection is the kernel's own answer
-     * and a successful request is rolled back to EEXIST. */
+    /* A conflicting request is deferred to the kernel.  A rejected request
+     * leaves the reservation untouched and returns the kernel's own errno; a
+     * request the kernel really accepted keeps the caller's VMA and suspends
+     * the reservation's leaves for its lifetime. */
     {
         hook_fargs6_t m6;
+        hook_fargs5_t u;
+        struct vm_area_struct v = {g->vaddr, g->vaddr + page, &m};
         u64 fake_file = 0x1234;
-        u64 *gp = pgtable_entry(m.pgd, g->vaddr);
+        u64 *gp = host_leaf_pte(m.pgd, g->vaddr);
+        assert(gp && *gp == g->chunk[0].leaf[0].value);
         m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
         m6.local.data[7] = 0xdead; /* stale frame content must be overwritten */
         ghost_mmap_before(&m6, NULL);
         assert(!m6.skip_origin && m6.local.data[7] == GHOST_ADMIT_MAGIC);
+        assert(m6.local.data[3] == GHOST_ADMIT_YIELD);
         assert(m6.local.data[1] == g->vaddr && m6.local.data[2] == (u64)page);
-        assert(m6.arg3 & GHOST_VM_MIXEDMAP);
-        /* A kernel rejection after the fresh VMA's cleanup zap must not lose
-         * the leaf; the PTE is reinstated and the kernel errno preserved. */
-        assert(gp && *gp == g->chunk[0].leaf[0].value);
-        *gp = 0;
+        assert(!(m6.arg3 & GHOST_VM_MIXEDMAP));
+        /* Failed file handler: the kernel's cleanup runs unmap_page_range(),
+         * which suspends before the zap and restores after it.  The leaf
+         * survives and the kernel's errno is preserved. */
+        u = (hook_fargs5_t){.arg1=(u64)&v, .arg2=g->vaddr, .arg3=g->vaddr + page};
+        kclf_mmap_write_lock(&m);
+        ghost_unmap_before(&u, NULL);
+        assert(!*gp && !g->chunk[0].leaf[0].pte);
+        ghost_unmap_after(&u, NULL);
+        assert(*gp == g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte == gp);
+        kclf_mmap_write_unlock(&m);
         m6.ret = (u64)(long)-EINVAL;
         kclf_mmap_write_lock(&m);
         ghost_mmap_after(&m6, NULL);
         kclf_mmap_write_unlock(&m);
         assert((long)m6.ret == -EINVAL && m6.local.data[7] == 0);
-        gp = pgtable_entry(m.pgd, g->vaddr);
-        assert(gp && *gp == g->chunk[0].leaf[0].value);
-        /* A kernel success is removed again through do_munmap() and answers
-         * EEXIST; the leaf survives the rollback's unmap. */
-        *gp = 0;
+        assert(*gp == g->chunk[0].leaf[0].value);
+        /* The kernel really created the VMA: it stays, the leaf is suspended,
+         * and the syscall result is the mapping itself. */
         m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page, .ret=g->vaddr};
         ghost_mmap_before(&m6, NULL);
-        assert(!m6.skip_origin && m6.local.data[7] == GHOST_ADMIT_MAGIC);
-        /* The kernel links the VMA between the before/after hooks. */
-        m.vma[0] = (struct vm_area_struct){g->vaddr, g->vaddr + page, &m}; m.nvma = 1;
+        assert(!m6.skip_origin && m6.local.data[3] == GHOST_ADMIT_YIELD);
+        m.vma[0] = v; m.nvma = 1; /* the kernel links the VMA between the hooks */
+        kclf_mmap_write_lock(&m);
+        ghost_mmap_after(&m6, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert((u64)m6.ret == g->vaddr && m.nvma == 1);
+        assert(!*gp && !g->chunk[0].leaf[0].pte);
+        /* munmap detaches the VMA before unmap_page_range(); the after hook
+         * reinstates the leaves because the caller's ownership ended. */
+        m.nvma = 0;
+        kclf_mmap_write_lock(&m);
+        ghost_unmap_before(&u, NULL); /* already suspended */
+        ghost_unmap_after(&u, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(*gp == g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte == gp);
+        /* A zap that keeps the VMA (madvise, truncate) must not resurrect the
+         * reservation: the caller still owns the address. */
+        m.vma[0] = v; m.nvma = 1;
+        kclf_mmap_write_lock(&m);
+        assert(!ghost_suspend_range(&m, g->vaddr, g->vaddr + page, 1));
+        /* A suspended leaf must not be served through the ghost alias: the
+         * caller's VMA owns the address and the normal user path must run. */
+        assert(!kclf_ghost_access(g->vaddr, dst, 1, 0));
+        assert(!kclf_ghost_protect_range(g->vaddr, page, 1));
+        ghost_unmap_before(&u, NULL);
+        ghost_unmap_after(&u, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(!*gp && !g->chunk[0].leaf[0].pte);
+        m.nvma = 0;
+        kclf_mmap_write_lock(&m);
+        ghost_unmap_after(&u, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(*gp == g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte == gp);
+        assert(kclf_ghost_access(g->vaddr, dst, 1, 0) == 1);
+        assert(kclf_ghost_protect_range(g->vaddr, page, 1) == 1);
+        /* Anonymous requests are decided by the kernel too. */
+        m6 = (hook_fargs6_t){.arg1=g->vaddr, .arg2=page, .ret=g->vaddr};
+        ghost_mmap_before(&m6, NULL);
+        assert(!m6.skip_origin && m6.local.data[3] == GHOST_ADMIT_YIELD);
+        m.vma[0] = v; m.nvma = 1;
+        kclf_mmap_write_lock(&m);
+        ghost_mmap_after(&m6, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert((u64)m6.ret == g->vaddr && m.nvma == 1 && !*gp);
+        m.nvma = 0;
+        kclf_mmap_write_lock(&m);
+        ghost_unmap_after(&u, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(*gp == g->chunk[0].leaf[0].value);
+        /* The old deferred-file mode is kept when unmap_page_range() is not
+         * available: VM_MIXEDMAP protects the failure cleanup and an accepted
+         * request is rolled back to EEXIST. */
+        ghost_yield = 0; ghost_defer = 1;
+        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
+        ghost_mmap_before(&m6, NULL);
+        assert(!m6.skip_origin && m6.local.data[3] == GHOST_ADMIT_ROLLBACK);
+        assert(m6.arg3 & GHOST_VM_MIXEDMAP);
+        *gp = 0;
+        m6.ret = (u64)(long)-EINVAL;
+        kclf_mmap_write_lock(&m);
+        ghost_mmap_after(&m6, NULL);
+        kclf_mmap_write_unlock(&m);
+        assert((long)m6.ret == -EINVAL && *gp == g->chunk[0].leaf[0].value);
+        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page, .ret=g->vaddr};
+        ghost_mmap_before(&m6, NULL);
+        assert(!m6.skip_origin && m6.local.data[3] == GHOST_ADMIT_ROLLBACK);
+        m.vma[0] = v; m.nvma = 1;
         kclf_mmap_write_lock(&m);
         ghost_mmap_after(&m6, NULL);
         kclf_mmap_write_unlock(&m);
         assert((long)m6.ret == -EEXIST && m.nvma == 0);
-        gp = pgtable_entry(m.pgd, g->vaddr);
-        assert(gp && *gp == g->chunk[0].leaf[0].value);
-        /* A range that still contains an ordinary VMA keeps the synchronous
-         * refusal: it is not a maps hole and must not be unmapped first. */
-        m.vma[0] = (struct vm_area_struct){g->vaddr, g->vaddr + page, &m}; m.nvma = 1;
+        assert(*gp == g->chunk[0].leaf[0].value);
+        /* Without either capability the synchronous answer remains, with the
+         * RLIMIT failure still reproduced as ENOMEM. */
+        ghost_yield = 0; ghost_defer = 0;
         m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
         ghost_mmap_before(&m6, NULL);
         assert(m6.skip_origin && (long)m6.ret == -EEXIST && !m6.local.data[7]);
-        m.nvma = 0;
-        /* Anonymous requests do not call a file handler and keep the old
-         * answer; the RLIMIT failure is still reproduced as ENOMEM. */
         m6 = (hook_fargs6_t){.arg1=g->vaddr, .arg2=page};
         ghost_mmap_before(&m6, NULL);
         assert(m6.skip_origin && (long)m6.ret == -EEXIST && !m6.local.data[7]);
@@ -455,23 +524,7 @@ static void exercise(int page, int old)
         ghost_mmap_before(&m6, NULL);
         assert(m6.skip_origin && (long)m6.ret == -ENOMEM);
         host_expand_fail = 0;
-        /* Without the rollback symbols the old synchronous answer is kept. */
-        ghost_defer = 0;
-        m6 = (hook_fargs6_t){.arg0=(u64)&fake_file, .arg1=g->vaddr, .arg2=page};
-        ghost_mmap_before(&m6, NULL);
-        assert(m6.skip_origin && (long)m6.ret == -EEXIST);
-        ghost_defer = 1;
-        /* unmap_page_range() repair runs inside the kernel's cleanup, before
-         * the gather's TLB flush. */
-        *pgtable_entry(m.pgd, g->vaddr) = 0;
-        {
-            struct vm_area_struct v = {g->vaddr, g->vaddr + page, &m};
-            hook_fargs5_t u = {.arg1=(u64)&v, .arg2=g->vaddr, .arg3=g->vaddr+page};
-            kclf_mmap_write_lock(&m);
-            ghost_unmap_after(&u, NULL);
-            kclf_mmap_write_unlock(&m);
-        }
-        assert(pgtable_entry(m.pgd, g->vaddr));
+        ghost_yield = 1; ghost_defer = 1;
     }
     a=(hook_fargs5_t){.arg0=0x1234,.arg1=g->vaddr,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(a.local.data[7]==GHOST_ADMIT_MAGIC);

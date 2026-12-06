@@ -1,0 +1,99 @@
+{
+  "title": "manual + ghost valid-mapping yield and reservation revocation",
+  "date": "2026-12-06",
+  "scope": "manual backend with ghost=on; linker backend and visible-VMA fallback unchanged",
+  "base_commit": "5de8e0c",
+  "version": "1.7.1",
+  "kpm": {
+    "path": "kclf.kpm",
+    "size": 268240,
+    "sha256": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+    "ready_log": "kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1 yield=1"
+  },
+  "host": {
+    "command": "python3 test/run_host_tests.py",
+    "suites": 23,
+    "result": "pass",
+    "highlights": [
+      "yield admission defers anonymous and file fixed requests",
+      "a successful request keeps the VMA and suspends owned leaves",
+      "unmap_page_range before/after hooks restore the leaves",
+      "a VMA-preserving zap (madvise/truncate) does not restore them",
+      "suspended leaves fall back from the ghost alias to normal user access",
+      "old deferred-file rollback and synchronous EEXIST fallbacks pass",
+      "4K/16K/64K pages, old/new callback and gather, seven BTF MM profiles"
+    ]
+  },
+  "device": {
+    "model": "Pixel 6",
+    "android": "16 / API 36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "arch": "arm64",
+    "page_size": 4096,
+    "selinux": "Enforcing",
+    "boot_id": "710561e6-80fd-41ef-94b9-0a2e70a6478b",
+    "kpatch": "/data/local/tmp/kpatch"
+  },
+  "native_yield_fixture": {
+    "source": "build/ghost-yield-20261206/yield_probe.c",
+    "rounds": 8,
+    "failed": 0,
+    "checks": {
+      "map_noreplace": "success at the requested address",
+      "mapped_in_maps": "ordinary caller VMA is visible",
+      "mincore_not_resident": "no hidden PTE under the caller VMA",
+      "vma_user_data": "write(2) reads the caller's 0x77 page, not the reservation's 0x5a",
+      "munmap": "success",
+      "hidden_after_munmap": "pipe write from the address succeeds again",
+      "pattern_after_munmap": "direct read returns the reservation's 0x5a",
+      "map_range": "3-page NOREPLACE range succeeds",
+      "map_fixed": "MAP_FIXED succeeds",
+      "invalid_type": "EINVAL, reservation untouched"
+    },
+    "result": "YIELD failed=0 rounds=8",
+    "raw_result": "build/ghost-yield-20261206/yield-final-20072-result.txt"
+  },
+  "app_active_range": {
+    "fixture": "org.codex.vmarangelive",
+    "run": "yield-live-de5be278f428",
+    "method": "<=1 GiB anonymous PROT_NONE NOREPLACE range queries plus bisection; detector input count/pause/enabled only",
+    "enabled_rounds": 198,
+    "candidate_rounds": 0,
+    "unknown": 0,
+    "queries": 11484,
+    "successful_mappings": 11484,
+    "conflicts": 0,
+    "ordinary_conflicts": 0,
+    "ground_truth_rounds": 57,
+    "reservation_in_window": 57,
+    "kernel_alerts": [],
+    "note": "every enabled round completed; all 11,484 range queries succeeded and none conflicted; the resident image lies inside every one of the 57 ground-truth rounds"
+  },
+  "allocator_regression": {
+    "run": "kclf-memory-e61e840fa758",
+    "repeat": 3,
+    "threads": 4,
+    "rounds": 64,
+    "failed": 0,
+    "vm_pte_kib": [96, 96, 96],
+    "kernel_alerts": [],
+    "note": "hint relocation, fixed overlap, mremap, neighbor unmap, invalid type, valid file/anon fixed mappings, suspend/restore"
+  },
+  "cleanup": {
+    "ghost_bytes": 0,
+    "ghost_busy": 0,
+    "quiesce": "idle",
+    "kpm_unloaded": true,
+    "test_package_removed": true,
+    "boot_id_unchanged": true,
+    "selinux_unchanged": true,
+    "remote_directories_removed": true
+  },
+  "sha256": {
+    "kclf_ghost_mm.h": "de42873c4388632c550a049d4d31a1b77434b2d3ad4ccec055246be5a28d98d6",
+    "kclf_ghost.c": "5ba23e87dceaff96f43751a04ea87db2977f65c52fd6e90cc7281cf46a74dbbb",
+    "test/test_ghost.c": "c9cc1deacbe06402c7b48d2640868716294842b40655468e00406cb0aa8b1d17",
+    "test/memory_payload.c": "9ca96866976c05debd5852e85e44816a981fad2be858f20de57ae23928aa7c2b",
+    "build/ghost-yield-20261206/yield_probe.c": "f00d160bf94b6a75eb8b10b2b9d7cd180efb9bfe7539c1f6d218218e5352a189"
+  }
+}
