@@ -1,0 +1,119 @@
+{
+  "title": "manual + ghost copy_vma admission and non-fixed remap locator removal",
+  "date": "2026-12-06",
+  "scope": "manual backend with ghost=on and verified unmap_page_range() (yield=1) plus do_munmap() (defer=1); kernels without either capability keep the whole-window copy_vma refusal, and the linker backend / visible-VMA fallback are unchanged",
+  "base_commit": "5976a07",
+  "version": "1.7.1",
+  "kpm": {
+    "path": "kclf.kpm",
+    "size": 270864,
+    "sha256": "9a7a5b159e85487c2a5ffd45563b0ad32499bc0f0bab45b0b16bb170252057b5",
+    "ready_log": "kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1 yield=1"
+  },
+  "host": {
+    "command": "make test",
+    "suites": 23,
+    "result": "pass",
+    "highlights": [
+      "yield mode records a conflicting copy_vma destination and leaves skip_origin clear; copy_vma() failure changes no leaf",
+      "the after hook suspends owned leaves after the kernel created the destination VMA, before move_page_tables(); munmap/restore reinstates them",
+      "a destination that only touches uninstalled padding produces no admission record",
+      "without the yield capability or without do_munmap() the same destination keeps the whole-window refusal",
+      "a destination overlapping a MUTATING reservation is refused, ghost_suspend_admitted() returns -EAGAIN and the empty-table release leaves its installed leaves untouched",
+      "a complete PMD destination releases its emptied leaf table; a complete PUD destination also releases the empty PMD table, through the per-reservation pass token and floor/ceiling equal to the span",
+      "restored leaves are readable again after the empty tables are reallocated on unmap",
+      "4K/16K/64K pages, old/new callback and gather, seven BTF MM profiles, hook-install failure rollback"
+    ]
+  },
+  "device": {
+    "model": "Pixel 6",
+    "android": "16 / API 36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "arch": "arm64",
+    "page_size": 4096,
+    "selinux": "Enforcing",
+    "boot_id": "accd9c6c-05e0-4227-a637-4569533a9164",
+    "kpatch": "/data/local/tmp/kpatch"
+  },
+  "allocator_regression": {
+    "run": "build/kclf-memory-a03b71284e2f",
+    "command": "test/device_memory.py --serial <serial> --clang <NDK>/clang --repeat 3 --threads 4 --rounds 64",
+    "repeat": 3,
+    "threads": 4,
+    "rounds": 64,
+    "failed": 0,
+    "vm_pte_kib": [92, 92, 92],
+    "kernel_alerts": [],
+    "checks": {
+      "non_fixed_remap_hint": "MAYMOVE|DONTUNMAP on an unpopulated source with a hint over an installed ghost leaf is created at that address, exactly like the same hint on a hole",
+      "remap_munmap_restore": "the caller's VMA owns the address; munmap() reinstates the hidden leaf and its data is readable again",
+      "fixed_shared_remap": "a shared-source MREMAP_FIXED destination over an installed leaf is admitted and reinstated; the private-source internal-selector refusal is unchanged",
+      "existing_matrix": "non-fixed mmap hint, fixed overlap, in-place expansion refusal, grows/moves, neighbor unmap, do_mmap()-level EACCES parity and invalid MAP_TYPE EINVAL still pass",
+      "cleanup": "ghost_bytes=0 ghost_busy=0 after every round; no new kernel warning; boot ID and SELinux unchanged"
+    }
+  },
+  "app_remap_scan_zero": {
+    "fixture": "org.codex.vmaremaplive",
+    "run": "test/app_remap_scan/remap-live-b3f0e86c38a6",
+    "command": "test/app_remap_scan/device_test.py --serial <serial> --zero",
+    "controller_sha256": "d3df6048ef74910f44331b25669005c8622daadf22260a0e5346e2e5b0dd6e0d",
+    "scanner_sha256": "a111a63c0de9a394b95bfd053f19d915e5f3732623465fd385addeec6ef7ccc6",
+    "detector_input": "sample count, interval, enabled flag and query budget only; no address, module name or ELF layout",
+    "windows": 37,
+    "scanned_rounds": 171,
+    "complete_rounds": 171,
+    "candidate_pages": 0,
+    "candidate_rounds": 0,
+    "queries": 146624,
+    "refused_ranges": 0,
+    "control_queries": 0,
+    "redirected_queries": 366,
+    "unknown": 0,
+    "omitted_bytes": 0,
+    "capacity_hit_steps": 0,
+    "budget_hit_steps": 0,
+    "labelled_resident_rounds": 57,
+    "reservation_in_window": 57,
+    "matching_elf_layout": 0,
+    "pages_outside_reservation": 0,
+    "lifecycle": "foreground/background/resumed 6+6+6 completed rounds and restart 6 completed rounds, all zero candidates",
+    "controls": "no-KPM, KPM-only, released and restart windows all zero candidates",
+    "kernel_alerts": [],
+    "cleanup": {
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true,
+      "quiesce": "idle"
+    },
+    "experiment_completed": true
+  },
+  "positive_baseline_round7": {
+    "run": "test/app_remap_scan/remap-live-2ff2391fbce7",
+    "scanned_rounds": 233,
+    "positive_live_rounds": 75,
+    "refused_ranges": 9613,
+    "control_queries": 9613,
+    "queries": 197959,
+    "note": "same fixture and scanner against the previous KPM (sha256 d67157c9...); the ENOMEM locator is what round eight removes"
+  },
+  "sources": {
+    "kclf_ghost.c": "473f6faf998254ff96f8b0596595a6c7695a936677f563a9c75194fe7898a0b0",
+    "kclf_ghost_mm.h": "2e82af5f714bb9123958bbce4f360906e615104d76f9d028d0091622dde55582",
+    "test/test_ghost.c": "400100024ed0f858a7678c2251eef494bbd3e9027a18604a9e734ca47b401037",
+    "test/memory_payload.c": "52f20955b5ccfeb0dc0d9567405cc2a4e9ded9b48a09dd9a7f2d98ae8cef0de8",
+    "test/device_memory.py": "fbb28c196e3bd88b2325d466efff4de88cdb07bd25c62bae933a5f065829bec5",
+    "test/app_remap_scan/device_test.py": "d3df6048ef74910f44331b25669005c8622daadf22260a0e5346e2e5b0dd6e0d",
+    "docs/VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md": "ea58d681a9bc0aab4ecd2a242d2bf21fa07444c709cd4a7752cb304a3d050f05"
+  },
+  "limits": [
+    "4 KiB Pixel 6 / Linux 6.1.134 device only; 16K/64K are host-model results",
+    "no-yield or no-do_munmap kernels keep the whole-window copy_vma refusal and its residual ENOMEM locator",
+    "an overlapping reservation that is being installed or retired is refused for that short window; no other installed table is released",
+    "private-source fixed/expansion requests still use the internal fail-closed selector (known-address path only)",
+    "a caller mapping over the reservation suspends the pages it covers for its lifetime; a thread executing there faults",
+    "empty-table release trusts the kernel invariant that a VMA-free destination range has no valid PTE other than the framework's suspended leaves; a foreign non-empty PTE at a walked leaf aborts admission"
+  ]
+}

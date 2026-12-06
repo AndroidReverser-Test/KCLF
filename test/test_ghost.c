@@ -369,15 +369,30 @@ static void exercise(int page, int old)
     assert(!kclf_ghost_install(g,0,4,3));
     assert(ghost_conflict(&m,g->vaddr,g->vaddr+page,NULL,0)==1);
     assert(ghost_conflict(&m,g->vaddr,g->vaddr+page,NULL,1)==1);
+    /* With yield, a non-fixed hint is kernel-decided: address selection must
+     * return the hint untouched, exactly as it would on a hole.  Moving it
+     * past the window is the address-free signal this round removes. */
     for (unsigned abi=5;abi<=6;abi++) {
         area_flags=GHOST_MAP_PRIVATE; area_calls=0;
         hook_fargs6_t hint={.ret=g->vaddr,.arg0=0x1234,.arg1=g->vaddr,.arg2=page,
             .arg3=17,.arg4=GHOST_MAP_PRIVATE,.arg5=0xabcdef,
             .origin=abi==6?(void *)host_area_new:(void *)host_area_old};
         ghost_area_after(&hint,(void *)(unsigned long)abi);
-        assert(hint.ret==g->vaddr+4*page); /* ordinary hint relocates, all ABI arguments survive */
-        assert(area_calls);
+        assert(hint.ret==g->vaddr && !area_calls);
     }
+    /* Without the unmap hook there is no safe way to withdraw and restore a
+     * caller VMA's leaves; the fallback keeps the whole-window avoidance and
+     * all ABI arguments survive the retry. */
+    ghost_yield=0;
+    for (unsigned abi=5;abi<=6;abi++) {
+        area_flags=GHOST_MAP_PRIVATE; area_calls=0;
+        hook_fargs6_t hint={.ret=g->vaddr,.arg0=0x1234,.arg1=g->vaddr,.arg2=page,
+            .arg3=17,.arg4=GHOST_MAP_PRIVATE,.arg5=0xabcdef,
+            .origin=abi==6?(void *)host_area_new:(void *)host_area_old};
+        ghost_area_after(&hint,(void *)(unsigned long)abi);
+        assert(hint.ret==g->vaddr+4*page && area_calls==1);
+    }
+    ghost_yield=1;
     area_flags=0; area_calls=0;
     hook_fargs5_t a={.ret=g->vaddr,.arg2=page,.arg4=GHOST_MAP_FIXED_NOREPLACE};
     ghost_area_after(&a,NULL);
@@ -547,12 +562,23 @@ static void exercise(int page, int old)
     ghost_area_after(&a,NULL); assert((long)a.ret==-EINVAL && !area_calls);
     a=(hook_fargs5_t){.arg0=0x1234,.arg1=h->vaddr+page,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin && a.local.data[7]==GHOST_ADMIT_MAGIC);
-    /* A non-fixed hint still sees the whole reservation: the kernel must not
-     * place an ordinary VMA between owned leaves. */
+    /* A non-fixed hint is not moved in yield mode, even when it points at an
+     * uninstalled gap: the whole reservation is no longer a visible obstacle.
+     * The kernel's selected address is admitted by ghost_mmap_before(). */
+    area_flags=GHOST_MAP_PRIVATE; area_calls=0;
+    a=(hook_fargs5_t){.ret=h->vaddr+6*page,.arg0=0x1234,.arg1=h->vaddr+6*page,
+        .arg2=page,.arg3=17,.arg4=GHOST_MAP_PRIVATE,.origin=(void *)host_area_old};
+    ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+6*page && !area_calls);
+    a=(hook_fargs5_t){.ret=h->vaddr+page,.arg0=0x1234,.arg1=h->vaddr+page,
+        .arg2=page,.arg3=17,.arg4=GHOST_MAP_PRIVATE,.origin=(void *)host_area_old};
+    ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+page && !area_calls);
+    /* The fallback still protects the whole window. */
+    ghost_yield=0;
     area_flags=GHOST_MAP_PRIVATE; area_calls=0;
     a=(hook_fargs5_t){.ret=h->vaddr+6*page,.arg0=0x1234,.arg1=h->vaddr+6*page,
         .arg2=page,.arg3=17,.arg4=GHOST_MAP_PRIVATE,.origin=(void *)host_area_old};
     ghost_area_after(&a,NULL); assert(a.ret==h->vaddr+8*page && area_calls);
+    ghost_yield=1;
     a=(hook_fargs5_t){.arg1=h->vaddr+6*page,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
     a=(hook_fargs5_t){.arg0=0x1234,.arg1=h->vaddr+page,.arg2=page};
@@ -562,9 +588,72 @@ static void exercise(int page, int old)
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin && a.local.data[7]==GHOST_ADMIT_MAGIC);
     a=(hook_fargs5_t){.arg1=g->vaddr+4*page,.arg2=page};
     ghost_mmap_before(&a,NULL); assert(!a.skip_origin);
-    struct vm_area_struct source={g->vaddr-2*page,g->vaddr-page,&m}, *sp=&source;
-    a=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
-    ghost_copy_before(&a,NULL); assert(a.skip_origin && !a.ret);
+    /* mremap() runs copy_vma() and then move_page_tables() under the same mmap
+     * write lock.  In yield mode a destination over installed leaves is handed
+     * to the kernel; the after hook suspends those leaves after copy_vma()
+     * succeeded and before the page-table move.  The old whole-window refusal
+     * (the address-free remap locator) remains only without revoke/restore. */
+    {
+        struct vm_area_struct source={g->vaddr-2*page,g->vaddr-page,&m}, *sp=&source;
+        u64 *gp=host_leaf_pte(m.pgd,g->vaddr);
+        hook_fargs5_t c;
+        assert(gp && *gp==g->chunk[0].leaf[0].value);
+        c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
+        ghost_copy_before(&c,NULL);
+        assert(!c.skip_origin && c.local.data[7]==GHOST_ADMIT_MAGIC);
+        assert(c.local.data[0]==(u64)&m && c.local.data[1]==g->vaddr &&
+               c.local.data[2]==(u64)page);
+        /* copy_vma() returned NULL: the kernel created nothing. */
+        ghost_copy_after(&c,NULL);
+        assert(c.local.data[7]==0 && *gp==g->chunk[0].leaf[0].value);
+        /* The kernel created the destination VMA and keeps it: the owned leaf
+         * is withdrawn until the caller's VMA is gone. */
+        c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
+        ghost_copy_before(&c,NULL);
+        assert(c.local.data[7]==GHOST_ADMIT_MAGIC);
+        c.ret=g->vaddr;
+        kclf_mmap_write_lock(&m);
+        ghost_copy_after(&c,NULL);
+        kclf_mmap_write_unlock(&m);
+        assert(c.local.data[7]==0 && !*gp && !g->chunk[0].leaf[0].pte);
+        kclf_mmap_write_lock(&m);
+        assert(!ghost_restore_range(&m,g->vaddr,g->vaddr+page));
+        kclf_mmap_write_unlock(&m);
+        assert(*gp==g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte==gp);
+        /* A destination that only touches uninstalled padding is an ordinary
+         * hole: no admission record and no leaf work. */
+        c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr+(1024*1024/page+8)*page,
+            .arg2=page};
+        ghost_copy_before(&c,NULL);
+        assert(!c.skip_origin && !c.local.data[7]);
+        /* Without unmap_page_range() there is no restore primitive: the whole
+         * reservation stays a fail-closed copy_vma() obstacle. */
+        ghost_yield=0;
+        c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
+        ghost_copy_before(&c,NULL);
+        assert(c.skip_origin && !c.ret && !c.local.data[7]);
+        ghost_yield=1;
+        /* Without do_munmap() a failed suspend could not remove the VMA that
+         * copy_vma() already created, so admission keeps the old refusal. */
+        ghost_do_munmap=0;
+        c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
+        ghost_copy_before(&c,NULL);
+        assert(c.skip_origin && !c.ret && !c.local.data[7]);
+        ghost_do_munmap=host_do_munmap;
+        /* A reservation that is being installed or retired cannot be walked;
+         * the destination is refused for that window and no table is freed. */
+        g->state=GHOST_MUTATING;
+        c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=g->vaddr,.arg2=page};
+        ghost_copy_before(&c,NULL);
+        assert(c.skip_origin && !c.ret && !c.local.data[7]);
+        kclf_mmap_write_lock(&m);
+        assert(ghost_suspend_admitted(&m,g->vaddr,g->vaddr+page)==-EAGAIN);
+        assert(ghost_owned_range(&m,g->vaddr,g->vaddr+page,1,1,0,1)==-EAGAIN);
+        ghost_drop_empty_tables(&m,g->vaddr,g->vaddr+(u64)page*(page/8));
+        kclf_mmap_write_unlock(&m);
+        assert(*gp==g->chunk[0].leaf[0].value && g->chunk[0].leaf[0].pte==gp);
+        g->state=GHOST_LIVE;
+    }
     a=(hook_fargs5_t){.arg0=g->vaddr,.arg1=page}; ghost_brk_new=0;
     ghost_brk_before(&a,NULL); assert(a.skip_origin && (long)a.ret==-ENOMEM);
     a=(hook_fargs5_t){.arg2=g->vaddr,.arg3=page}; ghost_brk_new=1;
@@ -645,10 +734,60 @@ static void randomized(int page, int old)
     drained(&m);
     printf("randomized selection page=%d callback=%s: PASS\n", page, old ? "old" : "new");
 }
+/* Full-size mremap destinations.  move_page_tables() moves page tables at PMD
+ * or PUD level when the destination span is aligned and full sized; a present
+ * reservation leaf table there makes the kernel warn before falling back.  The
+ * admission after-hook releases that table only when every entry is zero, and
+ * the pass-through lets free_pgd_range() act inside the ghost window without
+ * dropping a higher-level table. */
+static void copy_tables(int page, int old)
+{
+    struct mm_struct m __attribute__((aligned(65536)));
+    struct kclf_ghost *g;
+    struct vm_area_struct source, *sp=&source;
+    hook_fargs5_t c;
+    u64 pmd=(u64)page*(page/8), pud=pmd*(page/8), start=1ULL<<30;
+    setup(&m,page,old);
+    assert(!kclf_ghost_reserve(&m,0,8,&g));
+    g->vaddr=start; /* test-only PUD-boundary placement for both branches */
+    assert(!kclf_ghost_install(g,0,2,3));
+    source=(struct vm_area_struct){start-page,start,&m};
+    /* PMD-sized destination: the empty leaf table is released, so the kernel's
+     * PMD-level move cannot warn on a present destination entry. */
+    c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=start,.arg2=pmd};
+    ghost_copy_before(&c,NULL);
+    assert(!c.skip_origin && c.local.data[7]==GHOST_ADMIT_MAGIC);
+    c.ret=start;
+    kclf_mmap_write_lock(&m);
+    ghost_copy_after(&c,NULL);
+    kclf_mmap_write_unlock(&m);
+    assert(c.local.data[7]==0 && !host_table(&m,start,0) && !pgtable_entry(m.pgd,start));
+    kclf_mmap_write_lock(&m);
+    assert(!ghost_restore_range(&m,start,start+pmd));
+    kclf_mmap_write_unlock(&m);
+    assert(host_table(&m,start,0) && pgtable_entry(m.pgd,start));
+    /* PUD-sized destination: the now empty PMD table is released too. */
+    c=(hook_fargs5_t){.arg0=(u64)&sp,.arg1=start,.arg2=pud};
+    ghost_copy_before(&c,NULL);
+    assert(c.local.data[7]==GHOST_ADMIT_MAGIC);
+    c.ret=start;
+    kclf_mmap_write_lock(&m);
+    ghost_copy_after(&c,NULL);
+    kclf_mmap_write_unlock(&m);
+    assert(c.local.data[7]==0 && !host_table(&m,start,0));
+    kclf_mmap_write_lock(&m);
+    assert(!ghost_restore_range(&m,start,start+pud));
+    kclf_mmap_write_unlock(&m);
+    assert(host_table(&m,start,0));
+    assert(!kclf_ghost_release(g));
+    drained(&m);
+    printf("copy_vma table release page=%d callback=%s: PASS\n",page,old?"old":"new");
+}
 int main(int argc, char **argv)
 {
     for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) exercise(p,old);
     for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) randomized(p,old);
+    for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) copy_tables(p,old);
     for(int profile=0;profile<7;profile++) {
         struct btf_fixture fixture; struct kclf_btf b;
         btf_size=gf_build(&fixture,profile);btf_data=fixture.bytes;

@@ -1,5 +1,10 @@
 # manual + ghost：有效映射放行与预留撤销（第六轮）
 
+> 第七轮（2026-12-06）把同一原则扩展到有效 `MAP_TYPE` 的非固定请求：有
+> `unmap_page_range()` 时不再改 hint，内核真正创建 VMA 后才撤销重叠叶；见
+> [非固定映射放行与 hint 绕行去除](VMA_LESS_NONFIXED_YIELD.md)。本文其余内容
+> 仍是第六轮当时的固定映射行为和证据。
+
 日期：2026-12-06。适用范围：`manual` 后端且 `ghost=on`；`linker` 的 SO 镜像和
 可见 VMA 回落布局不改变映射方式。工作树基于提交 `5de8e0c` 之后的本轮修改，
 `KCLF_VER` 仍为 1.7.1。KPM SHA-256：

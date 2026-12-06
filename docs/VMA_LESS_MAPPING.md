@@ -1,5 +1,9 @@
 # VMA-less 内存后端
 
+> 第七轮（2026-12-06）在 yield 模式下让有效非固定映射也由内核创建并在成功后
+> 撤销重叠预留叶，去掉 hint 绕行特征；详见
+> [非固定映射放行与 hint 绕行去除](VMA_LESS_NONFIXED_YIELD.md)。
+>
 > 第六轮（2026-12-06）更新了最终准入：有效固定映射由内核创建后保留，框架仅
 > 暂停/恢复重叠的预留叶；详见[有效映射放行与预留撤销](VMA_LESS_VALID_MAPPING_YIELD.md)。
 
@@ -31,15 +35,18 @@ ghost 注册表和已有 PTE；窗口上方 64 MiB 内有 VMA 时跳过（栈等
 不改变区间本身：top-down 分配器的 `high_limit` 仍是 `mmap_base`，普通 `mmap()`
 的地址语义不变。见[随机化镜像选址](VMA_LESS_RANDOMIZED_PLACEMENT.md)。
 
-MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。普通 hint
-冲突时保留原始参数、改 hint 后调用原始选址函数；带有效 `MAP_TYPE` 的固定映射
-在 `get_unmapped_area()` 阶段完全不检查，先让 `do_mmap()` 完成自己的
-`NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验（与普通空洞相同）。
-`mmap_region()` 入口不再预测内核结果：请求与已安装叶冲突时交给内核创建 VMA。
-内核拒绝时返回它自己的错误码并保持预留不变；内核真正创建映射时，调用方保留
-该 VMA，`unmap_page_range()` before hook 先撤销该范围内框架拥有的 PTE，
-after hook 在调用方解除映射后恢复。有效匿名和文件固定映射因此都与普通空洞
-得到相同结果，见[有效映射放行与撤销](VMA_LESS_VALID_MAPPING_YIELD.md)。
+MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。带有效
+`MAP_TYPE` 的固定映射在 `get_unmapped_area()` 阶段完全不检查，先让
+`do_mmap()` 完成自己的 `NOREPLACE`、`MAP_TYPE`、文件权限和文件操作校验
+（与普通空洞相同）。`mmap_region()` 入口不再预测内核结果：请求与已安装叶
+冲突时交给内核创建 VMA。内核拒绝时返回它自己的错误码并保持预留不变；内核
+真正创建映射时，调用方保留该 VMA，`unmap_page_range()` before hook 先撤销该
+范围内框架拥有的 PTE，after hook 在调用方解除映射后恢复。第七轮把同样规则
+扩展到有效 `MAP_TYPE` 的非固定请求：有 `unmap_page_range()` 时不在选址阶段
+改 hint，内核选中的地址直接进入最终准入，普通 hint 不再暴露预留窗口；没有
+该 hook 的内核仍保留整窗改址回退。有效匿名和文件映射（固定与非固定）因此
+都与普通空洞得到相同结果，见[有效映射放行与撤销](VMA_LESS_VALID_MAPPING_YIELD.md)
+和[非固定映射放行](VMA_LESS_NONFIXED_YIELD.md)。
 没有可验证 `unmap_page_range()` 的内核保持旧的 deferred-file 回滚模式：
 `VM_MIXEDMAP` 保护失败清理，内核接受时用 `do_munmap()` 回滚并返回 `EEXIST`；
 两种回滚能力都没有时仍同步返回 `EEXIST`。
@@ -48,9 +55,14 @@ after hook 在调用方解除映射后恢复。有效匿名和文件固定映射
 与空洞一致的 `EEXIST`（`MAP_FIXED_NOREPLACE` 且与 VMA 相交）或 `EINVAL`，让
 `vma_expandable()`/`check_brk_limits()` 等内部调用 fail-closed（否则 `mremap`
 原地扩展可以把普通 VMA 扩到隐藏页上并读取其内容）。未安装的 pad/段间空洞按
-普通空洞处理。非固定分配、stack/brk 和 `copy_vma` 仍保护整个预留窗口，避免
-普通 VMA 插入 owner 页之间。实现和残余边界见
-[固定 mmap 选址顺序去除](VMA_LESS_FIXED_MMAP_ORDERING.md)。
+普通空洞处理。没有 yield 能力时非固定分配仍保护整个预留窗口，`copy_vma` 迁移
+也按整窗 fail-closed。有 yield 能力时 `copy_vma` 与 mmap 最终准入一致：内核选中
+的目的地保留，`copy_vma()` 返回后、`move_page_tables()` 之前撤销该范围内的
+owner 叶；目的跨度覆盖完整 PMD/PUD 时，先释放已清空的叶表，避免内核表级迁移
+对已存在的目的表项告警。调用方解除映射后仍由 `unmap_page_range()` after hook
+恢复。stack/brk 内部选址和共享页表释放保持整窗 fail-closed。实现和残余边界见
+[固定 mmap 选址顺序去除](VMA_LESS_FIXED_MMAP_ORDERING.md) 与
+[非固定 remap 目的准入](VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md)。
 mremap 的原地扩展和迁移选址也经过这些内核选址接口。
 除 `get_unmapped_area` / `__get_unmapped_area` 外，还检查并保护实际架构选址函数、
 可用的 shmem/THP/hugetlb 回调，避免只 hook 一个可能被 LTO 内联的分发函数。

@@ -16,6 +16,9 @@
 #ifndef MAP_SHARED_VALIDATE
 #define MAP_SHARED_VALIDATE 0x03
 #endif
+#ifndef MREMAP_DONTUNMAP
+#define MREMAP_DONTUNMAP 4
+#endif
 static volatile uint64_t sentinel = 0x6b636c666d656d31ULL;
 static uintptr_t code_page;
 static size_t page;
@@ -24,8 +27,8 @@ static int backing_fd = -1;
 static int read_fd = -1, write_fd = -1;
 /* One isolated ghost data page per worker.  The probe never reads or writes
  * these pages while the caller-owned mapping exists, so suspending their PTEs
- * cannot break the payload's own text or control data.  A successful fixed
- * mapping over one of them is the yield backend's expected result. */
+ * cannot break the payload's own text or control data.  A successful fixed or
+ * non-fixed mapping over one of them is the yield backend's expected result. */
 #define PROBE_WORKERS 4
 #define PROBE_MAX_PAGE 65536UL
 /* Two probe pages per worker plus a dedicated page for requests that must be
@@ -51,6 +54,69 @@ static void init_probe_pages(void)
 static int probe_pattern_ok(unsigned worker)
 {
     return ((volatile unsigned char *)probe_page(worker))[0] == (unsigned char)(0x40 + worker);
+}
+/* A fixed mremap destination over an installed leaf follows the same rule as
+ * a fixed mmap: the kernel creates the VMA, the leaf is suspended, and munmap()
+ * reinstates it.  The fallback backend keeps refusing the move through
+ * copy_vma().  A shared source keeps MAP_TYPE valid in the address-selection
+ * flags, so this reaches the final admission instead of the internal-selector
+ * refusal used for a private fixed request.  Each worker owns its destination
+ * page: a fixed address shared by concurrent workers would be unmapped by the
+ * next worker's do_munmap() before the first one checks its data. */
+static int probe_remap_fixed(unsigned worker)
+{
+    void *at = (void *)((uintptr_t)probe_area + (uintptr_t)(2 * worker) * page), *src, *r;
+    int failed = 0, admitted = 0;
+    src = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (src == MAP_FAILED) return 1;
+    *(volatile uint64_t *)src = sentinel;
+    errno = 0;
+    r = mremap(src, page, page, MREMAP_MAYMOVE | MREMAP_FIXED, at);
+    if (yield_mode) {
+        if (r != at) {
+            if (r != MAP_FAILED) munmap(r, page);
+            failed++;
+        } else {
+            admitted = 1;
+            if (*(volatile uint64_t *)at != sentinel) failed++;
+            if (munmap(at, page)) failed++;
+        }
+    } else if (r != MAP_FAILED || (errno != ENOMEM && errno != EINVAL)) {
+        if (r != MAP_FAILED) munmap(r, page);
+        failed++;
+    }
+    if (!admitted && munmap(src, page)) failed++;
+    /* The isolated .bss leaf must be readable again and still zero. */
+    if (admitted && ((volatile unsigned char *)at)[0]) failed++;
+    return failed;
+}
+
+/* The address-free remap locator: an unpopulated private source moved with
+ * MAYMOVE|DONTUNMAP and a non-fixed hint over an installed ghost leaf.  The
+ * kernel-selected address must be returned in place, exactly like the same hint
+ * on an ordinary hole; the caller's VMA owns it and munmap() reinstates the
+ * leaf.  A guard that refuses copy_vma() returns ENOMEM here (the removed
+ * feature). */
+static int probe_remap_ghost(unsigned worker)
+{
+    void *arena, *r;
+    int failed = 0;
+    arena = mmap(NULL, page, PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (arena == MAP_FAILED) return 1;
+    errno = 0;
+    r = (void *)syscall(SYS_mremap, arena, page, page,
+                        MREMAP_MAYMOVE | MREMAP_DONTUNMAP, (void *)probe_page(worker));
+    if (r != (void *)probe_page(worker)) {
+        if (r != MAP_FAILED) munmap(r, page);
+        failed++;
+    } else if (munmap(r, page)) {
+        failed++;
+    }
+    if (munmap(arena, page)) failed++;
+    /* The caller's VMA is gone: the reservation's leaf must be readable again. */
+    if (!probe_pattern_ok(worker)) failed++;
+    return failed;
 }
 /* Errno produced by a request that do_mmap() rejects before it creates a VMA.
  * The same request must produce the same errno on a ghost leaf: the reservation
@@ -265,21 +331,37 @@ static void *exercise(void *unused)
     unsigned worker = (unsigned)(uintptr_t)unused;
     for (unsigned i=0;i<rounds;i++) {
 #define STEP(s) do { if (!i) dprintf(2, "worker=%u step=%s\n", worker, s); } while (0)
-        /* An ordinary hint must relocate; a fixed overlap must fail. */
+        /* A non-fixed mremap hint over an installed leaf must be admitted at
+         * that address, and a fixed mremap destination over one follows the
+         * fixed mmap rule.  Both leaves are reinstated after munmap(). */
+        STEP("remap-hint");
+        if (probe_remap_ghost(worker)) failed++;
+        if (probe_remap_fixed(worker)) failed++;
+        /* A non-fixed hint over an isolated owned leaf must be created at the
+         * hinted address with yield, exactly like the same hint on a hole: the
+         * kernel chooses the address, then the reservation's leaf is withdrawn
+         * for the lifetime of the caller's VMA and reinstated on munmap.  The
+         * fallback backend still moves the hint past the whole window. */
         STEP("hint");
         int flags = i%3 ? MAP_SHARED : MAP_PRIVATE;
         int fd = i%3==2 ? backing_fd : -1;
         if (fd < 0) flags |= MAP_ANONYMOUS;
-        void *p=mmap((void *)code_page,page,PROT_READ|PROT_WRITE,flags,fd,0);
-        if (p==MAP_FAILED || p==(void *)code_page) {
+        uintptr_t hinted = probe_page(worker);
+        void *p=mmap((void *)hinted,page,PROT_READ|PROT_WRITE,flags,fd,0);
+        if (yield_mode) {
+            unsigned char vec=0;
+            int mc = mincore(p,page,&vec);
+            if (p!=(void *)hinted || mc) {
+                if (p!=MAP_FAILED) munmap(p,page);
+                failed++; continue;
+            }
+            /* The caller must see its own page, not the reservation's data. */
+            if (probe_pattern_ok(worker)) failed++;
+        } else if (p==MAP_FAILED || p==(void *)hinted || p==(void *)code_page) {
             dprintf(2,"hint failed=%p code=%p errno=%d\n",p,(void *)code_page,errno);
             failed++; continue;
         }
         *(volatile uint64_t *)p=sentinel;
-        errno=0;
-        void *fixed=mremap(p,page,page,MREMAP_MAYMOVE|MREMAP_FIXED,(void *)code_page);
-        if(fixed!=MAP_FAILED || (errno!=ENOMEM && errno!=EINVAL) ||
-           *(volatile uint64_t *)p!=sentinel) failed++;
         STEP("mremap");
         void *q=mremap(p,page,2*page,MREMAP_MAYMOVE);
         if(q==MAP_FAILED) { failed++; munmap(p,page); }
@@ -287,6 +369,13 @@ static void *exercise(void *unused)
             if(*(volatile uint64_t *)q!=sentinel) failed++;
             STEP("munmap");
             if(munmap(q,2*page)) failed++;
+        }
+        /* After the caller's VMA is gone the leaf must be readable again. */
+        if (yield_mode) {
+            unsigned char vec=0;
+            if (!probe_pattern_ok(worker)) failed++;
+            errno = 0;
+            if (mincore((void *)hinted,page,&vec) != -1 || errno != ENOMEM) failed++;
         }
         errno=0;
         STEP("fd-rejected");

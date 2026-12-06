@@ -65,6 +65,12 @@ struct kclf_ghost {
     struct kclf_ghost_chunk *chunk;
     u32 nchunk, cap, busy, state;
     int dead, unmapped, registered, detached;
+    /* One-shot pass-through for ghost_free_before(): the mremap admission
+     * after-hook releases its own empty destination table through the same
+     * free_pgd_range() entry.  The mmap write lock excludes any other release
+     * of this mm while the token is set. */
+    u64 pass_start, pass_end;
+    int pass;
     void *tlb;
     u64 notifier[32]; /* BTF-checked size and ops offset, including vendor ABI */
     struct kclf_ghost_span spans[KCLF_GHOST_SPANS];
@@ -301,15 +307,16 @@ u64 kclf_ghost_near(struct mm_struct *mm)
  * allocator returns, so a reservation at or above it cannot change an ordinary
  * mmap() result.  Going below mmap_base would put the window into the
  * allocator's own search range: the kernel would keep choosing the hole that
- * contains the invisible window, the MM guards would relocate those requests,
- * and the relocation hint after the window cannot fit when the window is the
- * top of that hole.  The kernel would then answer -ENOMEM for a request that
- * succeeded before, which is a new address-derived signal.  A legacy
- * (bottom-up) process already used this exact region in the fixed first-fit,
- * so there the range does not change at all; only the offset inside it becomes
- * unpredictable.  The first fit from the random origin over every VMA,
- * reservation and page table guarantees that the whole reservation lives in one
- * hole that can contain it.
+ * contains the invisible window.  With the yield capability those ordinary
+ * mappings would be admitted and suspend hidden leaves; without it the MM
+ * guards would relocate them, and the relocation hint after the window cannot
+ * fit when the window is the top of that hole.  The kernel would then answer
+ * -ENOMEM for a request that succeeded before, which is a new address-derived
+ * signal.  A legacy (bottom-up) process already used this exact region in the
+ * fixed first-fit, so there the range does not change at all; only the offset
+ * inside it becomes unpredictable.  The first fit from the random origin over
+ * every VMA, reservation and page table guarantees that the whole reservation
+ * lives in one hole that can contain it.
  *
  * The origin is drawn with get_random_u64(), so nothing the target observes
  * derives it.  A random origin that lands in the last hole, or in the growth

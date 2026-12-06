@@ -69,7 +69,7 @@ try:
         else: raise AssertionError('request timed out')
         check('unload=ok' in status,'payload finalized')
         check(adb('shell','cat',remote+f'/memory-{pid}.txt')==f'MEMORY failed=0 threads={a.threads} rounds={a.rounds}',
-              f'round {iteration+1}: concurrent hints, fixed overlap, mremap, neighbor unmap')
+              f'round {iteration+1}: non-fixed hint stays at the kernel address, fixed overlap, mremap, neighbor unmap')
         drain()
         vm=re.search(r'^VmPTE:\s+(\d+)',adb('shell','cat',f'/proc/{pid}/status'),re.M)
         if vm: pte_samples.append(int(vm[1]))

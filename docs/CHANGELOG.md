@@ -4,6 +4,25 @@
 
 ## 未发布 / Unreleased
 
+- 去除 manual+ghost 的非固定 remap 定位信号（第八轮）：`copy_vma()` 不再对
+  与已安装叶相交的目的区间返回 NULL，而是和 mmap 一样先让内核创建目的 VMA，
+  在 `copy_vma()` 返回后、`move_page_tables()` 之前撤销该范围的预留叶，
+  `munmap` 后由既有 `unmap_page_range()` after hook 恢复。完整 PMD/PUD 目的
+  的已清空叶表通过 per-reservation 一次性 token 经 `free_pgd_range()` 释放，
+  避免内核表级迁移对预留表项 `WARN_ON_ONCE`；非本框架的非空 PTE 会拒绝准入。
+  没有 yield 能力的内核保留整窗拒绝。普通 App 的
+  `MAYMOVE|DONTUNMAP` 范围搜索在完整批次 171 个启用轮次中零候选、0 次范围
+  拒绝；未新增 VMA/文件/fd/线程/syscall/hook 符号。见
+  [非固定 remap 目的准入](VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md)。
+- 去除 manual+ghost 的非固定 hint 绕行（第七轮）：有可验证
+  `unmap_page_range()` 时，有效 `MAP_TYPE` 的非固定请求不再在
+  `get_unmapped_area()` 后被搬到预留窗口之后；内核选中的地址原样交给
+  `mmap_region()`，只有内核真正创建 VMA 后才撤销该范围内框架拥有的 PTE，
+  `munmap` 后由 `unmap_page_range()` after hook 恢复。内核拒绝时预留不变并返回
+  自己的错误码；普通 App 的 hint 空洞搜索在静默驻留批次中零候选。没有
+  `unmap_page_range()` 的内核保留整窗改址、defer/回滚和同步 `EEXIST` 回退。
+  未新增 VMA/文件/fd/线程/syscall/hook 符号。见
+  [非固定映射放行与 hint 绕行去除](VMA_LESS_NONFIXED_YIELD.md)。
 - 放行有效映射并撤销 manual+ghost 的预留叶（第六轮）：冲突的固定请求在
   `mmap_region()` 入口交给内核；内核真正创建 VMA 后保留调用方映射，撤销该范围内
   框架拥有的 PTE，`munmap` 后由 `unmap_page_range()` after hook 恢复。内核拒绝

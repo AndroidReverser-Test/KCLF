@@ -7,6 +7,16 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
+| [非固定 remap 目的准入与 copy_vma 拒绝去除](VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md) | manual+ghost：`copy_vma()` 与 mmap 同规则，内核创建目的 VMA 后先撤销叶再移动页表；完整 PMD/PUD 空表释放；普通 App 的 remap 搜索零候选 / copy_vma admission parity, pre-move leaf withdrawal, empty-table release and zero-candidate remap scan |
+| [非固定 remap 目的准入证据](EVIDENCE_VMA_LESS_REMAP_YIELD_20261206.json) | 产物、主机、分配器回归、零候选完整批次与清理的哈希和统计 / Artifact, host, allocator and zero-candidate evidence |
+| [第七轮后的无地址 remap 扫描](VMA_LESS_APP_SELF_CHECK_REMAP_SCAN.md) | 第七轮报告：非固定 DONTUNMAP 范围查询与二分；该信号已由第八轮去除 / Round-seven autonomous remap search; removed by round eight |
+| [无地址 remap 扫描证据](EVIDENCE_APP_SELF_CHECK_REMAP_SCAN_20261206.json) | 源码、当前产物、普通 App 权限、覆盖、性能、对照和清理结果 / Source hashes, current-artifact device runs and limits |
+| [第七轮后的普通 App 自检](VMA_LESS_APP_SELF_CHECK_AFTER_NONFIXED_YIELD.md) | 当前源码与真机复验：入口完整性、已知页复核、合法映射误报反例，以及静默驻留和业务性能边界 / Entry integrity, known-page checks, race controls and coverage limits |
+| [第七轮后自检证据](EVIDENCE_APP_SELF_CHECK_AFTER_NONFIXED_YIELD_20261206.json) | 当前产物 4 次真实加载、42 次已知页命中、3 次合法映射交错，以及清理和原始记录校验和 / Current-artifact device checks, race controls and evidence hashes |
+| [非固定映射放行与 hint 绕行去除](VMA_LESS_NONFIXED_YIELD.md) | manual+ghost：有效非固定请求不再改 hint，内核真正创建 VMA 后暂停/撤销预留叶；普通 App 的 hint 搜索零候选 / Non-fixed valid mappings keep the kernel-selected address; leaves withdrawn after a real VMA, hint search finds nothing |
+| [非固定映射证据](EVIDENCE_VMA_LESS_NONFIXED_YIELD_20261206.json) | 产物、主机套件、分配器回归和 hint 搜索零候选的哈希与结论 / Artifact, host, allocator and zero-candidate evidence |
+| [通用隐藏内存搜索](VMA_LESS_GENERIC_HIDDEN_MEMORY_SEARCH_20261206.md) | 报告时普通 App 用非固定 hint 改址定位隐藏页的方法、成本与边界（第七轮已移除该信号）/ Remaining hint locator at report time; removed by round seven |
+| [通用隐藏内存搜索证据](EVIDENCE_GENERIC_HIDDEN_MEMORY_SEARCH_20261206.json) | 两次正式搜索、静默/短驻留、阴性对照、布局真值和源文件哈希 / Formal search runs, controls, ground truth and hashes |
 | [有效映射放行与预留撤销](VMA_LESS_VALID_MAPPING_YIELD.md) | manual+ghost：内核真正创建 VMA 后保留调用方映射并暂停预留叶，解除后恢复；主动范围搜索零候选 / Valid mapping wins, reservation leaves suspended and restored, zero range-search candidates |
 | [有效映射证据](EVIDENCE_VMA_LESS_VALID_MAPPING_YIELD_20261206.json) | 产物、主机套件、原生夹具、App 范围搜索和分配器回归的哈希与结论 / Artifact, host, native, App and allocator evidence |
 | [随机选址后的主动范围搜索](VMA_LESS_APP_SELF_CHECK_ACTIVE_RANGE.md) | 普通 App 用有效匿名 NOREPLACE 范围查询与二分定位隐藏页，14 次真实加载、396 轮扫描，以及一次高地址分配竞争 |

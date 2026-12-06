@@ -4,8 +4,10 @@
  * exit_mmap can free page tables. No struct layout is inferred from kver.
  * get_unmapped_area/stack/brk guards keep kernel VMA ownership disjoint, and
  * free_pgd_range excludes live ghost windows from page-table reclamation.
- * Fixed mmap requests are not touched during address selection: they must
- * reach do_mmap()'s own permission/type checks unchanged.
+ * Fixed requests with a valid MAP_TYPE are not touched during address
+ * selection: they must reach do_mmap()'s own permission/type checks unchanged.
+ * With the yield capability this includes non-fixed requests, whose hint is no
+ * longer moved past the reservation.
  *
  * The final admission guard no longer predicts the kernel's answer.  When a
  * mapping request conflicts with installed leaves, mmap_region() runs first:
@@ -13,15 +15,31 @@
  * is the kernel's own, and the reservation is not touched on failure.  If the
  * kernel really creates the VMA, ghost_mmap_after() suspends the reservation's
  * PTEs inside the mapped range and returns that valid mapping to the caller.
- * The caller now owns the address exactly as on an ordinary hole, so a large
- * MAP_FIXED_NOREPLACE query cannot distinguish a reservation from a hole.
+ * The caller now owns the address exactly as on an ordinary hole, so neither a
+ * MAP_FIXED_NOREPLACE query nor a non-fixed hint can distinguish a reservation
+ * from a hole.
  *
  * Suspension keeps the backing and leaf metadata: unmap_page_range() clears
  * the range before the kernel's PTE zap (so a failed file handler never sees a
  * special PTE on a plain VMA) and the after hook reinstates the leaves once the
  * caller's VMA is removed.  A zap that keeps the VMA (madvise, truncate) leaves
  * the address owned by the caller.  Kernels without a verifiable
- * unmap_page_range() keep the older deferred-file rollback mode below. */
+ * unmap_page_range() keep the older deferred-file rollback mode below.
+ *
+ * mremap() reaches the same admission through copy_vma(): move_vma() creates
+ * the destination VMA and only then moves page tables, all under one mmap write
+ * lock.  When yield and do_munmap() are both available, a destination that
+ * intersects installed leaves is handed to the kernel and the leaves are
+ * suspended in the copy_vma() after hook, before move_page_tables() runs.  A
+ * reservation that is not LIVE (being installed or retired) cannot be walked
+ * safely and is refused for that window.  A destination table that the kernel
+ * would move at PMD/PUD level is released once that suspend has cleared every
+ * owned leaf (a non-owned PTE aborts the admission instead), so its table-level
+ * move does not warn on the reservation's own leaf table; the leaves keep their
+ * metadata and the existing unmap_page_range() after hook reinstates them once
+ * the caller's VMA is gone.  The address, data, maps, mincore and errno of the
+ * request are the same as on an ordinary hole, so a non-fixed DONTUNMAP hint no
+ * longer locates the reservation. */
 static int ghost_mm_users_off, ghost_vma_mm_off;
 static int ghost_notifier_ops_off, ghost_tlb_mm_off, ghost_tlb_size, ghost_tlb_old;
 static int (*ghost_do_munmap)(struct mm_struct *, unsigned long, unsigned long, void *);
@@ -120,12 +138,13 @@ static int ghost_mmap_type_ok(u64 flags)
 }
 /* `whole' also treats the untouched padding and segment holes of a reservation
  * as owned.  Internal placement needs that to keep two reservations disjoint,
- * and ordinary (non-fixed) allocation must never place a VMA between owned
- * leaves.  Explicit MAP_FIXED/MAP_FIXED_NOREPLACE requests use owned leaves
- * only: an uninstalled page inside a reservation must behave like an ordinary
- * hole, while an installed leaf still refuses to be replaced.  Fixed requests
- * are checked exclusively by ghost_mmap_before(): address selection must not
- * reveal ownership before do_mmap() has validated the request. */
+ * and the fallback (no yield capability) must not place an ordinary non-fixed
+ * VMA between owned leaves.  Explicit MAP_FIXED/MAP_FIXED_NOREPLACE requests
+ * use owned leaves only: an uninstalled page inside a reservation must behave
+ * like an ordinary hole, while an installed leaf still refuses to be replaced.
+ * Fixed requests are checked exclusively by ghost_mmap_before(): address
+ * selection must not reveal ownership before do_mmap() has validated the
+ * request.  In yield mode non-fixed requests take the same path. */
 static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next, int whole)
 {
     unsigned long irq;
@@ -178,6 +197,7 @@ struct ghost_owned {
     struct kclf_ghost_chunk *chunk;
     u64 low, high;
     int suspend;
+    int *foreign; /* optional: a PTE that is neither ours nor empty was seen */
 };
 static int ghost_owned_cb(u64 *pte, unsigned long addr, void *data)
 {
@@ -192,11 +212,16 @@ static int ghost_owned_cb(u64 *pte, unsigned long addr, void *data)
         if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE)) {
             /* Already suspended.  Do not touch a foreign PTE that replaced the
              * leaf while the caller owned this address. */
-            if (__atomic_load_n(pte, __ATOMIC_RELAXED) != leaf->value) return 0;
+            expected = __atomic_load_n(pte, __ATOMIC_RELAXED);
+            if (expected != leaf->value) {
+                if (o->foreign && expected) *o->foreign = 1;
+                return 0;
+            }
         }
         expected = leaf->value;
         if (!__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
             if (__atomic_load_n(pte, __ATOMIC_RELAXED) == leaf->value) return 0;
+            if (o->foreign) *o->foreign = 1;
         } else {
             if (addr < o->low) o->low = addr;
             if (addr + ghost_page() > o->high) o->high = addr + ghost_page();
@@ -217,7 +242,7 @@ static int ghost_owned_cb(u64 *pte, unsigned long addr, void *data)
     return 0;
 }
 static int ghost_owned_range(struct mm_struct *mm, u64 start, u64 end,
-                             int suspend, int flush)
+                             int suspend, int flush, int *foreign, int strict)
 {
     int i, rc = 0;
     u64 low = ~0ULL, high = 0;
@@ -227,13 +252,20 @@ static int ghost_owned_range(struct mm_struct *mm, u64 start, u64 end,
     if (kclf_task_mm(current) != mm) return 0;
     for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
         struct kclf_ghost *g = &ghosts[i];
+        u32 state = __atomic_load_n(&g->state, __ATOMIC_ACQUIRE);
         u64 gend;
         u32 ci;
         int pin = -EAGAIN, tries;
-        if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE || g->mm != mm ||
-            __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE) || !g->npages) continue;
+        if (g->mm != mm || __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE) || !g->npages) continue;
         gend = g->vaddr + g->npages * ghost_page();
         if (start >= gend || g->vaddr >= end) continue;
+        /* A reservation whose chunk metadata is being installed or retired
+         * cannot be walked.  The admission must fail instead of silently
+         * leaving that reservation's installed leaves under the caller's VMA. */
+        if (state != GHOST_LIVE) {
+            if (strict && state && !rc) rc = -EAGAIN;
+            continue;
+        }
         for (tries = 0; tries < 64; tries++) {
             pin = ghost_pin(g);
             if (!pin) break;
@@ -244,7 +276,8 @@ static int ghost_owned_range(struct mm_struct *mm, u64 start, u64 end,
         }
         for (ci = 0; ci < g->nchunk; ci++) {
             struct kclf_ghost_chunk *c = &g->chunk[ci];
-            struct ghost_owned o = {.chunk = c, .low = ~0ULL, .suspend = suspend};
+            struct ghost_owned o = {.chunk = c, .low = ~0ULL, .suspend = suspend,
+                                    .foreign = foreign};
             u64 lo = c->vaddr, hi = c->vaddr + (u64)c->installed * ghost_page();
             int err;
             if (!c->installed) continue;
@@ -263,25 +296,70 @@ static int ghost_owned_range(struct mm_struct *mm, u64 start, u64 end,
 }
 static int ghost_suspend_range(struct mm_struct *mm, u64 start, u64 end, int flush)
 {
-    return ghost_owned_range(mm, start, end, 1, flush);
+    return ghost_owned_range(mm, start, end, 1, flush, 0, 0);
+}
+/* An overlapping reservation that is not LIVE cannot be walked by the
+ * admission suspend: install/retire mutate its chunk array before/without the
+ * mmap write lock, so admitting a caller VMA over its installed leaves would
+ * either expose them or free a live table.  Such a reservation fails the
+ * admission closed for that short window, like the no-yield fallback.  Spans
+ * are only appended under the mmap write lock this caller holds. */
+static int ghost_admit_unstable(struct mm_struct *mm, u64 start, u64 end)
+{
+    int i;
+    if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE)) return 0;
+    for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
+        struct kclf_ghost *g = &ghosts[i];
+        u64 ge;
+        u32 k;
+        int hit = 0;
+        if (!__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&g->state, __ATOMIC_ACQUIRE) == GHOST_LIVE ||
+            g->mm != mm || !g->npages ||
+            __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE)) continue;
+        ge = g->vaddr + g->npages * ghost_page();
+        if (start >= ge || g->vaddr >= end) continue;
+        if (g->span_overflow) hit = 1;
+        else for (k = 0; k < g->nspan; k++)
+            if (start < g->spans[k].end && g->spans[k].start < end) { hit = 1; break; }
+        if (hit) return 1;
+    }
+    return 0;
+}
+/* Suspend for a just-created mremap destination.  A non-empty PTE that is not
+ * the reservation's leaf means the ownership model does not hold; the caller
+ * rolls the admission back instead of releasing that table. */
+static int ghost_suspend_admitted(struct mm_struct *mm, u64 start, u64 end)
+{
+    int foreign = 0, rc;
+    if (ghost_admit_unstable(mm, start, end)) return -EAGAIN;
+    rc = ghost_owned_range(mm, start, end, 1, 1, &foreign, 1);
+    return rc ? rc : foreign ? -EBUSY : 0;
 }
 /* Reinstall owned leaves whose PTE is zero.  A foreign PTE installed by a file
  * handler before it failed is never overwritten. */
 static int ghost_restore_range(struct mm_struct *mm, u64 start, u64 end)
 {
-    return ghost_owned_range(mm, start, end, 0, 1);
+    return ghost_owned_range(mm, start, end, 0, 1, 0, 0);
 }
-/* Address selection must stay invisible for every fixed request do_mmap() can
- * still reject.  The architecture/file selector runs before the kernel's own
+/* Address selection must stay invisible for every request do_mmap() can still
+ * reject.  The architecture/file selector runs before the kernel's own
  * MAP_FIXED_NOREPLACE check and before MAP_TYPE, file-permission and
  * file-operation validation.  Returning a ghost-specific error here turns a
  * request that would fail with EINVAL, EACCES, EOPNOTSUPP or ENODEV on any
  * ordinary hole into an EEXIST on a reservation, which is the address-free
  * signal an ordinary App uses to find VMA-less pages.
  *
- * Fixed requests with a valid MAP_TYPE are therefore left completely
- * untouched here.  ghost_mmap_before() decides at the final admission point,
- * after do_mmap() accepted the request and is about to create a VMA.
+ * Requests with a valid MAP_TYPE are therefore left completely untouched here
+ * when admission can hand a real VMA back to the caller.  A fixed request is
+ * decided by do_mmap()'s own checks; a non-fixed request keeps the address the
+ * kernel selected, and ghost_mmap_before()/ghost_mmap_after() apply the same
+ * final admission.  Moving a non-fixed hint past the window is itself an
+ * address-free locator: a caller that hints at a free hole sees mmap() return
+ * a different address, bisects the interval, and finds the reservation.  The
+ * yield path creates the mapping the kernel asked for and withdraws the
+ * reservation's leaves afterwards, so that observation disappears without
+ * refusing a request the kernel accepts.
  *
  * An invalid MAP_TYPE normally reaches do_mmap()'s EINVAL untouched.  A fixed
  * request still has to be checked against installed leaves, because the same
@@ -293,10 +371,12 @@ static int ghost_restore_range(struct mm_struct *mm, u64 start, u64 end)
  * same request produces on an ordinary hole, so no new signal is introduced,
  * while the internal selectors fail closed.
  *
- * Non-fixed allocation still has to avoid the whole reservation: the kernel
- * chooses that address, and a VMA between owned leaves would break the
- * page-table ownership model.  Retain the original arguments and retry the
- * original selector with a hint after the window; the kernel revalidates it. */
+ * Only without the yield capability does non-fixed allocation still avoid the
+ * whole reservation: there is no unmap hook that could withdraw and later
+ * reinstate the leaves of a caller-owned VMA, so a VMA between owned leaves
+ * would break the page-table ownership model.  Retain the original arguments
+ * and retry the original selector with a hint after the window; the kernel
+ * revalidates it. */
 static void ghost_area_after(hook_fargs6_t *a, void *abi)
 {
     struct mm_struct *mm;
@@ -319,6 +399,11 @@ static void ghost_area_after(hook_fargs6_t *a, void *abi)
         return;
     }
     if (fixed) return;
+    /* The yield path can revoke and restore the reservation's own leaves under
+     * the caller's VMA, so it must not pre-move a non-fixed request either:
+     * the kernel's selected address is the observable result.  Admission is
+     * decided after the kernel really created the VMA. */
+    if (ghost_yield) return;
     mm = kclf_task_mm(current);
     if (!mm || addr > ~0UL - len) return;
     for (retry = 0; retry <= KCLF_GHOST_SLOTS; retry++) {
@@ -371,8 +456,11 @@ static void ghost_brk_before(hook_fargs5_t *a, void *unused)
 }
 /* Final admission.  do_mmap() has already performed its MAP_FIXED_NOREPLACE,
  * MAP_TYPE, file-permission and file-operation checks, and mmap_region() is
- * about to unmap/create a VMA.  When the request conflicts with installed
- * leaves, the kernel alone decides whether a valid mapping is created:
+ * about to unmap/create a VMA.  The request may be fixed or non-fixed: in
+ * yield mode address selection leaves both alone, so a kernel-selected address
+ * that intersects the reservation arrives here too.  When the request
+ * conflicts with installed leaves, the kernel alone decides whether a valid
+ * mapping is created:
  *
  *  - success: the caller gets the mapping.  The admission after-hook suspends
  *    the reservation's own leaves in that range, so the address is genuinely
@@ -520,16 +608,137 @@ static void ghost_unmap_after(hook_fargs5_t *a, void *unused)
     if (ghost_yield && ghost_vma_overlap(mm, start, end)) return;
     (void)ghost_restore_range(mm, start, end);
 }
+/* mremap moves the page tables after copy_vma() returns.  A full PMD (or PUD)
+ * destination is moved at that level, and move_normal_pmd()/move_normal_pud()
+ * warn when that destination entry is already present -- which it is whenever
+ * the reservation's own leaf table lives there.  The destination is a maps
+ * hole: no VMA covers it, so every PTE in it belongs to this reservation, and
+ * the admission suspend clears all of them (a non-owned PTE aborts the
+ * admission instead).  The emptied tables can therefore be released exactly as
+ * the kernel's own free_pgtables() does after the last VMA left.  floor and
+ * ceiling equal the targeted span, so free_pgd_range() never drops a
+ * higher-level table that still serves another ghost or VMA.  A page-level
+ * move needs no release: the suspended destination slots are already zero. */
+static u64 ghost_pmd_bytes(void) { return ghost_page() * (ghost_page() / 8); }
+static u64 ghost_pud_bytes(void) { return ghost_pmd_bytes() * (ghost_page() / 8); }
+/* Installed-extent test.  Spans are published under the same mmap write lock
+ * this caller holds, so no registry lock is needed. */
+static int ghost_g_hit(const struct kclf_ghost *g, u64 start, u64 end)
+{
+    u64 ge = g->vaddr + g->npages * ghost_page();
+    u32 k;
+    if (g->span_overflow) return start < ge && g->vaddr < end;
+    for (k = 0; k < g->nspan; k++)
+        if (start < g->spans[k].end && g->spans[k].start < end) return 1;
+    return 0;
+}
+static void ghost_free_table_range(struct kclf_ghost *g, u64 start, u64 end)
+{
+    memset(g->tlb, 0, (unsigned long)ghost_tlb_size);
+    if (ghost_tlb_old) ghost_tlb_gather_old(g->tlb, g->mm, start, end);
+    else ghost_tlb_gather(g->tlb, g->mm);
+    g->pass_start = start;
+    g->pass_end = end;
+    g->pass = 1;
+#ifdef KCLF_GHOST_HOST
+    ghost_free_pgd(g->tlb, start, end, start, end);
+#else
+    kclf_ghost_call_free_pgd(g->tlb, start, end, start, end, (void *)ghost_free_pgd);
+#endif
+    g->pass = 0;
+    if (ghost_tlb_old) ghost_tlb_finish_old(g->tlb, start, end);
+    else ghost_tlb_finish(g->tlb);
+}
+/* Called with the mmap write lock held after ghost_suspend_admitted() cleared
+ * every owned leaf in [start,end).  Only VMA-free, full-size spans that
+ * intersect this reservation are touched; spans already released by an earlier
+ * ghost are simply absent and free_pgd_range() is a no-op for them. */
+static void ghost_drop_empty_tables(struct mm_struct *mm, u64 start, u64 end)
+{
+    u64 pmd = ghost_pmd_bytes(), pud = ghost_pud_bytes(), p;
+    int i;
+    if (!ghost_yield || start >= end) return;
+    for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
+        struct kclf_ghost *g = &ghosts[i];
+        u64 ge, lo;
+        if (__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) != GHOST_LIVE || g->mm != mm ||
+            !g->npages || __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE) || !g->tlb) continue;
+        ge = g->vaddr + g->npages * ghost_page();
+        if (end <= g->vaddr || start >= ge) continue;
+        lo = start > g->vaddr ? start : g->vaddr;
+        if (ge > end) ge = end;
+        /* PUD-sized spans: release the empty PMD table as well, otherwise a
+         * PUD-level move would still warn on a present destination entry. */
+        for (p = (lo + pud - 1) & ~(pud - 1); p + pud <= end && p < ge; p += pud)
+            if (ghost_g_hit(g, p, p + pud)) ghost_free_table_range(g, p, p + pud);
+        for (p = (lo + pmd - 1) & ~(pmd - 1); p + pmd <= end && p < ge; p += pmd)
+            if (ghost_g_hit(g, p, p + pmd)) ghost_free_table_range(g, p, p + pmd);
+    }
+}
 static void ghost_copy_before(hook_fargs5_t *a, void *unused)
 {
     struct vm_area_struct *vma;
     struct mm_struct *mm;
     u64 start = a->arg1, len = a->arg2;
     (void)unused;
-    if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !len || start > ~0UL - len) return;
+    if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !len || start > ~0UL - len ||
+        !a->arg0) return;
     vma = *(struct vm_area_struct **)a->arg0;
+    if (!vma) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
+    if (!mm) return;
+    if (ghost_yield && ghost_do_munmap) {
+        /* The kernel selected this destination.  Admit it exactly like a
+         * non-fixed mmap(): the caller owns the address and only installed
+         * leaves are a conflict.  An uninstalled pad/segment hole behaves like
+         * an ordinary hole; a later ghost_install() fails on the caller's VMA
+         * as before.  The leaves are suspended in the after hook, before
+         * move_page_tables() runs.  A reservation that is being installed or
+         * retired cannot be walked safely and is refused for that window. */
+        if (!ghost_conflict(mm, start, start + len, 0, 0)) return;
+        if (ghost_admit_unstable(mm, start, start + len)) { a->skip_origin = 1; a->ret = 0; return; }
+        a->local.data[0] = (u64)mm;
+        a->local.data[1] = start;
+        a->local.data[2] = len;
+        a->local.data[3] = GHOST_ADMIT_YIELD;
+        a->local.data[7] = GHOST_ADMIT_MAGIC;
+        return;
+    }
+    /* Without revoke/restore (or without do_munmap() for the failure path) no
+     * caller VMA may sit between owned leaves; keep the original whole-window
+     * fail-closed answer. */
     if (ghost_conflict(mm, start, start + len, 0, 1)) { a->skip_origin = 1; a->ret = 0; }
+}
+static void ghost_copy_after(hook_fargs5_t *a, void *unused)
+{
+    struct mm_struct *mm = (void *)a->local.data[0];
+    u64 start = a->local.data[1], len = a->local.data[2];
+    int rc, rolled = 0;
+    (void)unused;
+    if (a->local.data[7] != GHOST_ADMIT_MAGIC) return;
+    a->local.data[7] = 0;
+    if (!mm || !len || start > ~0UL - len || a->skip_origin) return;
+    if (!a->ret || a->ret >= (u64)-4095) return; /* copy_vma() created nothing */
+    rc = ghost_suspend_admitted(mm, start, start + len);
+    if (rc) {
+        /* The destination VMA really exists.  With a rollback primitive remove
+         * it and make copy_vma() look failed, so the kernel returns its own
+         * -ENOMEM and moves no page tables.  A transient walk/pin failure is
+         * fully undone by that rollback and must not disable the feature. */
+        if (ghost_do_munmap && !ghost_do_munmap(mm, start, len, 0)) {
+            (void)ghost_restore_range(mm, start, start + len);
+            a->ret = 0;
+            rolled = 1;
+        }
+        if (!rolled || rc == -EBUSY) {
+            __atomic_store_n(&ghost_broken, 1, __ATOMIC_RELEASE);
+            kclf_ghost_ok = 0;
+            logke("kclf: ghost remap revoke failed rc=%d\n", rc);
+        }
+        return;
+    }
+    if (!((start | len) & (ghost_page() - 1)))
+        ghost_drop_empty_tables(mm, start, start + len);
 }
 /* The kernel rounds free_pgd_range down to table boundaries. Ghost windows
  * must act as floor/ceiling constraints, even just OUTSIDE [addr,end). */
@@ -539,12 +748,24 @@ static void ghost_free_before(hook_fargs5_t *a, void *unused)
     struct mm_struct *mm;
     void (*origin)(void *, unsigned long, unsigned long, unsigned long, unsigned long);
     u64 addr = a->arg1, end = a->arg2, floor = a->arg3, ceiling = a->arg4;
-    int steps;
+    int steps, pass;
     (void)unused;
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE)) return;
     mm = *(struct mm_struct **)((char *)a->arg0 + ghost_tlb_mm_off);
     if (!ghost_mm_present(mm)) return;
     origin = (typeof(origin))wrap_get_origin_func(a);
+    /* Admission released one empty destination table that lies inside its own
+     * reservation.  That call must reach the origin unfiltered for exactly the
+     * requested span; the mmap write lock excludes any other release of this
+     * mm while the token is set. */
+    for (pass = 0; pass < KCLF_GHOST_SLOTS; pass++) {
+        struct kclf_ghost *g = &ghosts[pass];
+        if (!g->pass || g->mm != mm || g->pass_start != addr || g->pass_end != end) continue;
+        g->pass = 0;
+        a->skip_origin = 1;
+        origin((void *)a->arg0, addr, end, floor, ceiling);
+        return;
+    }
     a->skip_origin = 1;
     if (!end) end = ~0UL; /* valid user addresses are strictly below this */
     if (!ceiling) ceiling = ~0UL;
@@ -659,7 +880,7 @@ static int ghost_btf_release(const struct kclf_btf *b, int off)
 static void ghost_unhook(void)
 {
     if (ghost_hooks & 128) hook_unwrap(ghost_unmap_hook, ghost_unmap_before, ghost_unmap_after);
-    if (ghost_hooks & 64) hook_unwrap(ghost_copy_hook, ghost_copy_before, 0);
+    if (ghost_hooks & 64) hook_unwrap(ghost_copy_hook, ghost_copy_before, ghost_copy_after);
     if (ghost_hooks & 32) hook_unwrap(ghost_mmap_inner_hook, ghost_mmap_before, ghost_mmap_after);
     if (ghost_hooks & 16) hook_unwrap(ghost_mmap_hook, ghost_mmap_before, ghost_mmap_after);
     if (ghost_hooks & 8) hook_unwrap(ghost_brk_hook, ghost_brk_before, 0);
@@ -879,7 +1100,7 @@ int kclf_ghost_init(void)
         ghost_unmap_hooked = 1;
         ghost_yield = 1;
     }
-    if (hook_wrap(ghost_copy_hook, 5, ghost_copy_before, 0, 0)) goto fail;
+    if (hook_wrap(ghost_copy_hook, 5, ghost_copy_before, ghost_copy_after, 0)) goto fail;
     ghost_hooks |= 64;
     ghost_reaper = kclf_ks.kthread_create_on_node(ghost_reaper_fn, 0, -1, "kclf-reclaim");
     if (!ghost_reaper || (u64)ghost_reaper >= (u64)-4095) { ghost_reaper = 0; goto fail; }

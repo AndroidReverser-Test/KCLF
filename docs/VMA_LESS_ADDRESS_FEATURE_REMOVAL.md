@@ -4,6 +4,10 @@
 适用范围：`manual` 后端且 `ghost=on`。`linker` 后端和可见 VMA 回落布局不改变
 映射方式，只共用本节描述的 MM guards。
 
+> **第七轮注记（2026-12-06）**：有 `unmap_page_range()` 时，有效非固定请求也
+> 不再在选址阶段改址；本文“非固定 hint 落在窗口内会改址”的记录仅适用于无
+> yield 能力的回退。见[非固定映射放行](VMA_LESS_NONFIXED_YIELD.md)。
+>
 > **第二轮注记（2026-12-05）**：本文记录第一轮“选址阶段只与已安装 span 冲突”
 > 的实现。随后普通 App 用只写 fd 的固定请求证明 `get_unmapped_area()` 的检查
 > 仍早于 `do_mmap()` 的文件权限检查，会在 ghost 页上得到 `EEXIST`。当前实现已把

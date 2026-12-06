@@ -25,13 +25,23 @@ VMA 的文件固定请求整体交给内核判定：Binder 所有权、驱动检
 `mmap_region()` 不再提前返回 `EEXIST`，成功后只撤销该范围内的预留 PTE，
 `munmap` 后由 `unmap_page_range()` after hook 恢复。普通 App 的主动范围搜索
 在 198 个启用轮次中零候选、0 次冲突；没有 `unmap_page_range()` 的内核保持
-第四轮文件回滚和同步 `EEXIST` 回退。见
+第四轮文件回滚和同步 `EEXIST` 回退。第七轮把同一放行规则扩展到有效非固定
+映射：不再为避开预留窗口而改 hint，内核真正创建 VMA 后才撤销重叠叶，
+`munmap` 后恢复；普通 App 的 hint 空洞搜索在真机完整批次中零候选。没有
+`unmap_page_range()` 的内核仍保留旧改址保护。第八轮让 `mremap` 的
+`copy_vma()` 走同一最终准入：非固定 `DONTUNMAP` hint 落在预留内时保留内核创建
+的调用方 VMA，`copy_vma()` 返回后先撤销该范围叶、再移动页表，不再用 `ENOMEM`
+暴露 reservation；完整 PMD/PUD 目的的空表通过一次性 token 释放，避免内核表级
+迁移对预留表项告警。普通 App 的 remap 范围搜索在完整批次 171 个启用轮次中
+零候选、0 次范围拒绝。见
 [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)、
 [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md)、
 [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)、
 [第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)、
-[第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md)与
-[第六轮](docs/VMA_LESS_VALID_MAPPING_YIELD.md)。
+[第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md)、
+[第六轮](docs/VMA_LESS_VALID_MAPPING_YIELD.md)、
+[第七轮](docs/VMA_LESS_NONFIXED_YIELD.md)与
+[第八轮](docs/VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md)。
 
 KCLF 通过内核 `task_work` 借用目标线程，在 EL0 执行 SO 的构造与析构函数。
 默认 `manual` 后端映射并重定位 ELF；可显式选择 `linker` 后端调用目标 bionic loader。
@@ -71,11 +81,12 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 - 仅支持 ARM64 64 位目标和 Linux 5.x / 6.x；兼容性取决于运行时 ABI 和设备配置。
   ARM64 targets on Linux 5.x / 6.x only; runtime ABI and device configuration still apply.
 - 1.7.1 实测为 Xiaomi 13 / Android 13 / Linux 5.15.74 / 4K / 39 位用户 VA /
-  KernelPatch 0.12.0。Pixel 6 / Android 16 / Linux 6.1.134 的真机记录属于 1.7.0；
-  本轮另用其真实 BTF 验证 ABI。其他内核、16K/64K 真机和 legacy mmap 布局尚未验证。
-  Current device validation covers Xiaomi 13 / Android 13 / Linux 5.15.74.
-  The earlier 6.1 device evidence and current BTF/model checks do not certify
-  this binary on every 5.x/6.x kernel or on 16K/64K devices.
+  KernelPatch 0.12.0。第七轮的 manual+ghost 非固定映射放行在 Pixel 6 / Android 16 /
+  Linux 6.1.134 / 4K 上完成真机验证；其他内核、16K/64K 真机和 legacy mmap 布局
+  尚未验证。
+  Current device validation covers Xiaomi 13 / Android 13 / Linux 5.15.74 and
+  the round-seven Pixel 6 / Android 16 / Linux 6.1.134 checks. Other kernels,
+  16K/64K devices and legacy layouts are not certified.
 - VMA-less 映射在目标 `fork()` 后不继承；模块若要在子进程执行，需要在子进程
   重新加载。`quiesce=idle`（全部镜像已释放）仍是卸载前提。
   A VMA-less range is not inherited across `fork()`; load the module again in the
@@ -90,7 +101,7 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 | --- | --- |
 | 构建、命令、测试 App / Build, commands, test app | [USAGE](docs/USAGE.md) |
 | VMA-less 映射（默认后端）/ VMA-less mapping | [VMA_LESS_MAPPING](docs/VMA_LESS_MAPPING.md) |
-| 选址特征去除 / Address feature removal | [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) · [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md) · [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md) · [第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md) · [第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md) |
+| 选址特征去除 / Address feature removal | [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) · [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md) · [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md) · [第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md) · [第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md) · [第六轮](docs/VMA_LESS_VALID_MAPPING_YIELD.md) · [第七轮](docs/VMA_LESS_NONFIXED_YIELD.md) · [第八轮](docs/VMA_LESS_APP_SELF_CHECK_REMAP_YIELD.md) |
 | 架构、实现和限制 / Architecture and limits | [IMPLEMENTATION](docs/IMPLEMENTATION.md) |
 | ELF TLS 回归 / ELF TLS regression | [TLS_TESTING](docs/TLS_TESTING.md) |
 | 1.6.7 兼容性与验证 / Compatibility and validation | [COMPATIBILITY](docs/COMPATIBILITY_1.6.7.md) |

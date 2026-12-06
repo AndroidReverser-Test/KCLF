@@ -1,0 +1,643 @@
+{
+  "model": "Pixel 6",
+  "android": "16",
+  "api": "36",
+  "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+  "selinux": "Enforcing",
+  "apk_sha256": "3ffce080514ba377edaaa5da1d9c0964c48d57978ec2af62ab5389d2cdff9480",
+  "package": "org.codex.kclfdispatchcheck",
+  "initial_package_absent": true,
+  "note": "Ordinary callback and page controls only. No injected image in this experiment.",
+  "processes": [
+    {
+      "distinct": 1,
+      "same_dso": 1,
+      "normal": 128,
+      "false_alarm": 0,
+      "obsolete_generation": 64,
+      "wrong_generation_hit": 32,
+      "unregistered_hit": 32,
+      "concurrent": 16384,
+      "concurrent_bad": 0,
+      "observed_changes": 82,
+      "page": 4096,
+      "setup": 1,
+      "maps": [
+        3,
+        3
+      ],
+      "page_results": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          -14,
+          0
+        ],
+        [
+          -12,
+          -14,
+          -12
+        ]
+      ],
+      "page_scan_cpu_ns": 16887694,
+      "batch_calls": 16384,
+      "pairs_off_on_ns": [
+        [
+          620890,
+          649332
+        ],
+        [
+          619506,
+          648519
+        ],
+        [
+          620809,
+          649170
+        ],
+        [
+          619344,
+          647379
+        ],
+        [
+          620321,
+          647054
+        ],
+        [
+          619141,
+          647339
+        ],
+        [
+          629476,
+          646525
+        ],
+        [
+          619141,
+          646444
+        ],
+        [
+          627523,
+          646485
+        ],
+        [
+          619140,
+          646565
+        ],
+        [
+          619141,
+          646485
+        ],
+        [
+          619263,
+          647665
+        ]
+      ],
+      "business_errors": 0,
+      "pid": 12986,
+      "uid": 10312,
+      "CapEff": "0000000000000000",
+      "Seccomp": "2",
+      "domain": "u:r:untrusted_app:s0:c56,c257,c512,c768"
+    },
+    {
+      "distinct": 1,
+      "same_dso": 1,
+      "normal": 128,
+      "false_alarm": 0,
+      "obsolete_generation": 64,
+      "wrong_generation_hit": 32,
+      "unregistered_hit": 32,
+      "concurrent": 16384,
+      "concurrent_bad": 0,
+      "observed_changes": 713,
+      "page": 4096,
+      "setup": 1,
+      "maps": [
+        3,
+        3
+      ],
+      "page_results": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          -14,
+          0
+        ],
+        [
+          -12,
+          -14,
+          -12
+        ]
+      ],
+      "page_scan_cpu_ns": 17158533,
+      "batch_calls": 16384,
+      "pairs_off_on_ns": [
+        [
+          621501,
+          652954
+        ],
+        [
+          622803,
+          655762
+        ],
+        [
+          625123,
+          648519
+        ],
+        [
+          626709,
+          658285
+        ],
+        [
+          625325,
+          664186
+        ],
+        [
+          630087,
+          657023
+        ],
+        [
+          631958,
+          648885
+        ],
+        [
+          620036,
+          649373
+        ],
+        [
+          628946,
+          656739
+        ],
+        [
+          622559,
+          656738
+        ],
+        [
+          631510,
+          660603
+        ],
+        [
+          620931,
+          651163
+        ]
+      ],
+      "business_errors": 0,
+      "pid": 13070,
+      "uid": 10312,
+      "CapEff": "0000000000000000",
+      "Seccomp": "2",
+      "domain": "u:r:untrusted_app:s0:c56,c257,c512,c768"
+    },
+    {
+      "distinct": 1,
+      "same_dso": 1,
+      "normal": 128,
+      "false_alarm": 0,
+      "obsolete_generation": 64,
+      "wrong_generation_hit": 32,
+      "unregistered_hit": 32,
+      "concurrent": 16384,
+      "concurrent_bad": 0,
+      "observed_changes": 1347,
+      "page": 4096,
+      "setup": 1,
+      "maps": [
+        3,
+        3
+      ],
+      "page_results": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          -14,
+          0
+        ],
+        [
+          -12,
+          -14,
+          -12
+        ]
+      ],
+      "page_scan_cpu_ns": 25663373,
+      "batch_calls": 16384,
+      "pairs_off_on_ns": [
+        [
+          1016439,
+          1077637
+        ],
+        [
+          1016480,
+          1061524
+        ],
+        [
+          1016480,
+          971314
+        ],
+        [
+          840779,
+          877971
+        ],
+        [
+          840780,
+          886923
+        ],
+        [
+          842407,
+          879639
+        ],
+        [
+          840779,
+          877889
+        ],
+        [
+          841065,
+          881470
+        ],
+        [
+          840861,
+          877807
+        ],
+        [
+          842448,
+          907837
+        ],
+        [
+          840861,
+          877807
+        ],
+        [
+          889894,
+          877848
+        ]
+      ],
+      "business_errors": 0,
+      "pid": 13110,
+      "uid": 10312,
+      "CapEff": "0000000000000000",
+      "Seccomp": "2",
+      "domain": "u:r:untrusted_app:s0:c56,c257,c512,c768"
+    },
+    {
+      "distinct": 1,
+      "same_dso": 1,
+      "normal": 128,
+      "false_alarm": 0,
+      "obsolete_generation": 64,
+      "wrong_generation_hit": 32,
+      "unregistered_hit": 32,
+      "concurrent": 16384,
+      "concurrent_bad": 0,
+      "observed_changes": 3,
+      "page": 4096,
+      "setup": 1,
+      "maps": [
+        3,
+        3
+      ],
+      "page_results": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          -14,
+          0
+        ],
+        [
+          -12,
+          -14,
+          -12
+        ]
+      ],
+      "page_scan_cpu_ns": 34230385,
+      "batch_calls": 16384,
+      "pairs_off_on_ns": [
+        [
+          1202514,
+          1253052
+        ],
+        [
+          1258179,
+          1253051
+        ],
+        [
+          1034180,
+          1061361
+        ],
+        [
+          1016560,
+          1064535
+        ],
+        [
+          1016520,
+          1061239
+        ],
+        [
+          1016520,
+          1054729
+        ],
+        [
+          1047770,
+          1061279
+        ],
+        [
+          1016642,
+          1108561
+        ],
+        [
+          1016520,
+          1061239
+        ],
+        [
+          1016520,
+          1065022
+        ],
+        [
+          1016561,
+          1063803
+        ],
+        [
+          1016479,
+          1063233
+        ]
+      ],
+      "business_errors": 0,
+      "pid": 13134,
+      "uid": 10312,
+      "CapEff": "0000000000000000",
+      "Seccomp": "2",
+      "domain": "u:r:untrusted_app:s0:c56,c257,c512,c768"
+    },
+    {
+      "distinct": 1,
+      "same_dso": 1,
+      "normal": 128,
+      "false_alarm": 0,
+      "obsolete_generation": 64,
+      "wrong_generation_hit": 32,
+      "unregistered_hit": 32,
+      "concurrent": 16384,
+      "concurrent_bad": 0,
+      "observed_changes": 262,
+      "page": 4096,
+      "setup": 1,
+      "maps": [
+        3,
+        3
+      ],
+      "page_results": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          -14,
+          0
+        ],
+        [
+          -12,
+          -14,
+          -12
+        ]
+      ],
+      "page_scan_cpu_ns": 26796792,
+      "batch_calls": 16384,
+      "pairs_off_on_ns": [
+        [
+          1031574,
+          1214764
+        ],
+        [
+          1202474,
+          1256591
+        ],
+        [
+          1200155,
+          1252889
+        ],
+        [
+          1200114,
+          1254842
+        ],
+        [
+          1200195,
+          1317831
+        ],
+        [
+          1200073,
+          1253174
+        ],
+        [
+          1204712,
+          1255290
+        ],
+        [
+          1202027,
+          1253051
+        ],
+        [
+          1200154,
+          1252929
+        ],
+        [
+          1202474,
+          1313029
+        ],
+        [
+          1200155,
+          1252930
+        ],
+        [
+          1200073,
+          1257610
+        ]
+      ],
+      "business_errors": 0,
+      "pid": 13158,
+      "uid": 10312,
+      "CapEff": "0000000000000000",
+      "Seccomp": "2",
+      "domain": "u:r:untrusted_app:s0:c56,c257,c512,c768"
+    },
+    {
+      "distinct": 1,
+      "same_dso": 1,
+      "normal": 128,
+      "false_alarm": 0,
+      "obsolete_generation": 64,
+      "wrong_generation_hit": 32,
+      "unregistered_hit": 32,
+      "concurrent": 16384,
+      "concurrent_bad": 0,
+      "observed_changes": 1088,
+      "page": 4096,
+      "setup": 1,
+      "maps": [
+        3,
+        3
+      ],
+      "page_results": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          -14,
+          0
+        ],
+        [
+          -12,
+          -14,
+          -12
+        ]
+      ],
+      "page_scan_cpu_ns": 35935509,
+      "batch_calls": 16384,
+      "pairs_off_on_ns": [
+        [
+          1200318,
+          1269694
+        ],
+        [
+          1200074,
+          1253133
+        ],
+        [
+          1200032,
+          1255168
+        ],
+        [
+          1200032,
+          1253092
+        ],
+        [
+          1461100,
+          1580281
+        ],
+        [
+          1513428,
+          1583414
+        ],
+        [
+          1513469,
+          1425903
+        ],
+        [
+          1202758,
+          1253174
+        ],
+        [
+          1220744,
+          1253174
+        ],
+        [
+          1239869,
+          1256022
+        ],
+        [
+          1201254,
+          1256185
+        ],
+        [
+          1200074,
+          1255331
+        ]
+      ],
+      "business_errors": 0,
+      "pid": 13182,
+      "uid": 10312,
+      "CapEff": "0000000000000000",
+      "Seccomp": "2",
+      "domain": "u:r:untrusted_app:s0:c56,c257,c512,c768"
+    }
+  ],
+  "complete": true,
+  "package_removed": true,
+  "date_local": "2026-12-06",
+  "registration_controls": {
+    "unit": "dispatch within a test process",
+    "ordinary_dispatches": 99072,
+    "false_contract_violations_in_ordinary_dispatches": 0,
+    "staged_mismatches": 384,
+    "prior_generation_hits": 192,
+    "unregistered_same_dso_hits": 192,
+    "fresh_processes": 6,
+    "requested_app_permissions": [],
+    "app_debuggable": false,
+    "page_results_columns": [
+      "mincore before (zero or negative errno)",
+      "pipe copy (one or negative errno)",
+      "mincore after (zero or negative errno)"
+    ],
+    "page_results_rows": [
+      "private readable page",
+      "private protection-only page",
+      "released page between private guard pages"
+    ],
+    "maps_bit_order_lsb_first": [
+      "readable",
+      "protected",
+      "released"
+    ]
+  },
+  "timing": {
+    "quantity": "Synthetic paired batch thread CPU difference (on minus off) divided by 16384 normal dispatches, including the same existing lock and callback in both arms. One warm-up batch per arm excluded. Alternating arm order. No application frame measurement.",
+    "pairs": 72,
+    "median_delta_ns_per_dispatch": 2.302276611328125,
+    "min_and_max_delta_ns_per_dispatch": [
+      -5.3446044921875,
+      11.1810302734375
+    ],
+    "min_and_max_three_page_control_cpu_ms": [
+      16.887694,
+      35.935509
+    ]
+  },
+  "device_module_checks": {
+    "consumer": "external observer only; read-only KPM listing",
+    "list_rows_before": 0,
+    "list_rows_after": 0,
+    "module_changes_in_this_test": 0
+  },
+  "sources": {
+    "check.c": "9de7d8ad662716aac059e518dda6afb16b7b43db476017c30fc4aafab82caba8",
+    "ProbeReceiver.java": "85f5be4a170d35a697f274931b92b914f47370aeeb614cf96bc42453492d66d2",
+    "AndroidManifest.xml": "04b1dfef4d45d16f94cbcdeda770d4410642852284363017f0dd6ffe0fd2bf65",
+    "build.py": "c30c41efbc4284b0bf4ec8e94d050213231461e230cf65e2ce80912d8af290ae",
+    "run_controls.py": "496752e1186daf5bc827e7b54053747ac0c61ea55bf841fa5bfef37736cd7cf0",
+    "results.json": "8faa4a35639d42fbd886cc198763db1e70c5af0d7ae022a2a0f0db843f1e141a"
+  },
+  "archive_recount": {
+    "commit": "5976a07",
+    "kpm_sha256": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+    "archive_run": "yield-live-de5be278f428",
+    "archive_results_sha256": "1dc2e5a4d087b3c2c3730cc8f93ef259a990d67eb1267b161a688a0fafa65eb0",
+    "enabled_rounds": 198,
+    "complete_rounds": 198,
+    "unknown": 0,
+    "queries": 11484,
+    "successful_mappings": 11484,
+    "conflicts": 0,
+    "candidate_rounds": 0,
+    "rounds_with_stable_reservation_label": 57,
+    "whole_reservation_inside_window_outside_stack_exclusion": 57,
+    "candidate_rounds_among_these": 0
+  }
+}

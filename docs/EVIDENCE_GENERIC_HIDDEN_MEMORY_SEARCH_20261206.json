@@ -1,0 +1,2676 @@
+{
+  "title": "Non-fixed mmap hint search for unknown-address KCLF VMA-less pages",
+  "date": "2026-12-06",
+  "kclf_commit": "5976a07",
+  "method": {
+    "range": "[0x10000, 0x8000000000) on this device",
+    "exclusions": "Visible VMAs and 64 MiB below the main stack; initial snapshot and max 2 s cache",
+    "query": "Non-fixed PROT_NONE MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, at most 1 GiB; unmap returned range",
+    "search": "Split redirected hints; trim refreshed visible intervals; resume pending ranges on budget/capacity",
+    "confirmation": "mincore ENOMEM, private pipe copy succeeds, mincore ENOMEM; repeat between two new maps with unchanged hole boundaries",
+    "default_step_budget": {
+      "queries": 4096,
+      "soft_wall_ms": 300,
+      "candidates": 256
+    },
+    "input": [
+      "count",
+      "pause_ms",
+      "enabled",
+      "max_queries"
+    ],
+    "output_classification": "Readable no-VMA candidate during non-atomic observations; complete is traversal coverage only"
+  },
+  "quantiles": "Nearest rank ceil(p*n)-1 for p95/p99; arithmetic middle for median",
+  "formal_runs": [
+    {
+      "summary": {
+        "run": "hint-live-8b2919750668",
+        "high_churn": false,
+        "experiment_completed": true,
+        "processes": 17,
+        "real_loads": 12,
+        "enabled_rounds": 233,
+        "complete_rounds": 217,
+        "base_matrix": {
+          "steps": 198,
+          "complete": 198
+        },
+        "expected_live_rounds": 75,
+        "positive_live_rounds": 75,
+        "expected_negative_rounds": 132,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 88,
+        "unknown": 0,
+        "ordinary_exclusions": 284,
+        "unreadable_redirect_pages": 1774,
+        "unstable": 0,
+        "queries": 197782,
+        "redirected_queries": 10323,
+        "successful_mappings": 197782,
+        "budget_hit_steps": 13,
+        "capacity_hit_steps": 3,
+        "omitted_sweep_bytes": 0,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-1",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-2",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-low-rate",
+            "rounds": 3,
+            "reservation_in_window": 3,
+            "matching_elf_layout": 3,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-foreground",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-background",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-resumed",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "planned_gib": {
+          "count": 233,
+          "min": 495.2509460449219,
+          "median": 495.30204010009766,
+          "p95": 495.57477951049805,
+          "p99": 495.61570739746094,
+          "max": 495.61570739746094
+        },
+        "full_sweep_coverage_gib": {
+          "count": 217,
+          "min": 495.2509460449219,
+          "median": 495.30206298828125,
+          "p95": 495.57477951049805,
+          "p99": 495.61570739746094,
+          "max": 495.61570739746094
+        },
+        "step_timing": {
+          "cpu_us": {
+            "count": 233,
+            "min": 856,
+            "median": 49583,
+            "p95": 108460,
+            "p99": 136220,
+            "max": 165005
+          },
+          "wall_us": {
+            "count": 233,
+            "min": 857,
+            "median": 90338,
+            "p95": 168446,
+            "p99": 199601,
+            "max": 212674
+          },
+          "queries": {
+            "count": 233,
+            "min": 34,
+            "median": 856,
+            "p95": 1051,
+            "p99": 1376,
+            "max": 1379
+          },
+          "maps_reads": {
+            "count": 233,
+            "min": 0,
+            "median": 1,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 233,
+            "min": 0,
+            "median": 33277,
+            "p95": 76503,
+            "p99": 87812,
+            "max": 101627
+          },
+          "max_mapped_us": {
+            "count": 233,
+            "min": 17,
+            "median": 1075,
+            "p95": 3912,
+            "p99": 6618,
+            "max": 7425
+          },
+          "max_query_us": {
+            "count": 233,
+            "min": 36,
+            "median": 2760,
+            "p95": 4481,
+            "p99": 7363,
+            "max": 9531
+          }
+        },
+        "base_matrix_timing": {
+          "cpu_us": {
+            "count": 198,
+            "min": 11834,
+            "median": 51174.5,
+            "p95": 98412,
+            "p99": 154411,
+            "max": 165005
+          },
+          "wall_us": {
+            "count": 198,
+            "min": 23467,
+            "median": 91810.5,
+            "p95": 163075,
+            "p99": 199601,
+            "max": 212674
+          },
+          "queries": {
+            "count": 198,
+            "min": 847,
+            "median": 857.0,
+            "p95": 1049,
+            "p99": 1057,
+            "max": 1065
+          },
+          "maps_reads": {
+            "count": 198,
+            "min": 0,
+            "median": 1.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 198,
+            "min": 0,
+            "median": 36161.5,
+            "p95": 75848,
+            "p99": 88116,
+            "max": 101627
+          }
+        },
+        "window_bounds": [
+          [
+            "10000",
+            "8000000000"
+          ]
+        ],
+        "groups": {
+          "no-kpm-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1181,
+              "min": 3.778384,
+              "median": 7.601037,
+              "p95": 9.408251,
+              "p99": 10.334205,
+              "max": 15.300338
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.011859425833202297,
+              "median": 0.012357105280374826,
+              "p95": 0.029393725297159192,
+              "p99": 0.029393725297159192,
+              "max": 0.029393725297159192
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1418,
+              "min": 3.167986,
+              "median": 7.616937999999999,
+              "p95": 9.493715,
+              "p99": 10.390818,
+              "max": 12.104498
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 8.432770730071004,
+              "median": 8.441879212859103,
+              "p95": 9.83212855262603,
+              "p99": 9.83212855262603,
+              "max": 9.83212855262603
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 17660,
+              "median": 41582.5,
+              "p95": 56895,
+              "p99": 78637,
+              "max": 78637
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 40200,
+              "median": 74632.0,
+              "p95": 105225,
+              "p99": 133075,
+              "max": 133075
+            },
+            "query_us": {
+              "count": 36,
+              "min": 15845,
+              "median": 31004.0,
+              "p95": 46166,
+              "p99": 48391,
+              "max": 48391
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 0,
+              "median": 25285.0,
+              "p95": 44754,
+              "p99": 67381,
+              "max": 67381
+            },
+            "queries": {
+              "count": 36,
+              "min": 851,
+              "median": 852.0,
+              "p95": 867,
+              "p99": 872,
+              "max": 872
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 243,
+              "median": 748.5,
+              "p95": 3215,
+              "p99": 3224,
+              "max": 3224
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 443,
+              "median": 2319.0,
+              "p95": 4443,
+              "p99": 4730,
+              "max": 4730
+            },
+            "cached_wall_us": {
+              "count": 11,
+              "min": 42392,
+              "median": 48007,
+              "p95": 66131,
+              "p99": 66131,
+              "max": 66131
+            },
+            "cached_cpu_us": {
+              "count": 11,
+              "min": 17660,
+              "median": 22666,
+              "p95": 29108,
+              "p99": 29108,
+              "max": 29108
+            },
+            "fresh_wall_us": {
+              "count": 25,
+              "min": 40200,
+              "median": 80684,
+              "p95": 105225,
+              "p99": 133075,
+              "max": 133075
+            },
+            "fresh_cpu_us": {
+              "count": 25,
+              "min": 21382,
+              "median": 44902,
+              "p95": 56895,
+              "p99": 78637,
+              "max": 78637
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "kpm-only-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1183,
+              "min": 3.129361,
+              "median": 7.376723,
+              "p95": 9.340384,
+              "p99": 10.423237,
+              "max": 13.661042
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.01062650811990355,
+              "median": 0.0177039350239699,
+              "p95": 0.022016114125077972,
+              "p99": 0.022016114125077972,
+              "max": 0.022016114125077972
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1411,
+              "min": 2.923969,
+              "median": 7.105763,
+              "p95": 9.239124,
+              "p99": 10.392284,
+              "max": 13.497201
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 7.384502700684513,
+              "median": 8.218015064152471,
+              "p95": 10.121946736151108,
+              "p99": 10.121946736151108,
+              "max": 10.121946736151108
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 11834,
+              "median": 31610.0,
+              "p95": 57116,
+              "p99": 65102,
+              "max": 65102
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 23467,
+              "median": 64384.5,
+              "p95": 103085,
+              "p99": 103548,
+              "max": 103548
+            },
+            "query_us": {
+              "count": 36,
+              "min": 9514,
+              "median": 35460.0,
+              "p95": 48449,
+              "p99": 48679,
+              "max": 48679
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 0,
+              "median": 12730.5,
+              "p95": 44977,
+              "p99": 51807,
+              "max": 51807
+            },
+            "queries": {
+              "count": 36,
+              "min": 847,
+              "median": 851.5,
+              "p95": 869,
+              "p99": 871,
+              "max": 871
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 200,
+              "median": 751.0,
+              "p95": 3586,
+              "p99": 4038,
+              "max": 4038
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 208,
+              "median": 2505.5,
+              "p95": 4267,
+              "p99": 5101,
+              "max": 5101
+            },
+            "cached_wall_us": {
+              "count": 16,
+              "min": 24704,
+              "median": 52947.5,
+              "p95": 66478,
+              "p99": 66478,
+              "max": 66478
+            },
+            "cached_cpu_us": {
+              "count": 16,
+              "min": 11834,
+              "median": 25938.5,
+              "p95": 31030,
+              "p99": 31030,
+              "max": 31030
+            },
+            "fresh_wall_us": {
+              "count": 20,
+              "min": 23467,
+              "median": 89113.5,
+              "p95": 103085,
+              "p99": 103548,
+              "max": 103548
+            },
+            "fresh_cpu_us": {
+              "count": 20,
+              "min": 12045,
+              "median": 49649.0,
+              "p95": 57116,
+              "p99": 65102,
+              "max": 65102
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "passive-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1183,
+              "min": 3.864578,
+              "median": 7.591162,
+              "p95": 9.45092,
+              "p99": 10.276301,
+              "max": 12.26998
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.011734169067374466,
+              "median": 0.01501860159665751,
+              "p95": 0.017407753896100445,
+              "p99": 0.017407753896100445,
+              "max": 0.017407753896100445
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1614,
+              "min": 3.223717,
+              "median": 7.1524125000000005,
+              "p95": 9.328434,
+              "p99": 10.113452,
+              "max": 11.993838
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 15.682142895903613,
+              "median": 16.083620855941394,
+              "p95": 17.200045508534878,
+              "p99": 17.200045508534878,
+              "max": 17.200045508534878
+            },
+            "high_cycles": 0,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 56666,
+              "median": 82130.5,
+              "p95": 97430,
+              "p99": 110352,
+              "max": 110352
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 90338,
+              "median": 130409.5,
+              "p95": 168446,
+              "p99": 189648,
+              "max": 189648
+            },
+            "query_us": {
+              "count": 36,
+              "min": 24490,
+              "median": 42051.0,
+              "p95": 58088,
+              "p99": 59552,
+              "max": 59552
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 34070,
+              "median": 61024.5,
+              "p95": 83344,
+              "p99": 101627,
+              "max": 101627
+            },
+            "queries": {
+              "count": 36,
+              "min": 937,
+              "median": 944.0,
+              "p95": 985,
+              "p99": 1026,
+              "max": 1026
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 435,
+              "median": 1652.5,
+              "p95": 4831,
+              "p99": 5710,
+              "max": 5710
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 482,
+              "median": 3034.0,
+              "p95": 4853,
+              "p99": 5718,
+              "max": 5718
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 36,
+              "min": 90338,
+              "median": 130409.5,
+              "p95": 168446,
+              "p99": 189648,
+              "max": 189648
+            },
+            "fresh_cpu_us": {
+              "count": 36,
+              "min": 56666,
+              "median": 82130.5,
+              "p95": 97430,
+              "p99": 110352,
+              "max": 110352
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 3,
+              "median": 3.0,
+              "p95": 4,
+              "p99": 4,
+              "max": 4
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": -0.216726
+          },
+          {
+            "label": "kpm-only-1",
+            "delta_ms": -0.055878
+          },
+          {
+            "label": "kpm-only-2",
+            "delta_ms": 0.241483
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": 0.305628
+          },
+          {
+            "label": "no-kpm-1",
+            "delta_ms": -1.034876
+          },
+          {
+            "label": "no-kpm-2",
+            "delta_ms": 0.033393
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -0.527085
+          },
+          {
+            "label": "passive-1",
+            "delta_ms": 0.248992
+          },
+          {
+            "label": "passive-2",
+            "delta_ms": -0.798552
+          }
+        ],
+        "total_frames": 12049,
+        "over_deadline_frames": 0,
+        "lost_frame_reports": 0,
+        "enabled_frames": 8502,
+        "enabled_over_deadline_frames": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=20",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "workload": {
+          "business_calls": 13251,
+          "business_errors": 0,
+          "plugin_cycles": 878,
+          "plugin_errors": 0,
+          "churn_cycles": 53826,
+          "churn_errors": 0,
+          "high_cycles": 0,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "short_lifetimes": [
+          {
+            "label": "transient-0",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-1",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-2",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          }
+        ],
+        "extended": [
+          {
+            "label": "multiple",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 2,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 3,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 4,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 5,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              },
+              {
+                "sweep_id": 6,
+                "steps": 1,
+                "pages": 40,
+                "matched_images": 3,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              48
+            ],
+            "cross_request_resume": false
+          },
+          {
+            "label": "large",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 2,
+                "pages": 260,
+                "matched_images": 1,
+                "outside": 0
+              },
+              {
+                "sweep_id": 2,
+                "steps": 2,
+                "pages": 260,
+                "matched_images": 1,
+                "outside": 0
+              },
+              {
+                "sweep_id": 3,
+                "steps": 2,
+                "pages": 260,
+                "matched_images": 1,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              51
+            ],
+            "cross_request_resume": false
+          },
+          {
+            "label": "budget",
+            "completed_sweeps": [
+              {
+                "sweep_id": 1,
+                "steps": 8,
+                "pages": 8,
+                "matched_images": 1,
+                "outside": 0
+              }
+            ],
+            "sample_ids": [
+              54,
+              55
+            ],
+            "cross_request_resume": true
+          }
+        ],
+        "operation_retries": []
+      },
+      "stable_ground_truth": {
+        "rounds": 57,
+        "reservation_in_window": 57,
+        "matching_elf_layout": 57,
+        "outside_pages": 0
+      },
+      "identities": [
+        {
+          "pid": 19589,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 19694,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 19784,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 19888,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 19978,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20070,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20202,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20333,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20463,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20622,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20750,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20874,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 20995,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 21138,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 21213,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 21370,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 21489,
+          "uid": 10318,
+          "domain": "u:r:untrusted_app:s0:c62,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        }
+      ],
+      "boot_id": "710561e6-80fd-41ef-94b9-0a2e70a6478b",
+      "device": {
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "debuggable": "0",
+        "selinux": "Enforcing"
+      },
+      "remote_kpm_sha256": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+      "source_and_binary_sha256_at_run": {
+        "check.c": "5de21a9539404f8899d787e90f2b58281cebb0f2e75c7512edc1ccc6cc6dc4cc",
+        "workload.c": "fa7c225ca95ee1a03f22a087f78d8ded2d62fc40dd95828a382190bc74b2d66e",
+        "workload.h": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5",
+        "MainActivity.java": "098bfe24a231b69a65957d05adbb6492acb100f731de3861c95df61950410c82",
+        "ProbeReceiver.java": "6ffd1b2905679571b62ea92495c647afa188b24a63e0df1906f2a309fa3e71df",
+        "AndroidManifest.xml": "5c798d668379e7137a1f6e867ab3de25f49a8bc24e2a9a98cdb75241386ebcb9",
+        "build.py": "92f040e45eb62c4db4b35b7038492a5c7299a7ad3a8f79dcca9c9c9b1568916a",
+        "device_test.py": "38e346c7ef0f11638a404fe31cd8ae4253d1a9d5768ff8b6c245ff1adbb2c362",
+        "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "payload.c": "d96191f44f568f28297a75115501823034055513dc520cfbccb20768581c4fcc",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "6060a72fea0463e25333d7e430edea5e7d741a37ab90038c36b632cee9f4ca43",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "libhold.so": "e0e17efcb30096c6217fde0ed5e708d0c7b994a10313e62b2dc85fe4127dbf26",
+        "kclf.kpm": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+        "hint_scan.c": "cafe8c132d8743053e2ee9b97f2bc72f20ee589a7da6f6664bdc1c051c2ea4de",
+        "hint_scan.h": "b663bbbb39ceed379913a99fb7e17ca916d7bffbd98a4e660d4fe297431a430d"
+      },
+      "artifacts": [
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/results.json",
+          "sha256": "ad13b15c7b3fcf9040bba96522908e53f9ddc23c980a6d163c3d1832e1e6a4e3"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/controller.log",
+          "sha256": "8fccf92a7d9bf5ea4f579f1b23e37a82a2a9bf6fd2be217a28ce4bcb8e3148cb"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/dmesg-new.txt",
+          "sha256": "ffadadcecf2a5995ae2a19e3b0f4c25a39278c944c44ceb78ed036d998ab97d8"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/events-after.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/app-logcat.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/package.txt",
+          "sha256": "1b1a5ff687ef01f0b5b061a05028206c31c05225ee7977fcec0db04c9ed17069"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/summary.json",
+          "sha256": "bd6e62399351798c0b7f0e8f92388ce15b351313ae7bb1a5f0ba0aeed033e36c"
+        }
+      ],
+      "source_snapshots": [
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/AndroidManifest.xml",
+          "sha256": "5c798d668379e7137a1f6e867ab3de25f49a8bc24e2a9a98cdb75241386ebcb9"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/build.py",
+          "sha256": "92f040e45eb62c4db4b35b7038492a5c7299a7ad3a8f79dcca9c9c9b1568916a"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/check.c",
+          "sha256": "5de21a9539404f8899d787e90f2b58281cebb0f2e75c7512edc1ccc6cc6dc4cc"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/device_test.py",
+          "sha256": "38e346c7ef0f11638a404fe31cd8ae4253d1a9d5768ff8b6c245ff1adbb2c362"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/hint_scan.c",
+          "sha256": "cafe8c132d8743053e2ee9b97f2bc72f20ee589a7da6f6664bdc1c051c2ea4de"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/hint_scan.h",
+          "sha256": "b663bbbb39ceed379913a99fb7e17ca916d7bffbd98a4e660d4fe297431a430d"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/MainActivity.java",
+          "sha256": "098bfe24a231b69a65957d05adbb6492acb100f731de3861c95df61950410c82"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/ordinary.c",
+          "sha256": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/passive.c",
+          "sha256": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/payload.c",
+          "sha256": "d96191f44f568f28297a75115501823034055513dc520cfbccb20768581c4fcc"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/ProbeReceiver.java",
+          "sha256": "6ffd1b2905679571b62ea92495c647afa188b24a63e0df1906f2a309fa3e71df"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/workload.c",
+          "sha256": "fa7c225ca95ee1a03f22a087f78d8ded2d62fc40dd95828a382190bc74b2d66e"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-8b2919750668/sources/workload.h",
+          "sha256": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5"
+        }
+      ]
+    },
+    {
+      "summary": {
+        "run": "hint-live-13fb974b0f69",
+        "high_churn": true,
+        "experiment_completed": true,
+        "processes": 14,
+        "real_loads": 7,
+        "enabled_rounds": 198,
+        "complete_rounds": 198,
+        "base_matrix": {
+          "steps": 198,
+          "complete": 198
+        },
+        "expected_live_rounds": 75,
+        "positive_live_rounds": 75,
+        "expected_negative_rounds": 123,
+        "positive_negative_rounds": 0,
+        "fresh_candidate_verifications": 75,
+        "unknown": 0,
+        "ordinary_exclusions": 273,
+        "unreadable_redirect_pages": 1414,
+        "unstable": 0,
+        "queries": 177654,
+        "redirected_queries": 6866,
+        "successful_mappings": 177654,
+        "budget_hit_steps": 0,
+        "capacity_hit_steps": 0,
+        "omitted_sweep_bytes": 0,
+        "image_comparisons": [
+          {
+            "label": "passive-0",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-1",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-2",
+            "rounds": 12,
+            "reservation_in_window": 12,
+            "matching_elf_layout": 12,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "passive-low-rate",
+            "rounds": 3,
+            "reservation_in_window": 3,
+            "matching_elf_layout": 3,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-foreground",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-background",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          },
+          {
+            "label": "lifecycle-resumed",
+            "rounds": 6,
+            "reservation_in_window": 6,
+            "matching_elf_layout": 6,
+            "pages_outside_reservation": 0
+          }
+        ],
+        "planned_gib": {
+          "count": 198,
+          "min": 495.23545837402344,
+          "median": 495.2854537963867,
+          "p95": 495.5582580566406,
+          "p99": 495.56581115722656,
+          "max": 495.56581115722656
+        },
+        "full_sweep_coverage_gib": {
+          "count": 198,
+          "min": 495.23545837402344,
+          "median": 495.2854537963867,
+          "p95": 495.5582580566406,
+          "p99": 495.56581115722656,
+          "max": 495.56581115722656
+        },
+        "step_timing": {
+          "cpu_us": {
+            "count": 198,
+            "min": 9943,
+            "median": 50752.5,
+            "p95": 88589,
+            "p99": 160425,
+            "max": 163466
+          },
+          "wall_us": {
+            "count": 198,
+            "min": 22481,
+            "median": 91033.0,
+            "p95": 146972,
+            "p99": 213973,
+            "max": 226548
+          },
+          "queries": {
+            "count": 198,
+            "min": 847,
+            "median": 856.0,
+            "p95": 1039,
+            "p99": 1047,
+            "max": 1052
+          },
+          "maps_reads": {
+            "count": 198,
+            "min": 0,
+            "median": 2.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 198,
+            "min": 0,
+            "median": 35607.5,
+            "p95": 67551,
+            "p99": 109853,
+            "max": 112208
+          },
+          "max_mapped_us": {
+            "count": 198,
+            "min": 69,
+            "median": 1447.5,
+            "p95": 3900,
+            "p99": 4646,
+            "max": 4805
+          },
+          "max_query_us": {
+            "count": 198,
+            "min": 72,
+            "median": 2713.5,
+            "p95": 4818,
+            "p99": 9772,
+            "max": 12391
+          }
+        },
+        "base_matrix_timing": {
+          "cpu_us": {
+            "count": 198,
+            "min": 9943,
+            "median": 50752.5,
+            "p95": 88589,
+            "p99": 160425,
+            "max": 163466
+          },
+          "wall_us": {
+            "count": 198,
+            "min": 22481,
+            "median": 91033.0,
+            "p95": 146972,
+            "p99": 213973,
+            "max": 226548
+          },
+          "queries": {
+            "count": 198,
+            "min": 847,
+            "median": 856.0,
+            "p95": 1039,
+            "p99": 1047,
+            "max": 1052
+          },
+          "maps_reads": {
+            "count": 198,
+            "min": 0,
+            "median": 2.0,
+            "p95": 4,
+            "p99": 4,
+            "max": 4
+          },
+          "maps_us": {
+            "count": 198,
+            "min": 0,
+            "median": 35607.5,
+            "p95": 67551,
+            "p99": 109853,
+            "max": 112208
+          }
+        },
+        "window_bounds": [
+          [
+            "10000",
+            "8000000000"
+          ]
+        ],
+        "groups": {
+          "no-kpm-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1183,
+              "min": 2.909719,
+              "median": 6.709964,
+              "p95": 9.081131,
+              "p99": 10.175564,
+              "max": 15.455444
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.0111486772341097,
+              "median": 0.022570557718307054,
+              "p95": 0.032850369137657494,
+              "p99": 0.032850369137657494,
+              "max": 0.032850369137657494
+            },
+            "high_cycles": 17571,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "no-kpm-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1417,
+              "min": 3.181626,
+              "median": 6.417586,
+              "p95": 8.928953,
+              "p99": 9.845728,
+              "max": 15.670216
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 8.113975909567513,
+              "median": 8.186633975977724,
+              "p95": 8.791481748245758,
+              "p99": 8.791481748245758,
+              "max": 8.791481748245758
+            },
+            "high_cycles": 16493,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 16305,
+              "median": 34908.5,
+              "p95": 60435,
+              "p99": 61554,
+              "max": 61554
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 29909,
+              "median": 70121.5,
+              "p95": 110675,
+              "p99": 115203,
+              "max": 115203
+            },
+            "query_us": {
+              "count": 36,
+              "min": 6239,
+              "median": 26866.5,
+              "p95": 45832,
+              "p99": 46753,
+              "max": 46753
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 0,
+              "median": 22051.0,
+              "p95": 55634,
+              "p99": 57617,
+              "max": 57617
+            },
+            "queries": {
+              "count": 36,
+              "min": 850,
+              "median": 853.0,
+              "p95": 871,
+              "p99": 897,
+              "max": 897
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 69,
+              "median": 1057.5,
+              "p95": 4500,
+              "p99": 4631,
+              "max": 4631
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 72,
+              "median": 2686.0,
+              "p95": 7128,
+              "p99": 9772,
+              "max": 9772
+            },
+            "cached_wall_us": {
+              "count": 6,
+              "min": 37648,
+              "median": 51302.0,
+              "p95": 63778,
+              "p99": 63778,
+              "max": 63778
+            },
+            "cached_cpu_us": {
+              "count": 6,
+              "min": 18755,
+              "median": 20381.5,
+              "p95": 26041,
+              "p99": 26041,
+              "max": 26041
+            },
+            "fresh_wall_us": {
+              "count": 30,
+              "min": 29909,
+              "median": 75199.0,
+              "p95": 110675,
+              "p99": 115203,
+              "max": 115203
+            },
+            "fresh_cpu_us": {
+              "count": 30,
+              "min": 16305,
+              "median": 38471.0,
+              "p95": 60435,
+              "p99": 61554,
+              "max": 61554
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "kpm-only-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1183,
+              "min": 3.103321,
+              "median": 7.04686,
+              "p95": 9.314337,
+              "p99": 10.630464,
+              "max": 18.229529
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.011819125256402151,
+              "median": 0.02022743574457121,
+              "p95": 0.021048220496417865,
+              "p99": 0.021048220496417865,
+              "max": 0.021048220496417865
+            },
+            "high_cycles": 17054,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "kpm-only-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1431,
+              "min": 3.017966,
+              "median": 6.921121,
+              "p95": 9.224905,
+              "p99": 10.140675,
+              "max": 15.093236
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 8.90476443444579,
+              "median": 9.484272766294957,
+              "p95": 9.528688971243708,
+              "p99": 9.528688971243708,
+              "max": 9.528688971243708
+            },
+            "high_cycles": 18501,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 17076,
+              "median": 40610.0,
+              "p95": 70358,
+              "p99": 71423,
+              "max": 71423
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 38041,
+              "median": 77874.0,
+              "p95": 120697,
+              "p99": 123539,
+              "max": 123539
+            },
+            "query_us": {
+              "count": 36,
+              "min": 15526,
+              "median": 32821.0,
+              "p95": 51012,
+              "p99": 54733,
+              "max": 54733
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 0,
+              "median": 25091.5,
+              "p95": 55830,
+              "p99": 59115,
+              "max": 59115
+            },
+            "queries": {
+              "count": 36,
+              "min": 851,
+              "median": 854.0,
+              "p95": 873,
+              "p99": 875,
+              "max": 875
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 243,
+              "median": 1429.5,
+              "p95": 3494,
+              "p99": 3660,
+              "max": 3660
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 323,
+              "median": 2927.0,
+              "p95": 6160,
+              "p99": 6235,
+              "max": 6235
+            },
+            "cached_wall_us": {
+              "count": 9,
+              "min": 38041,
+              "median": 57011,
+              "p95": 75263,
+              "p99": 75263,
+              "max": 75263
+            },
+            "cached_cpu_us": {
+              "count": 9,
+              "min": 17076,
+              "median": 26229,
+              "p95": 33032,
+              "p99": 33032,
+              "max": 33032
+            },
+            "fresh_wall_us": {
+              "count": 27,
+              "min": 40915,
+              "median": 83921,
+              "p95": 120697,
+              "p99": 123539,
+              "max": 123539
+            },
+            "fresh_cpu_us": {
+              "count": 27,
+              "min": 19556,
+              "median": 46120,
+              "p95": 70358,
+              "p99": 71423,
+              "max": 71423
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 0,
+              "median": 1.0,
+              "p95": 2,
+              "p99": 2,
+              "max": 2
+            }
+          },
+          "passive-off": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1181,
+              "min": 3.267878,
+              "median": 7.498131,
+              "p95": 9.56744,
+              "p99": 10.896603,
+              "max": 17.989295
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 0.01180697971678842,
+              "median": 0.012315510777065062,
+              "p95": 0.05862330231523469,
+              "p99": 0.05862330231523469,
+              "max": 0.05862330231523469
+            },
+            "high_cycles": 15221,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 0
+            },
+            "wall_us": {
+              "count": 0
+            },
+            "query_us": {
+              "count": 0
+            },
+            "maps_us": {
+              "count": 0
+            },
+            "queries": {
+              "count": 0
+            },
+            "max_mapped_us": {
+              "count": 0
+            },
+            "max_query_us": {
+              "count": 0
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 0
+            },
+            "fresh_cpu_us": {
+              "count": 0
+            },
+            "maps_reads": {
+              "count": 0
+            }
+          },
+          "passive-on": {
+            "processes": 3,
+            "frames_ms": {
+              "count": 1569,
+              "min": 5.421696,
+              "median": 6.711017,
+              "p95": 9.022314,
+              "p99": 9.899427,
+              "max": 14.26186
+            },
+            "over_deadline": 0,
+            "scanner_thread_cpu_percent": {
+              "count": 3,
+              "min": 14.532497655185765,
+              "median": 14.936461050665299,
+              "p95": 15.019814049344978,
+              "p99": 15.019814049344978,
+              "max": 15.019814049344978
+            },
+            "high_cycles": 14858,
+            "high_collisions": 0,
+            "cpu_us": {
+              "count": 36,
+              "min": 44604,
+              "median": 73165.0,
+              "p95": 85275,
+              "p99": 88589,
+              "max": 88589
+            },
+            "wall_us": {
+              "count": 36,
+              "min": 75888,
+              "median": 118431.5,
+              "p95": 154270,
+              "p99": 179789,
+              "max": 179789
+            },
+            "query_us": {
+              "count": 36,
+              "min": 23518,
+              "median": 39942.0,
+              "p95": 58393,
+              "p99": 59687,
+              "max": 59687
+            },
+            "maps_us": {
+              "count": 36,
+              "min": 34382,
+              "median": 53666.5,
+              "p95": 72091,
+              "p99": 112208,
+              "max": 112208
+            },
+            "queries": {
+              "count": 36,
+              "min": 934,
+              "median": 943.0,
+              "p95": 965,
+              "p99": 969,
+              "max": 969
+            },
+            "max_mapped_us": {
+              "count": 36,
+              "min": 418,
+              "median": 2029.0,
+              "p95": 3466,
+              "p99": 4646,
+              "max": 4646
+            },
+            "max_query_us": {
+              "count": 36,
+              "min": 730,
+              "median": 2615.0,
+              "p95": 4730,
+              "p99": 12391,
+              "max": 12391
+            },
+            "cached_wall_us": {
+              "count": 0
+            },
+            "cached_cpu_us": {
+              "count": 0
+            },
+            "fresh_wall_us": {
+              "count": 36,
+              "min": 75888,
+              "median": 118431.5,
+              "p95": 154270,
+              "p99": 179789,
+              "max": 179789
+            },
+            "fresh_cpu_us": {
+              "count": 36,
+              "min": 44604,
+              "median": 73165.0,
+              "p95": 85275,
+              "p99": 88589,
+              "max": 88589
+            },
+            "maps_reads": {
+              "count": 36,
+              "min": 3,
+              "median": 3.5,
+              "p95": 4,
+              "p99": 4,
+              "max": 4
+            }
+          }
+        },
+        "paired_frame_p99": [
+          {
+            "label": "kpm-only-0",
+            "delta_ms": -0.983107
+          },
+          {
+            "label": "kpm-only-1",
+            "delta_ms": 0.706474
+          },
+          {
+            "label": "kpm-only-2",
+            "delta_ms": -1.761357
+          },
+          {
+            "label": "no-kpm-0",
+            "delta_ms": -0.007117
+          },
+          {
+            "label": "no-kpm-1",
+            "delta_ms": -0.707276
+          },
+          {
+            "label": "no-kpm-2",
+            "delta_ms": -0.326761
+          },
+          {
+            "label": "passive-0",
+            "delta_ms": -1.013279
+          },
+          {
+            "label": "passive-1",
+            "delta_ms": -0.865922
+          },
+          {
+            "label": "passive-2",
+            "delta_ms": -1.929461
+          }
+        ],
+        "total_frames": 11159,
+        "over_deadline_frames": 0,
+        "lost_frame_reports": 0,
+        "enabled_frames": 7612,
+        "enabled_over_deadline_frames": 0,
+        "kernel_alerts": [],
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=10",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "app_crash_or_anr_events": [],
+        "workload": {
+          "business_calls": 12294,
+          "business_errors": 0,
+          "plugin_cycles": 811,
+          "plugin_errors": 0,
+          "churn_cycles": 49882,
+          "churn_errors": 0,
+          "high_cycles": 137387,
+          "high_collisions": 0,
+          "high_errors": 0
+        },
+        "short_lifetimes": [
+          {
+            "label": "transient-0",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-1",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          },
+          {
+            "label": "transient-2",
+            "fully_within_lifetime": 6,
+            "positive_within_lifetime": 6
+          }
+        ],
+        "extended": [],
+        "operation_retries": [
+          {
+            "command": "load,24514,/data/local/tmp/kclf-hint-live-13fb974b0f69/libpayload.so,manual,wake",
+            "attempt": 1,
+            "queue": "queued id=10 tid=24514 comm=inject-idle path=/data/local/tmp/kclf-hint-live-13fb974b0f69/libpayload.so mode=safe,wake prep=worker",
+            "error": "#0 id=10 pid=24514(inject-idle) state=failed stage=prepare err=\"manual: vma-less image mapping unavailable rc=-11 (strict)\"\nwatch=on installed=70/70 loading=0 page=4096"
+          }
+        ]
+      },
+      "stable_ground_truth": {
+        "rounds": 57,
+        "reservation_in_window": 57,
+        "matching_elf_layout": 57,
+        "outside_pages": 0
+      },
+      "identities": [
+        {
+          "pid": 23117,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23249,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23344,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23446,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23532,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23621,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23706,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23840,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 23975,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 24123,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 24246,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 24370,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 24499,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        },
+        {
+          "pid": 24650,
+          "uid": 10320,
+          "domain": "u:r:untrusted_app:s0:c64,c257,c512,c768",
+          "seccomp": 2,
+          "cap_eff": "0000000000000000",
+          "tracer_pid": "0",
+          "debuggable": false
+        }
+      ],
+      "boot_id": "710561e6-80fd-41ef-94b9-0a2e70a6478b",
+      "device": {
+        "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+        "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+        "debuggable": "0",
+        "selinux": "Enforcing"
+      },
+      "remote_kpm_sha256": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+      "source_and_binary_sha256_at_run": {
+        "check.c": "5de21a9539404f8899d787e90f2b58281cebb0f2e75c7512edc1ccc6cc6dc4cc",
+        "workload.c": "fa7c225ca95ee1a03f22a087f78d8ded2d62fc40dd95828a382190bc74b2d66e",
+        "workload.h": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5",
+        "MainActivity.java": "098bfe24a231b69a65957d05adbb6492acb100f731de3861c95df61950410c82",
+        "ProbeReceiver.java": "6ffd1b2905679571b62ea92495c647afa188b24a63e0df1906f2a309fa3e71df",
+        "AndroidManifest.xml": "5c798d668379e7137a1f6e867ab3de25f49a8bc24e2a9a98cdb75241386ebcb9",
+        "build.py": "92f040e45eb62c4db4b35b7038492a5c7299a7ad3a8f79dcca9c9c9b1568916a",
+        "device_test.py": "4e04f0f5c604291b56c1ebd4b55d3a82f941f8daadc30c7e289975f26bfbd55d",
+        "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "payload.c": "d96191f44f568f28297a75115501823034055513dc520cfbccb20768581c4fcc",
+        "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "test.apk": "6060a72fea0463e25333d7e430edea5e7d741a37ab90038c36b632cee9f4ca43",
+        "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+        "libhold.so": "e0e17efcb30096c6217fde0ed5e708d0c7b994a10313e62b2dc85fe4127dbf26",
+        "libpayload2.so": "074379753a10147afd205c3539924571019367a5e0907ed1d5792ba517aa75d0",
+        "libpayload3.so": "f247ccc1ac09157be5ffd0bf1154a239cfc7c202a6f65030c81b7a1055eed1b1",
+        "liblarge.so": "e36e58765327113cd82002feae8e7c4c4739e76cd9856a8b4098380175122d9c",
+        "kclf.kpm": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+        "hint_scan.c": "cafe8c132d8743053e2ee9b97f2bc72f20ee589a7da6f6664bdc1c051c2ea4de",
+        "hint_scan.h": "b663bbbb39ceed379913a99fb7e17ca916d7bffbd98a4e660d4fe297431a430d"
+      },
+      "artifacts": [
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/results.json",
+          "sha256": "38383ab5472547cbb66afd7d7057f1fe600e6085ad5d103314dd547009f035cf"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/controller.log",
+          "sha256": "7d6e67e76ad5225d72e6af2ea0c274d7e5919f4139123382bfd09ebdc42bad5f"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/dmesg-new.txt",
+          "sha256": "d939f2dbeccccef1eae95cd65e61d65ab6ae6b31e0838a69d6b5d43dab345888"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/events-after.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/app-logcat.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/package.txt",
+          "sha256": "9a8cd045dad9d2ab5d6da2bc3223aac3f1e92e481ae93530a850ffc14e59a17a"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/summary.json",
+          "sha256": "a04eaa20926d4432bfff6410224103a2e0e7b7e4c977bd0236af7c5f9edc2c79"
+        }
+      ],
+      "source_snapshots": [
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/AndroidManifest.xml",
+          "sha256": "5c798d668379e7137a1f6e867ab3de25f49a8bc24e2a9a98cdb75241386ebcb9"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/build.py",
+          "sha256": "92f040e45eb62c4db4b35b7038492a5c7299a7ad3a8f79dcca9c9c9b1568916a"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/check.c",
+          "sha256": "5de21a9539404f8899d787e90f2b58281cebb0f2e75c7512edc1ccc6cc6dc4cc"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/device_test.py",
+          "sha256": "4e04f0f5c604291b56c1ebd4b55d3a82f941f8daadc30c7e289975f26bfbd55d"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/hint_scan.c",
+          "sha256": "cafe8c132d8743053e2ee9b97f2bc72f20ee589a7da6f6664bdc1c051c2ea4de"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/hint_scan.h",
+          "sha256": "b663bbbb39ceed379913a99fb7e17ca916d7bffbd98a4e660d4fe297431a430d"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/MainActivity.java",
+          "sha256": "098bfe24a231b69a65957d05adbb6492acb100f731de3861c95df61950410c82"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/ordinary.c",
+          "sha256": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/passive.c",
+          "sha256": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/payload.c",
+          "sha256": "d96191f44f568f28297a75115501823034055513dc520cfbccb20768581c4fcc"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/ProbeReceiver.java",
+          "sha256": "6ffd1b2905679571b62ea92495c647afa188b24a63e0df1906f2a309fa3e71df"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/workload.c",
+          "sha256": "fa7c225ca95ee1a03f22a087f78d8ded2d62fc40dd95828a382190bc74b2d66e"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-13fb974b0f69/sources/workload.h",
+          "sha256": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5"
+        }
+      ]
+    }
+  ],
+  "formal_aggregates": {
+    "processes": 31,
+    "real_loads": 19,
+    "enabled_rounds": 431,
+    "complete_rounds": 415,
+    "expected_live_rounds": 150,
+    "positive_live_rounds": 150,
+    "expected_negative_rounds": 255,
+    "positive_negative_rounds": 0,
+    "unknown": 0,
+    "queries": 375436,
+    "successful_mappings": 375436,
+    "redirected_queries": 17189,
+    "ordinary_exclusions": 557,
+    "unreadable_redirect_pages": 3188,
+    "unstable": 0,
+    "total_frames": 23208,
+    "over_deadline_frames": 0,
+    "lost_frame_reports": 0,
+    "enabled_frames": 16114,
+    "enabled_over_deadline_frames": 0,
+    "stable_elf_matching_steps": 114,
+    "transient_fully_within_lifetime_steps": 36,
+    "transient_positive_within_lifetime_steps": 36,
+    "note": "Repeated steps within one process are correlated; these are observations, not independent accuracy trials."
+  },
+  "interrupted_runs": [
+    {
+      "run": "hint-live-296f907249a8",
+      "error": "#0 id=1 pid=19243(inject-idle) state=failed stage=prepare err=\"manual: vma-less image mapping unavailable rc=-11 (strict)\"\nwatch=on installed=70/70 loading=0 page=4096",
+      "completed": false,
+      "experiment_completed": false,
+      "completed_sample_steps": 72,
+      "cleanup": {
+        "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=0",
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "kernel_alerts": [],
+      "artifacts": [
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-296f907249a8/results.json",
+          "sha256": "6a8618df48934f8d443aae76306c8d8293b37c5a03ef684de479f266677e3d6d"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-296f907249a8/controller.log",
+          "sha256": "abc3bc07afc3843a32efd95b89b1b3ef4ad4edafe16d0bfb80eb7390678d83fa"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-296f907249a8/dmesg-new.txt",
+          "sha256": "e6e3a8d2f7ae7d93e4568c005b7604e6be629e2bd55751855a44ce17e12d2063"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-296f907249a8/events-after.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-296f907249a8/app-logcat.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-296f907249a8/package.txt",
+          "sha256": "fd3784281e2f225e51dfa48926536b4b7a131424c8427558013a3ec94ff5819a"
+        }
+      ],
+      "classification": "KPM preparation EAGAIN; excluded from completed formal-run aggregates"
+    },
+    {
+      "run": "hint-live-55b43797ce86",
+      "error": "#0 id=5 pid=22743(inject-idle) state=done stage=restore handle=3 done=syscall stack=transient/0 via=manual image=3 refs=1 resident=720af98000+90112 hdr=scrubbed\n#1 id=6 pid=22743(inject-idle) state=failed stage=prepare err=\"vma-less transient reservation failed rc=-11\"\nwatch=on installed=70/70 loading=0 page=4096",
+      "completed": false,
+      "experiment_completed": false,
+      "completed_sample_steps": 135,
+      "cleanup": {
+        "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=4",
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "kernel_alerts": [],
+      "artifacts": [
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-55b43797ce86/results.json",
+          "sha256": "a88bb0245ebb193cafd49767ff7a3614cbe1d3952cec07ea5941067460c8fc3f"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-55b43797ce86/controller.log",
+          "sha256": "6ea9fe4fc660b614339fa31a4f3d7ae9cfc38162d0949c4db038081dbb6598b1"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-55b43797ce86/dmesg-new.txt",
+          "sha256": "9e1403771e61e2b5c2b2e8d98df4b0292a5fee50621761ce1b68e4474d9c451d"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-55b43797ce86/events-after.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-55b43797ce86/app-logcat.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-hint-20261206/hint-live-55b43797ce86/package.txt",
+          "sha256": "8a320c71dab6e32d8328410d54a990fe1e6c40002f03e6ef1d9b63b41e3f9147"
+        }
+      ],
+      "classification": "KPM preparation EAGAIN; excluded from completed formal-run aggregates"
+    }
+  ],
+  "fixed_query_negative_controls": [
+    {
+      "run": "yield-live-8faefb567486",
+      "controller": "device_yield_check.py",
+      "experiment_completed": true,
+      "steps": 198,
+      "complete": 198,
+      "candidate_steps": 0,
+      "queries": 11484,
+      "successful_mappings": 11484,
+      "ordinary_conflicts": 0,
+      "stable_reservation_covered_steps": 57,
+      "transient_timestamp_only_steps": 18,
+      "cpu_us": {
+        "count": 198,
+        "min": 547,
+        "median": 1954.5,
+        "p95": 25016,
+        "p99": 31659,
+        "max": 65201
+      },
+      "wall_us": {
+        "count": 198,
+        "min": 573,
+        "median": 2889.0,
+        "p95": 38546,
+        "p99": 52135,
+        "max": 87593
+      },
+      "all_window_frames": 9739,
+      "all_window_over_deadline": 0,
+      "cleanup": {
+        "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=10",
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "artifacts": [
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-8faefb567486/results.json",
+          "sha256": "4df4562742c96b9b1a89b4c1361264dd614e7e519e50e74b63a317a33c1be5c0"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-8faefb567486/controller.log",
+          "sha256": "527ba22de503cdaaddc951d785d92573b51c4be64c467894815e35d59c3f0e34"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-8faefb567486/dmesg-new.txt",
+          "sha256": "87cd204231f81cabb60cc7bb9e8483b585bdf37a8029150f47fe6cc45d914a83"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-8faefb567486/events-after.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-8faefb567486/app-logcat.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-8faefb567486/package.txt",
+          "sha256": "4a9d1faea3cfa7c1f9d48846e958ff3c759d3401fc893aaf0a42ac2a60d1d4cf"
+        }
+      ]
+    },
+    {
+      "run": "yield-live-16eb7b97a001",
+      "controller": "device_yield_check.py",
+      "experiment_completed": true,
+      "steps": 198,
+      "complete": 198,
+      "candidate_steps": 0,
+      "queries": 11561,
+      "successful_mappings": 11532,
+      "ordinary_conflicts": 29,
+      "stable_reservation_covered_steps": 57,
+      "transient_timestamp_only_steps": 18,
+      "cpu_us": {
+        "count": 198,
+        "min": 690,
+        "median": 2214.5,
+        "p95": 25646,
+        "p99": 33769,
+        "max": 60338
+      },
+      "wall_us": {
+        "count": 198,
+        "min": 698,
+        "median": 4002.0,
+        "p95": 42662,
+        "p99": 64448,
+        "max": 78142
+      },
+      "all_window_frames": 9766,
+      "all_window_over_deadline": 2,
+      "cleanup": {
+        "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=10",
+        "quiesce": "quiesce=idle; new requests disabled",
+        "kpm_unloaded": true,
+        "app_uninstalled": true,
+        "package_absent": true,
+        "same_boot": true,
+        "selinux_same": true,
+        "remote_removed": true
+      },
+      "artifacts": [
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-16eb7b97a001/results.json",
+          "sha256": "230bef9661361bffc15b64d27bc17feef3dc367c09952b2909eb628d80b10c33"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-16eb7b97a001/controller.log",
+          "sha256": "2fb98f83281150c537793ce40719612a127ca704add85cdacf4539301d787eca"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-16eb7b97a001/dmesg-new.txt",
+          "sha256": "3d44c8d26d45f38a66d114cf97f69e5556881f41a329e85e4aabd728856db87b"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-16eb7b97a001/events-after.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-16eb7b97a001/app-logcat.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "build/app-self-check-range-20261206/yield-live-16eb7b97a001/package.txt",
+          "sha256": "e15663fdcb5282ead3019cefaad1e2dc6e433de15f4413f4ce535e82abc93104"
+        }
+      ]
+    }
+  ],
+  "fixed_control_aggregates": {
+    "stable_reservation_steps": 114,
+    "transient_timestamp_steps": 36
+  },
+  "local_build_binaries_after_runs": [
+    {
+      "path": "build/app-self-check-hint-20261206/test.apk",
+      "sha256": "6060a72fea0463e25333d7e430edea5e7d741a37ab90038c36b632cee9f4ca43"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/libedgecheck.so",
+      "sha256": "7059fede8a2aae81e82f8501cede4ffa0663d5c2be547be0d97f9d4d8e3ece5b"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/libpayload.so",
+      "sha256": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/libhold.so",
+      "sha256": "e0e17efcb30096c6217fde0ed5e708d0c7b994a10313e62b2dc85fe4127dbf26"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/libpayload2.so",
+      "sha256": "074379753a10147afd205c3539924571019367a5e0907ed1d5792ba517aa75d0"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/libpayload3.so",
+      "sha256": "f247ccc1ac09157be5ffd0bf1154a239cfc7c202a6f65030c81b7a1055eed1b1"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/liblarge.so",
+      "sha256": "e36e58765327113cd82002feae8e7c4c4739e76cd9856a8b4098380175122d9c"
+    }
+  ],
+  "local_binary_note": "Extra payload hashes for the first extended run were recorded afterward; sources and ELF page layouts were recorded during that run.",
+  "core": [
+    {
+      "path": "examples/app-self-check/hint_scan/hint_scan.c",
+      "sha256": "cafe8c132d8743053e2ee9b97f2bc72f20ee589a7da6f6664bdc1c051c2ea4de"
+    },
+    {
+      "path": "examples/app-self-check/hint_scan/hint_scan.h",
+      "sha256": "b663bbbb39ceed379913a99fb7e17ca916d7bffbd98a4e660d4fe297431a430d"
+    }
+  ],
+  "delivery_verification": {
+    "rebuilt_native_comparison": {
+      "check.c": true,
+      "workload.c": true,
+      "workload.h": true,
+      "MainActivity.java": true,
+      "ProbeReceiver.java": true,
+      "AndroidManifest.xml": true,
+      "passive.c": true,
+      "payload.c": true,
+      "ordinary.c": true,
+      "libedgecheck.so": true,
+      "libpayload.so": true,
+      "libpayload2.so": true,
+      "libpayload3.so": true,
+      "liblarge.so": true,
+      "libhold.so": true,
+      "libordinaryselfview.so": true
+    },
+    "clang_analyzer_diagnostics": 0,
+    "fixture_source": "E:\\KernelPatch\\kpms\\kclf\\test\\app_hint_scan",
+    "note": "Rebuilt the fixture; did not reinstall or rerun device tests after the controller-only portability edits."
+  },
+  "delivery_verification_artifacts": [
+    {
+      "path": "build/app-self-check-hint-20261206/delivery-verification.json",
+      "sha256": "137345e1013bafeb7b7402412543bc3422bbbd159a98fcb9fb7bbe1e7a7e6607"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/hint-scan-analysis.plist",
+      "sha256": "64bba2fe1ccee72f530346384191b6e830d2b3d4a4fbb167aa3f94fdd3dac021"
+    },
+    {
+      "path": "build/app-self-check-hint-20261206/final-device-state.json",
+      "sha256": "29262df9e6ca9b56ec22d4fff77c84d4f3410dbd586392ca7e004f1f746b3dda"
+    }
+  ],
+  "reproducible_fixture_sources": [
+    {
+      "path": "test/app_hint_scan/AndroidManifest.xml",
+      "sha256": "5c798d668379e7137a1f6e867ab3de25f49a8bc24e2a9a98cdb75241386ebcb9"
+    },
+    {
+      "path": "test/app_hint_scan/build.py",
+      "sha256": "971a6f045541deafdfa496dce6def4887e02fa52a72ed2904b9c94052b77196d"
+    },
+    {
+      "path": "test/app_hint_scan/check.c",
+      "sha256": "5de21a9539404f8899d787e90f2b58281cebb0f2e75c7512edc1ccc6cc6dc4cc"
+    },
+    {
+      "path": "test/app_hint_scan/device_test.py",
+      "sha256": "b0bcd56c91df33baa8aa8c3183ce455744476b9e2269bc4c2e3a40d293523c09"
+    },
+    {
+      "path": "test/app_hint_scan/MainActivity.java",
+      "sha256": "098bfe24a231b69a65957d05adbb6492acb100f731de3861c95df61950410c82"
+    },
+    {
+      "path": "test/app_hint_scan/ordinary.c",
+      "sha256": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8"
+    },
+    {
+      "path": "test/app_hint_scan/passive.c",
+      "sha256": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd"
+    },
+    {
+      "path": "test/app_hint_scan/payload.c",
+      "sha256": "d96191f44f568f28297a75115501823034055513dc520cfbccb20768581c4fcc"
+    },
+    {
+      "path": "test/app_hint_scan/ProbeReceiver.java",
+      "sha256": "6ffd1b2905679571b62ea92495c647afa188b24a63e0df1906f2a309fa3e71df"
+    },
+    {
+      "path": "test/app_hint_scan/README.md",
+      "sha256": "8fb2103360a0dc38133d2c79c12ae8cafbef253e3b3f4dabf1de2b7a2e372419"
+    },
+    {
+      "path": "test/app_hint_scan/summarize.py",
+      "sha256": "63d7da54c7078a5c251fa01ef02a8e118d8be55ead2eb39fd854bde75a32dfa1"
+    },
+    {
+      "path": "test/app_hint_scan/workload.c",
+      "sha256": "fa7c225ca95ee1a03f22a087f78d8ded2d62fc40dd95828a382190bc74b2d66e"
+    },
+    {
+      "path": "test/app_hint_scan/workload.h",
+      "sha256": "e91e7aae4ef0aba5cd7ca254fb1a270ae0de088ec5a93dccdcd8df7a9ebfd8c5"
+    }
+  ],
+  "limitations": [
+    "Tested one ARM64 device/kernel and this KPM hash; 16 KiB, 32-bit and other address-layout profiles are unverified.",
+    "Depends on allocation avoiding hidden reservations. It is not a universal test against arbitrary kernel changes.",
+    "Unreadable, inaccessible, excluded or short-lived mappings can remain undetected.",
+    "Normal mapping races can mimic all final predicates; no atomic proof or zero-false-positive guarantee.",
+    "mmap locking and temporary address occupancy affect allocation. CPU/wall measurements are nonzero.",
+    "Soft limits cannot preempt a syscall or fresh maps confirmation. Frame metrics exclude first-draw frames.",
+    "Synthetic steady-state UI and allocator tests do not establish production performance equivalence."
+  ],
+  "post_test_device_state": {
+    "kpm_list": "",
+    "test_package": "",
+    "previous_test_package": "",
+    "remote_directories": "",
+    "boot_id": "710561e6-80fd-41ef-94b9-0a2e70a6478b",
+    "selinux": "Enforcing"
+  }
+}

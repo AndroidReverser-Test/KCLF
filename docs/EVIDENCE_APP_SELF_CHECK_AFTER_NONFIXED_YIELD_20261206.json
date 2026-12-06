@@ -1,0 +1,274 @@
+{
+  "date": "2026-12-06",
+  "scope": "Ordinary Android App self-check after non-fixed yield; current manual+ghost, yield=1",
+  "base_commit": "5976a07",
+  "working_tree": "Existing uncommitted round-seven changes; source hashes identify the reviewed state",
+  "device": {
+    "model": "Pixel 6",
+    "android": "16",
+    "api": "36",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "selinux": "Enforcing"
+  },
+  "page_size": 4096,
+  "ready_log": "[ 1599.943063] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1 yield=1",
+  "current_artifact_matches_round_seven_archive": true,
+  "new_device_run": {
+    "path": "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10",
+    "command": "KCLF_SUPERKEY=<environment> python device_test.py --resident-trials 1 --transient-trials 1",
+    "detector_package": "org.codex.vmapipelive",
+    "detector_debuggable": false,
+    "privilege_statuses": [
+      {
+        "Pid": "11009",
+        "TracerPid": "0",
+        "Uid": "10295\t10295\t10295\t10295",
+        "CapEff": "0000000000000000",
+        "Seccomp": "2"
+      },
+      {
+        "Pid": "11150",
+        "TracerPid": "0",
+        "Uid": "10295\t10295\t10295\t10295",
+        "CapEff": "0000000000000000",
+        "Seccomp": "2"
+      },
+      {
+        "Pid": "11271",
+        "TracerPid": "0",
+        "Uid": "10295\t10295\t10295\t10295",
+        "CapEff": "0000000000000000",
+        "Seccomp": "2"
+      },
+      {
+        "Pid": "11397",
+        "TracerPid": "0",
+        "Uid": "10295\t10295\t10295\t10295",
+        "CapEff": "0000000000000000",
+        "Seccomp": "2"
+      },
+      {
+        "Pid": "11523",
+        "TracerPid": "0",
+        "Uid": "10295\t10295\t10295\t10295",
+        "CapEff": "0000000000000000",
+        "Seccomp": "2"
+      },
+      {
+        "Pid": "11623",
+        "TracerPid": "0",
+        "Uid": "10295\t10295\t10295\t10295",
+        "CapEff": "0000000000000000",
+        "Seccomp": "2"
+      }
+    ],
+    "recorded_contexts": [
+      "u:r:untrusted_app:s0:c39,c257,c512,c768",
+      "u:r:untrusted_app:s0:c39,c257,c512,c768",
+      "u:r:untrusted_app:s0:c39,c257,c512,c768",
+      "u:r:untrusted_app:s0:c39,c257,c512,c768",
+      "u:r:untrusted_app:s0:c39,c257,c512,c768"
+    ],
+    "positive_address_source": "Actual ADR PC and data address supplied by the injected lab payload; controller forwards them as test input.",
+    "independent_load_events": 4,
+    "positive_rounds": 21,
+    "positive_page_observations": 42,
+    "released_rounds": 12,
+    "released_page_observations": 24,
+    "legal_mapping_race_rounds": 3,
+    "legal_mapping_race_candidate_rounds": 3,
+    "legal_mapping_race_repeated_candidate": true,
+    "summary": {
+      "resident_loads": 2,
+      "transient_loads": 1,
+      "exit_with_live_image": 1,
+      "positive_samples": 21,
+      "positive_text_and_data_checks": 42,
+      "positive_full_round_wall_us": {
+        "count": 21,
+        "median": 23089.152,
+        "p95_nearest_rank": 43962.85,
+        "max": 45493.001
+      },
+      "ordinary_single_mincore_wall_us": {
+        "count": 30,
+        "median": 37.435,
+        "p95_nearest_rank": 83.415,
+        "max": 149.658
+      },
+      "ordinary_full_round_wall_us": {
+        "count": 30,
+        "median": 35133.179000000004,
+        "p95_nearest_rank": 39707.804,
+        "max": 40417.725
+      },
+      "quick_only_ui": {
+        "ticks": 176,
+        "max_tick_gap_ns": 17566162
+      },
+      "full_normal_ui": {
+        "ticks": 239,
+        "max_tick_gap_ns": 17533204
+      },
+      "ordinary_interleaving_repeated_false_signature": true,
+      "address_discovery_tested": false,
+      "business_workload_AB_tested": false
+    },
+    "kernel_alerts": [],
+    "cleanup": {
+      "quiesce": "quiesce=idle; new requests disabled",
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "boot_id_unchanged": true,
+    "completed": true,
+    "harness_passed": true
+  },
+  "historical_evidence_not_rerun": {
+    "source": "docs/EVIDENCE_VMA_LESS_NONFIXED_YIELD_20261206.json",
+    "app_hint_scan": {
+      "fixture": "org.codex.vmahintlive",
+      "run": "test/app_hint_scan/hint-live-e502e0f306a1",
+      "command": "test/app_hint_scan/device_test.py --serial <serial> --zero",
+      "controller_sha256_used_for_full_run": "6bcff983796513c6be9bd8bedb24f8be6c85400dcf8ac6a6b1b3b04e5cafd968",
+      "controller_final_sha256": "ace5f93813328c85a6054daa7605983ba3f8d48a74598b620272f6207bfe9bc9",
+      "final_controller_smoke_run": "test/app_hint_scan/hint-live-0aa4587a9cac",
+      "final_controller_note": "the full run's archived sources/device_test.py hash is above; the final controller adds an assertion that the image-layout match count is zero, which holds for the full run's recorded truth_comparison values. The smoke run re-ran the same zero-candidate flow with the final controller.",
+      "method": "unchanged ordinary-App scanner: walk maps holes from 64 KiB to the calibrated upper bound, non-fixed anonymous PROT_NONE queries up to 1 GiB, bisect on a changed address, then mincore + private-pipe copy + two fresh maps; the controller gives it only count/pause/enabled/max_queries",
+      "processes": 14,
+      "real_loads": 7,
+      "enabled_rounds": 198,
+      "complete_rounds": 198,
+      "live_rounds": 75,
+      "positive_live_rounds": 0,
+      "negative_rounds": 123,
+      "positive_negative_rounds": 0,
+      "queries": 170058,
+      "successful_mappings": 170058,
+      "redirected_queries": 620,
+      "ordinary_exclusions": 330,
+      "unreadable_redirect_pages": 5,
+      "unknown": 0,
+      "unstable": 0,
+      "budget_hit_steps": 0,
+      "capacity_hit_steps": 0,
+      "omitted_bytes": 0,
+      "planned_gib_min": 495.24911880493164,
+      "planned_gib_max": 495.5795593261719,
+      "ground_truth_rounds": 57,
+      "reservation_in_window": 57,
+      "matching_elf_layout": 0,
+      "pages_outside_reservation": 0,
+      "short_lifetime_rounds": 18,
+      "short_lifetime_positive": 0,
+      "step_cpu_us_median": 39485.0,
+      "step_wall_us_median": 77608.5,
+      "max_query_us": 11155,
+      "frames_total": 10963,
+      "frames_enabled": 7415,
+      "over_deadline_frames": 0,
+      "lost_frame_reports": 0,
+      "kernel_alerts": [],
+      "workload": {
+        "business_calls": 12082,
+        "business_errors": 0,
+        "plugin_cycles": 805,
+        "plugin_errors": 0,
+        "churn_cycles": 49553,
+        "churn_errors": 0,
+        "high_cycles": 0,
+        "high_collisions": 0,
+        "high_errors": 0
+      },
+      "previous_positive_baseline": {
+        "report": "docs/VMA_LESS_GENERIC_HIDDEN_MEMORY_SEARCH_20261206.md",
+        "runs": [
+          "build/app-self-check-hint-20261206/hint-live-8b2919750668",
+          "build/app-self-check-hint-20261206/hint-live-13fb974b0f69"
+        ],
+        "kpm_sha256": "20072ed560c3f75eb33814932416ba18e446cfe3e0f692e72e7f832c8ce7028d",
+        "stable_live_rounds": 114,
+        "matched_pages_per_round": 8,
+        "note": "the same scanner and device found the eight ELF pages before this round; the archived runs were not re-executed with the new module"
+      }
+    },
+    "host_suites": {
+      "command": "make test",
+      "suites": 23,
+      "result": "pass",
+      "highlights": [
+        "yield mode keeps the non-fixed hint for ABI 5 and 6 and does not call the origin selector",
+        "without the yield capability the same request still relocates past the whole window with all original arguments",
+        "invalid MAP_TYPE fixed requests keep the EEXIST/EINVAL priority used by internal selectors",
+        "a kernel-created non-fixed VMA suspends owned leaves and munmap restores them",
+        "fixed admission, rollback and synchronous EEXIST fallbacks still pass",
+        "4K/16K/64K pages, old/new callback and gather, seven BTF MM profiles"
+      ]
+    },
+    "note": "The hint scan and host suites were not rerun here. Artifact, MM-hook source and report hashes match the archive."
+  },
+  "interpretation": {
+    "known_address_confirmation": "42/42 observations in 21 rounds across four controlled loads; not autonomous discovery or a field accuracy estimate",
+    "false_positive_path": "3/3 controlled legal mapping interleavings reproduce the same signature in this run; not a natural false-positive rate",
+    "production_business_AB": false,
+    "autonomous_address_discovery": false,
+    "new_mremap_scan": false,
+    "kernel_forgery_resistance": false,
+    "recommended_result_classes": [
+      "entry_contract_violation",
+      "readable_gap_candidate",
+      "no_evidence_in_covered_scope",
+      "unknown"
+    ]
+  },
+  "sha256": {
+    "kclf.kpm": "d67157c9bf5a174af6441f6daaf44162dfe5e8280abf233f727d2f18763b75c0",
+    "kclf.c": "bbac6d2360a518d656492a311931ee08466f92c033e915a06495c6f5cbe8c6a9",
+    "kclf_exec.c": "d7b0c6cf8d9459ab69ef18b9de1e1d72c7e23a9866c2c13ac51edb7a113dfafb",
+    "kclf_manual.c": "81dabf074d636e69128ba68d926f1c11975f7213ed1f0427a1b4468fe27d399b",
+    "kclf_ghost.c": "4bc5308a5c64d668e0d1f2dce9cb89844ac6a7b0ae40b2792b8df7e3c4eccc19",
+    "kclf_ghost_mm.h": "35ab76d896585a25c76f929d520621dcc48803b7f8ea23469306b54fa2debdd9",
+    "docs/VMA_LESS_NONFIXED_YIELD.md": "52299e710e5a263d87c8fec38dc7386dcf384f51c5c1bfeb39a262e652567b07",
+    "docs/EVIDENCE_VMA_LESS_NONFIXED_YIELD_20261206.json": "df45c56188fbe43ab6585dfd3826a597734f257c6efe57e3631ec4e3619c3f41",
+    "docs/VMA_LESS_APP_SELF_CHECK_AFTER_NONFIXED_YIELD.md": "c5253cd29a84a7c6c7442950098202d0fefc4209daa8f9b737095b50f8e43023",
+    "build/app-self-check-pipe-live-20261205/device_test.py": "8d247cc8101c8f0279250445a11f1181136d5d06f6ec93d50c8c882ca200be20",
+    "build/app-self-check-pipe-live-20261205/measure.c": "8b3dc20b6092f2801400b125730005d66feaad8cbe6f25493e982985692e662f",
+    "build/app-self-check-pipe-live-20261205/test.apk": "1cdaa2a5319b7927ec347cbd6fa45dc986d14817f7af389bb30a97f80c22af96",
+    "build/app-self-check-after-nonfixed-20261206/verify_evidence.py": "9f509998ee11f684fe14c20a4789081bce5cd5762ee08bdb2a90ea9a518c1dad",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/app-logcat.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/churn-1-maps.txt": "3527a27b674467db98123ead2d87ffb75327da48df53c46ba98dcbc0a927f72b",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/controller.log": "971c6fa9d849757755b89e9c068868e32fe41c1dc5e0b7c4760b6cc49ed99bbb",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/dmesg-after.txt": "c0a26e90cff6b9eb9c4a80aa465ed94a46601cfe97e9cc7d211a821f877ffd32",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/dmesg-before.txt": "2e9c77fd40d2edfd5aae9f52a7f9c7f4c0c2898735f71cfe5de2339a52f8b5a3",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/dmesg-new.txt": "a80feae1b5d92c8bfed0a02b02137ee8b4bdbd7ae39ef21e444c4df490ee6e98",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/pid-11009-status.txt": "2a00bf703c314982e3239e2b5a33acf26f8edb3fc0977f1dba04b41f5d8b7c88",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/pid-11150-status.txt": "6b2cbc6aba8ad19aaa9dd28efda4f0b074ec11da13102aae7692ee4acf346567",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/pid-11271-status.txt": "5ff553b58ab6e47f5a8d8590504635f7bbcfb96d1ab541afe1ac20cf1e1049d3",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/pid-11397-status.txt": "5daeb566db63eb04672ee54586124a168c83234bdc8318555e45c4790352bb45",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/pid-11523-status.txt": "442e0025851e7af96dda2db98bfda8026214ca60e0bb84a8c3b252af8f286e63",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/pid-11623-status.txt": "4d7cd56dea66c4a9d492e7910af858e9d0806af55eec2ab5ce62f78e639e8ab4",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/quiet-1-maps.txt": "b749b2858da49b0203e09b63a9b844fb39d9ebc8688f0400ba5a83192353cd78",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/results.json": "247e420316f514dc39d57632b6785d09a4d2a82933d0a2d8da2b14c9f74c35be",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-1.json": "78519bcfad3733415d8b10b9abca2ead165ab4814944689c3a30efdbde60e028",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-10.json": "76ad6fc18ad1ca0ce02239a24ed784b2d8f8615402fae6a8f7c3c1c4dcabf518",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-11.json": "0fdce0125debbdd8e8b82e07c8c252194c9e5d82874c3d2921851b2dbf57edae",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-12.json": "57f6c3158b89b03377ca6f77fb3d1bbb4a2e21fba0762ff5a0785f09ae97090c",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-13.json": "654c520255943525338ab0a6e4b0e3e0f6b044be618337781bd110510e517645",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-14.json": "65787a167e10154a9f3241e99b21b88a308309d2adc8239f607da74b314ec64a",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-15.json": "ea78d2a39e57b40f31865995e019a9c852a7e2c26d28a065ebc11b43ccd921b1",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-16.json": "4030b79021b6b68f7c95a62a6d851293300173e4f9023423dc0541f2ba8a836a",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-17.json": "d9f55c80344105d945a7a82e04e6931ca9733b3a544aede4eb9ba84c47c8ba86",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-2.json": "efdf9dd9137f7e4267d5c51fe8582f35e40634f7647a46747d2a7b9987d73add",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-3.json": "e3eed45040b7f5913be6907b64d60a6195b0527f037a3f694d2be25f3cfe4221",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-4.json": "72ef592dc308a283cdb1852615ab6677265cf9063fb64aaf59b3ea67b3d8f7ad",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-5.json": "2038144393c25df95dac73b8557214c43b21907b5e3cda5e739c7eed593e126c",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-6.json": "55a26fb119c8970b77ee7ca4cd3675ffe4b2969ba5fe6facfb522dd77aafb79b",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-7.json": "cf5e7cb43f6c8ed0920cdbc4d3f9402cca57057f6433a2df6dcfc8e090cac96f",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-8.json": "12838f92dbff766cffa1ea893e3117b9c85a0c58eefdad34f78cc888aa5eb97d",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/sample-9.json": "ee4e135a0d3da1d59e9afbd565b6715022b35823ca6fa8141866bda2b792f335",
+    "build/app-self-check-pipe-live-20261205/pipe-live-4d1b634dea10/short-1-maps.txt": "05a231eaba3f9151866b849f8480385a3e274efff6fa09f6f6556d62a1cd205c"
+  }
+}
