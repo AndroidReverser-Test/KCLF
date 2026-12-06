@@ -177,7 +177,9 @@ FPCR/FPSR、结果和 token 的槽，ABI 页与私有页没有固定相邻关系
 
 1. 用目标凭据打开文件，以有界快照读取，限制 64 MiB。快照避免反复解析变化的文件，
    不是文件系统原子快照；加载期间不要修改文件。文件句柄保留到所有映射建立完成。
-   **默认（VMA-less）**：从 `mmap_base` 开始检查 VMA/PTE 和已保留区间，预留一个由 MM guards 保护的窗口，按 PT_LOAD
+   **默认（VMA-less）**：在 `[mmap_base, TASK_SIZE)` 内随机取页作为搜索起点，向上
+   first-fit 一个能容纳整个 reservation 的空洞，同时检查 VMA、PTE 和其他预留区间；
+   窗口由 MM guards 保护，按 PT_LOAD
    安装页表项并从快照通过内核别名写入内容，一个 PT_LOAD 一个区段、段间保持未映射。
    全程不创建 VMA、不建文件、不占 fd；镜像内容在安装 PTE 时就已是最终权限。
    物理地址来自 `pgtable_entry(init_mm.pgd, kva)`，首次安装做一次用户态读回校验。
@@ -630,13 +632,16 @@ For a new image:
    This avoids reparsing changing file contents but is not an atomic filesystem
    snapshot; do not modify the file during loading. The file stays open until all
    mappings are installed.
-   **Default (VMA-less):** search from `mmap_base`, checking VMAs/PTEs and existing
-   reservations, then reserve a window protected by MM guards,
-   install page-table entries per PT_LOAD and write the bytes through the kernel
-   alias at the segment's final protection. No VMA, no file and no fd exist, and
-   the windows between segments stay unmapped. Physical addresses come from
+   **Default (VMA-less):** draw a random page in `[mmap_base, TASK_SIZE)` as the
+   search origin, then first-fit a hole that contains the whole reservation while
+   checking VMAs, PTEs and existing reservations. The window is protected by MM
+   guards and stays above `mmap_base`, so ordinary top-down allocations keep their
+   addresses. Install page-table entries per PT_LOAD and write the bytes through the
+   kernel alias at the segment's final protection. No VMA, no file and no fd exist,
+   and the windows between segments stay unmapped. Physical addresses come from
    `pgtable_entry(init_mm.pgd, kva)` and the first install proves the chain with a
-   user-address read-back (see [VMA-less mapping](VMA_LESS_MAPPING.md)).
+   user-address read-back (see [VMA-less mapping](VMA_LESS_MAPPING.md) and
+   [randomized placement](VMA_LESS_RANDOMIZED_PLACEMENT.md)).
    **Fallback layout:** when optional APIs/ABI are available, `/data/local/tmp/`
    module snapshots are
    synthesized into an ordinary `shmem_file_setup` file under target credentials:

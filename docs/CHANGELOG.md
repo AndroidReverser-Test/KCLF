@@ -4,6 +4,15 @@
 
 ## 未发布 / Unreleased
 
+- 随机化 manual+ghost 的镜像选址（第五轮）：每个 VMA-less reservation 从
+  `[mmap_base, TASK_SIZE)` 中随机取页作为起点，向上 first-fit 能容纳整个
+  reservation 的空洞；4 次随机尝试，失败时回落旧地址。范围停在 `mmap_base`
+  以上，因为 top-down 分配器的上界就是它，随机化不改变普通 `mmap()` 的地址语义，
+  也不会把窗口放进内核选址区间后产生 `-ENOMEM` 新特征。窗口上方 64 MiB 内存在
+  VMA 时跳过，避免栈扩展被 `ghost_stack_before()` 拒绝；该 guard 只是偏好，
+  退化布局仍按旧地址加载。未新增 VMA/文件/fd/线程/syscall。真机 10 个新进程的
+  公开 64 页窗口自检零候选，地址 10/10 不同；分配器回归、32 GiB 分配和栈递归
+  均通过。见[随机化镜像选址](VMA_LESS_RANDOMIZED_PLACEMENT.md)。
 - 去除 manual+ghost 的 `mmap_file()` 晚期失败特征（第四轮）：无普通 VMA 的
   文件固定请求不再由 guard 预测结果，而是在最终准入处交给内核；defer 的
   `vm_flags` 带 `VM_MIXEDMAP`，避免普通 VMA 上的 special PTE 触发

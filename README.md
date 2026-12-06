@@ -17,11 +17,16 @@ manual+ghost 的 MM guards 另外加固了选址可观测面：无效 `MAP_TYPE`
 不再能区分 ghost；真机模式 1/2/5 均为 `no_signal_in_range`。第四轮把无普通
 VMA 的文件固定请求整体交给内核判定：Binder 所有权、驱动检查等
 `mmap_file()` 失败返回与空洞相同的 errno，内核接受时用 `do_munmap()` 回滚并
-返回 `EEXIST`，普通 App 的 Binder fd 空洞扫描在静默驻留期间零候选。见
+返回 `EEXIST`，普通 App 的 Binder fd 空洞扫描在静默驻留期间零候选。
+第五轮把 manual+ghost 的预留窗口从固定的 `mmap_base` first-fit 改为
+`[mmap_base, TASK_SIZE)` 内的随机起点，再找能容纳整个 reservation 的空洞；
+公开的“linker 上方 64 页窗口”自检在真机 10 个新进程中零候选，普通 `mmap()`
+地址语义和错误码不变。见
 [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md)、
 [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md)、
-[第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)与
-[第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)。
+[第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md)、
+[第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md)与
+[第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md)。
 
 KCLF 通过内核 `task_work` 借用目标线程，在 EL0 执行 SO 的构造与析构函数。
 默认 `manual` 后端映射并重定位 ELF；可显式选择 `linker` 后端调用目标 bionic loader。
@@ -80,7 +85,7 @@ Set `KEY` locally to your KernelPatch superkey. See [usage](docs/USAGE.md) for t
 | --- | --- |
 | 构建、命令、测试 App / Build, commands, test app | [USAGE](docs/USAGE.md) |
 | VMA-less 映射（默认后端）/ VMA-less mapping | [VMA_LESS_MAPPING](docs/VMA_LESS_MAPPING.md) |
-| 选址特征去除 / Address feature removal | [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) · [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md) · [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md) · [第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md) |
+| 选址特征去除 / Address feature removal | [第一轮](docs/VMA_LESS_ADDRESS_FEATURE_REMOVAL.md) · [第二轮](docs/VMA_LESS_FIXED_MMAP_ORDERING.md) · [第三轮](docs/VMA_LESS_EARLY_MMAP_FAILURE_REMOVAL.md) · [第四轮](docs/VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md) · [第五轮](docs/VMA_LESS_RANDOMIZED_PLACEMENT.md) |
 | 架构、实现和限制 / Architecture and limits | [IMPLEMENTATION](docs/IMPLEMENTATION.md) |
 | ELF TLS 回归 / ELF TLS regression | [TLS_TESTING](docs/TLS_TESTING.md) |
 | 1.6.7 兼容性与验证 / Compatibility and validation | [COMPATIBILITY](docs/COMPATIBILITY_1.6.7.md) |

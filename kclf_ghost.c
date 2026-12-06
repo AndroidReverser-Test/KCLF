@@ -12,6 +12,7 @@
 #include <linux/string.h>
 #include <linux/kernel.h>
 #include <uapi/asm-generic/errno.h>
+#include <kputils.h>
 #endif
 #include "kclf_btf.h"
 #define KCLF_GHOST_SLOTS 128
@@ -28,6 +29,25 @@ struct kclf_ghost_span { u64 start, end; };
 #define KCLF_GHOST_TOTAL_BYTES (256UL * 1024 * 1024)
 #endif
 #define KCLF_GHOST_SCAN_PAGES 262144
+/* Address selection (see ghost_reserved_slot): one fit walks at most
+ * KCLF_GHOST_SCAN_STEPS VMAs, a randomized attempt is abandoned after
+ * KCLF_GHOST_TRY_STEPS so a fragmented process cannot spend the whole budget
+ * on one origin.  KCLF_GHOST_TRIES origins are drawn per reservation. */
+#define KCLF_GHOST_SCAN_STEPS 4096
+#define KCLF_GHOST_TRY_STEPS 512
+#define KCLF_GHOST_TRIES 4
+/* A window is kept this far below a mapping above it.  ghost_stack_before()
+ * must refuse an expansion that would cover owned leaves, so a window inside
+ * the growth range of the stack (or of any VM_GROWSDOWN mapping) would turn an
+ * ordinary stack extension into -ENOMEM.  The flag layout is optional, so the
+ * guard is applied to every mapping above the candidate, not only to the ones
+ * that actually grow down; a hole that is too small for the guard is simply
+ * the next fallback's business.  64 MiB is eight times the default Android
+ * stack rlimit, and half of the kernel's 128 MiB minimum mmap/stack gap, so a
+ * randomized origin keeps the practical safety of the old fixed origin at
+ * mmap_base: reaching the window under the stack needs a stack far beyond any
+ * rlimit an Android process actually uses. */
+#define KCLF_GHOST_GROW_GUARD (64UL * 1024 * 1024)
 #define KCLF_PTE_ATTR_MASK 0x33cUL
 #define GHOST_FREE 0
 #define GHOST_LIVE 1
@@ -275,40 +295,99 @@ u64 kclf_ghost_near(struct mm_struct *mm)
 {
     return mm && kclf_mm_mmap_base_off >= 0 ? *(u64 *)((char *)mm + kclf_mm_mmap_base_off) : 0;
 }
-static u64 ghost_reserved_slot(struct mm_struct *mm, u64 npages)
+/* Address selection is randomized inside the same region the fixed first-fit
+ * used: [mmap_base, TASK_SIZE).  In the top-down layout every Android 64-bit
+ * process uses, mm->mmap_base is the upper bound of the addresses the kernel's
+ * allocator returns, so a reservation at or above it cannot change an ordinary
+ * mmap() result.  Going below mmap_base would put the window into the
+ * allocator's own search range: the kernel would keep choosing the hole that
+ * contains the invisible window, the MM guards would relocate those requests,
+ * and the relocation hint after the window cannot fit when the window is the
+ * top of that hole.  The kernel would then answer -ENOMEM for a request that
+ * succeeded before, which is a new address-derived signal.  A legacy
+ * (bottom-up) process already used this exact region in the fixed first-fit,
+ * so there the range does not change at all; only the offset inside it becomes
+ * unpredictable.  The first fit from the random origin over every VMA,
+ * reservation and page table guarantees that the whole reservation lives in one
+ * hole that can contain it.
+ *
+ * The origin is drawn with get_random_u64(), so nothing the target observes
+ * derives it.  A random origin that lands in the last hole, or in the growth
+ * guard below an expandable mapping, is retried; the unrandomized origin at
+ * mmap_base remains as the last availability fallback (with, then without, the
+ * growth guard), so a layout that randomizes into no window keeps the old
+ * behaviour instead of failing to load.
+ *
+ * ghost_fit_from() takes the first whole-image window at or after @from.  It
+ * skips a VMA that would intersect the window, a reservation that would do the
+ * same, a page table entry that is already installed, and a window that is
+ * closer than KCLF_GHOST_GROW_GUARD to a VMA that can expand downwards.  Every
+ * skipped range advances past at least one page or mapping, and the caller's
+ * @scanned budget bounds the page-table reads. */
+static u64 ghost_fit_from(struct mm_struct *mm, u64 from, u64 npages, int guard,
+                          unsigned steps, u64 *scanned)
 {
-    u64 page = ghost_page(), need = npages * page;
-    u64 start = kclf_ghost_near(mm), scanned = 0;
-    unsigned steps;
-    if (!start || start >= kclf_user_limit || start > ~0UL - (page - 1)) return 0;
-    start = (start + page - 1) & ~(page - 1);
-    for (steps = 0; steps < 4096 && start < kclf_user_limit; steps++) {
+    u64 page = ghost_page(), need = npages * page, start = from;
+    unsigned step;
+    if (!start || (start & (page - 1)) || start >= kclf_user_limit) return 0;
+    for (step = 0; step < steps && start < kclf_user_limit; step++) {
         struct vm_area_struct *vma;
-        u64 next = start, i;
+        u64 next = start, i, stop;
         int rc;
-        if (need > kclf_user_limit - start) break;
+        if (need > kclf_user_limit - start) return 0;
         vma = kclf_find_vma(mm, start);
         /* VMA ownership applies even when no PTE is resident. The guards keep
          * subsequent mappings disjoint in both top-down and legacy layouts. */
         if (vma && kclf_vma_start(vma) < start + need) {
-            u64 stop = kclf_vma_end(vma);
-            if (stop <= start || stop >= kclf_user_limit) break;
+            stop = kclf_vma_end(vma);
+            if (stop <= start || stop >= kclf_user_limit) return 0;
+            start = stop;
+            continue;
+        }
+        /* vma is now the first mapping above the candidate.  An expanding
+         * mapping consumes the hole below it; leave the guard before treating
+         * the window as usable. */
+        if (guard && vma && kclf_vma_start(vma) - (start + need) < KCLF_GHOST_GROW_GUARD) {
+            stop = kclf_vma_end(vma);
+            if (stop <= start || stop >= kclf_user_limit) return 0;
             start = stop;
             continue;
         }
         rc = ghost_conflict(mm, start, start + need, &next, 1);
-        if (rc < 0) break;
+        if (rc < 0) return 0;
         if (rc) { start = next; continue; }
-        if (npages > KCLF_GHOST_SCAN_PAGES - scanned) break;
+        if (*scanned >= KCLF_GHOST_SCAN_PAGES ||
+            npages > KCLF_GHOST_SCAN_PAGES - *scanned) return 0;
         for (i = 0; i < npages; i++) {
             u64 *pte = ghost_user_pte(mm, start + i * page);
-            scanned++;
+            (*scanned)++;
             if (pte && __atomic_load_n(pte, __ATOMIC_RELAXED)) break;
         }
         if (i == npages) return start;
         start += (i + 1) * page;
     }
     return 0;
+}
+static u64 ghost_reserved_slot(struct mm_struct *mm, u64 npages)
+{
+    u64 page = ghost_page(), base = kclf_ghost_near(mm);
+    u64 limit = kclf_user_limit, positions, origin, slot = 0;
+    u64 scanned = 0;
+    int tries;
+    if (!base || base >= limit || base > ~0UL - (page - 1)) return 0;
+    base = (base + page - 1) & ~(page - 1);
+    if (!npages || npages > (limit - base) / page) return 0;
+    positions = (limit - base) / page - npages + 1;
+    for (tries = 0; tries < KCLF_GHOST_TRIES && !slot; tries++) {
+        origin = base + (get_random_u64() % positions) * page;
+        slot = ghost_fit_from(mm, origin, npages, 1, KCLF_GHOST_TRY_STEPS, &scanned);
+    }
+    if (!slot) slot = ghost_fit_from(mm, base, npages, 1, KCLF_GHOST_SCAN_STEPS, &scanned);
+    /* The growth guard is a placement preference, not an availability rule:
+     * a layout whose only fitting hole sits directly under an expandable VMA
+     * keeps the pre-randomization behaviour instead of refusing the image. */
+    if (!slot) slot = ghost_fit_from(mm, base, npages, 0, KCLF_GHOST_SCAN_STEPS, &scanned);
+    return slot;
 }
 long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_ghost **out)
 {

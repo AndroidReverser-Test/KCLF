@@ -247,6 +247,7 @@ static void setup(struct mm_struct *m, int page, int old)
     kclf_ks.get_task_pid = host_get_pid; kclf_ks.put_pid = host_put_pid;
     m->pgd = (u64)m; m->base = 4 * table_size(); m->area = (void *)0x1000; m->users = m->count = 1;
     host_current = m; alloc_step = alloc_fail = apply_step = apply_fail = apply_calls = flushes = dirty_tlb = 0;
+    host_random_state = 0x243f6a8885a308d3ULL;
 }
 static void drained(struct mm_struct *m)
 {
@@ -284,7 +285,8 @@ static void exercise(int page, int old)
     assert(!ghost_conflict(&other,g->vaddr,g->vaddr+page,NULL,1));
     ghost_lock=0;
     assert(!kclf_ghost_access(g->vaddr,dst,1,0));
-    assert(!kclf_ghost_reserve(&other,0,1,&h) && h->vaddr==g->vaddr);
+    assert(!kclf_ghost_reserve(&other,0,1,&h));
+    assert(!(h->vaddr & (page - 1)) && h->vaddr >= other.base && h->vaddr < kclf_user_limit);
     assert(!kclf_ghost_release(h)); host_current=&m;
     assert(!ghost_pin(g)); ghost_lock=1; ghost_put(g); ghost_lock=0;
     assert(!g->busy); /* put cannot lose the reference on lock contention */
@@ -361,7 +363,7 @@ static void exercise(int page, int old)
     ghost_bytes=page; assert(!kclf_ghost_release(g)); drained(&m);
 
     setup(&m,page,old); m.vma[0]=(struct vm_area_struct){m.base,m.base+page,&m}; m.nvma=1;
-    assert(!kclf_ghost_reserve(&m,0,1,&g) && g->vaddr==m.base+page);
+    assert(!kclf_ghost_reserve(&m,0,1,&g) && g->vaddr>=m.base+page);
     assert(!kclf_ghost_release(g)); drained(&m);
     m.nvma=0; assert(!kclf_ghost_reserve(&m,0,4,&g));
     assert(!kclf_ghost_install(g,0,4,3));
@@ -529,9 +531,71 @@ static void exercise(int page, int old)
     assert(!kclf_ghost_release(g)); drained(&m);
     printf("ghost allocator page=%d callback=%s gather=%s: PASS\n",page,old?"old":"new",old?"old":"new");
 }
+/* Randomized address selection: every reservation must still be one whole-image
+ * hole at or above mmap_base, the growth guard must keep it away from a mapping
+ * that can expand down, and a layout without any guarded window must keep the
+ * pre-randomization availability instead of failing. */
+static void randomized(int page, int old)
+{
+    struct mm_struct m __attribute__((aligned(65536)));
+    struct kclf_ghost *g;
+    u64 i, previous = 0, hole;
+    int distinct = 0;
+
+    /* Wide empty address space: page-aligned windows above mmap_base that move
+     * between reservations instead of reproducing the first-fit address. */
+    setup(&m, page, old);
+    for (i = 0; i < 32; i++) {
+        assert(!kclf_ghost_reserve(&m, 0, 1, &g));
+        assert(g->vaddr >= m.base && g->vaddr < kclf_user_limit);
+        assert(!(g->vaddr & (page - 1)));
+        if (i && g->vaddr != previous) distinct++;
+        previous = g->vaddr;
+        assert(!kclf_ghost_release(g));
+    }
+    assert(distinct);
+    drained(&m);
+
+    /* The image has to fit as one reservation: both ends are installed. */
+    setup(&m, page, old);
+    assert(!kclf_ghost_reserve(&m, 0, 64, &g));
+    assert(!kclf_ghost_install(g, 0, 64, 3));
+    assert(*pgtable_entry(m.pgd, g->vaddr));
+    assert(*pgtable_entry(m.pgd, g->vaddr + 63 * page));
+    assert(!kclf_ghost_release(g));
+    drained(&m);
+
+    /* Growth guard: the 8-page hole below the VMA fits, but it is inside the
+     * guard, so every reservation has to start above the VMA. */
+    setup(&m, page, old);
+    m.vma[0] = (struct vm_area_struct){m.base + 8 * page, m.base + 9 * page, &m};
+    m.nvma = 1;
+    for (i = 0; i < 32; i++) {
+        assert(!kclf_ghost_reserve(&m, 0, 1, &g));
+        assert(g->vaddr >= m.base + 9 * page);
+        assert(!kclf_ghost_release(g));
+    }
+    m.nvma = 0;
+    drained(&m);
+
+    /* Availability fallback: the only hole that fits is inside the guard and
+     * above it the address space is occupied, so the unguarded first fit must
+     * still place the window exactly where the old implementation did. */
+    setup(&m, page, old);
+    hole = m.base + 8 * page;
+    m.vma[0] = (struct vm_area_struct){m.base, hole, &m};
+    m.vma[1] = (struct vm_area_struct){hole + page, kclf_user_limit, &m};
+    m.nvma = 2;
+    assert(!kclf_ghost_reserve(&m, 0, 1, &g) && g->vaddr == hole);
+    assert(!kclf_ghost_release(g));
+    m.nvma = 0;
+    drained(&m);
+    printf("randomized selection page=%d callback=%s: PASS\n", page, old ? "old" : "new");
+}
 int main(int argc, char **argv)
 {
     for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) exercise(p,old);
+    for(int p=4096;p<=65536;p*=4) for(int old=0;old<2;old++) randomized(p,old);
     for(int profile=0;profile<7;profile++) {
         struct btf_fixture fixture; struct kclf_btf b;
         btf_size=gf_build(&fixture,profile);btf_data=fixture.bytes;

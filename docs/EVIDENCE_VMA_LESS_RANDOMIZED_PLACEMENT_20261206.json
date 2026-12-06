@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-06",
+  "scope": "manual+ghost VMA-less randomized reservation placement (KCLF 1.7.1)",
+  "kpm_sha256": "f88067c9cca59078bc7a61007b768d15d2be33363bf559236a65eec9a34d8e4e",
+  "source_sha256": {
+    "kclf_ghost.c": "f88b7de5a4259e6f2fa95837c9a1c7d2b78373889321add4702b2d4622f29778",
+    "kclf_internal.h": "1e5fe4673812ea826fd326898062832ca9f8d64b81904f63f09fe808cc0f688b",
+    "test/ghost_host.h": "0f9583bc8f05278986096898b832b2680873ac13840db70e2dd5003d47a87530",
+    "test/test_ghost.c": "9e355d0f59ec8b2e47d4b5ca181b61f00860bb2fce5a01132bcecc3bde2b9476"
+  },
+  "artifact": "kclf.kpm (AArch64, built by the Makefile with aarch64-linux-gnu- GCC 13)",
+  "host": {
+    "suites": 23,
+    "result": "pass",
+    "ghost_allocator": "test/test_ghost.c exercises 4K/16K/64K pages and old/new callback/gather ABIs, plus the randomized selection cases (spread, whole-image fit, growth guard, availability fallback)"
+  },
+  "device": {
+    "model": "Pixel 6 (oriole)",
+    "android": "16",
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "page_size": 4096,
+    "user_limit": "0x8000000000",
+    "mmap_rnd_bits": 24,
+    "selinux": "Enforcing",
+    "boot_id": "710561e6-80fd-41ef-94b9-0a2e70a6478b"
+  },
+  "load_log": "kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=df defer=1 repair=1",
+  "before_change": {
+    "harness": "build/exp_selfcheck.py + build/libselfcheck.so (published 64-page App self-check)",
+    "processes": 6,
+    "image_in_window": 6,
+    "window_offsets_pages": [16, 18, 20, 15, 21, 19],
+    "note": "The image reservation started 15-21 pages above the first real hole above the runtime linker, as documented for commit a1cba01."
+  },
+  "after_change": {
+    "self_check": {
+      "harness": "build/exp_selfcheck.py + build/libselfcheck.so",
+      "processes": 10,
+      "completed": 10,
+      "distinct_image_bases": 10,
+      "image_in_window": 0,
+      "candidates_in_window": 0,
+      "unknown_pages": 0,
+      "image_offset_pages_from_window": [8462963, 3745599, 711503, 12286430, 14291315, 2589463, 3269711, 3111465, 1274767, 1219931]
+    },
+    "same_process_reloads": {
+      "harness": "build/exp_repeat.py",
+      "loads": 5,
+      "distinct_bases": 5,
+      "maps_line_set_unchanged": true,
+      "candidates_in_window_per_load": 0
+    },
+    "allocator": {
+      "harness": "test/memory_payload.c built with NDK 27 clang",
+      "processes": 3,
+      "threads": 4,
+      "rounds": 64,
+      "result": "MEMORY failed=0",
+      "vm_pte_kib": [104, 100, 104],
+      "unload": "ok",
+      "quiesce": "idle"
+    },
+    "large_allocations": {
+      "harness": "build/libhugealloc.so",
+      "requested_mib": [1, 64, 256, 1024, 8192, 32768],
+      "result": "all succeeded, first and last page touched"
+    },
+    "stack_growth": {
+      "harness": "build/stack-target",
+      "depth": 1024,
+      "frame_bytes": 4096,
+      "rounds": 60,
+      "result": "stack ok",
+      "image_resident": true
+    },
+    "maps": {
+      "framework_vma_entries": 0,
+      "line_set_unchanged_across_load_and_release": true
+    },
+    "kernel_alerts": [],
+    "same_boot": true,
+    "selinux_same": true
+  },
+  "cleanup": {
+    "kpm_unloaded": true,
+    "remote_artifacts_removed": true
+  },
+  "limits": [
+    "Randomization only moves the reservation inside [mmap_base, TASK_SIZE); an exhaustive page-by-page fixed probe over that range can still find installed leaves.",
+    "Known-address MAP_FIXED_NOREPLACE still answers EEXIST, mincore() still answers ENOMEM and non-fixed hints still relocate; none of these changed.",
+    "A layout that leaves no randomized window falls back to the old first-fit, which is predictable; creating it needs the target to fill the whole range."
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-06",
+  "source_commit": "a1cba01193db74e65ebcba90f68e780c4a8ba26e",
+  "kpm_sha256": "16e58c3d942781352a4249ea0afe497114ccf5abaf04a7a98c7af7e7fb8c9dd0",
+  "device": {
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "debuggable": "0",
+    "selinux": "Enforcing"
+  },
+  "scope": "manual + ghost; ordinary untrusted_app; detector has no address input",
+  "detector_package": "org.codex.vmaedgelive",
+  "formal_run": "edge-live-75b4ca39c29c",
+  "formal_completed": true,
+  "real_loads": 7,
+  "processes": 14,
+  "enabled_rounds": 198,
+  "positive_rounds_during_known_residency": 75,
+  "negative_rounds_without_resident_payload": 123,
+  "stable_image_rounds_matching_all_eight_pages": 57,
+  "short_lifetimes": [
+    {
+      "label": "transient-0",
+      "complete_samples_in_lifetime": 6,
+      "positive_samples_in_lifetime": 6,
+      "duration_ns": 2003684368
+    },
+    {
+      "label": "transient-1",
+      "complete_samples_in_lifetime": 6,
+      "positive_samples_in_lifetime": 6,
+      "duration_ns": 2002759808
+    },
+    {
+      "label": "transient-2",
+      "complete_samples_in_lifetime": 6,
+      "positive_samples_in_lifetime": 6,
+      "duration_ns": 2001493572
+    }
+  ],
+  "total_frames": 10087,
+  "over_deadline_frames": 1,
+  "over_deadline_context": "one frame in KPM-only detection-disabled window",
+  "workload_errors": {
+    "churn_errors": 0,
+    "plugin_errors": 0,
+    "business_errors": 0
+  },
+  "formal_kernel_alerts": [],
+  "preliminary_run": "edge-live-e86ebcf179a5",
+  "preliminary_completed": false,
+  "preliminary_kernel_alerts": [
+    "[ 7628.488117] WARNING: CPU: 4 PID: 21046 at kernel/ucount.c:285 dec_rlimit_ucounts+0x60/0x78"
+  ],
+  "stability_accepted_across_both_runs": false,
+  "cleanup": {
+    "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=9",
+    "quiesce": "quiesce=idle; new requests disabled",
+    "kpm_unloaded": true,
+    "app_uninstalled": true,
+    "package_absent": true,
+    "same_boot": true,
+    "selinux_same": true,
+    "remote_removed": true
+  },
+  "artifacts_sha256": {
+    "build/app-self-check-edge-live-20261206/edge-live-75b4ca39c29c/results.json": "18c34ee3ffbe84894c708597179c3773781d2a0454399864a0ccc97beaa3de00",
+    "build/app-self-check-edge-live-20261206/edge-live-75b4ca39c29c/summary.json": "907afd22c89c5e77ef6898dba16fa89c6e8f1de81ca772d1d7977b33e11b9532",
+    "build/app-self-check-edge-live-20261206/edge-live-75b4ca39c29c/dmesg-new.txt": "e114b91f3c0f4b8ed2e0cd7b7eb9bd2ef0f3e1cdf1542fc3f9091226e3dc5da9",
+    "build/app-self-check-edge-live-20261206/edge-live-e86ebcf179a5/results.json": "c90cfa422c071b465dc995b08ab0c1177203ba0a9cda6ed9e4484734ca9f570b",
+    "build/app-self-check-edge-live-20261206/edge-live-e86ebcf179a5/dmesg-new.txt": "a45a50698a7c8e604a5a06e2360218437b3695dd0fb83257c907a81c098bad76",
+    "build/app-self-check-edge-live-20261206/check.c": "78984f1dee61ee69ddd08cb5b725894ef413395a30fe6ed638ba13da2f715009",
+    "build/app-self-check-edge-live-20261206/workload.c": "c85fe68904743300346c821d80cfa9bd89c70baca9902ce1b863fa174981500b",
+    "build/app-self-check-edge-live-20261206/ProbeReceiver.java": "2748cca0bed2a3c90f635e06f65da865268b35dc0b545763f74ed91a0fb4bc23",
+    "build/app-self-check-edge-live-20261206/MainActivity.java": "4073f9ec7454e9c13d01311046d1276e78ebb8fedab6c578cf2b355b29ac7de9",
+    "build/app-self-check-edge-live-20261206/build.py": "26ca0bb06f2ba291b4f82c6fccd3523dd61c3456e0ee72d3fef3a8a60928d77c",
+    "build/app-self-check-edge-live-20261206/device_test.py": "ef8fcd5f4ec4b61948478af9dd73b7a98050d82935d23d1cde4f86938ab4f5a7",
+    "build/app-self-check-edge-live-20261206/summarize_live.py": "379ba5fe5d4ff0c79a21ca81b523d23a00a5a4e2937cd331494fbaaaa29c1d8c",
+    "build/app-self-check-edge-live-20261206/test.apk": "3206b708ad372fce67aff2bc247a1460ca8f74c40af74b8631472ce079c68a26"
+  },
+  "limitations": [
+    "64-page window is this device layout heuristic",
+    "controlled ordinary mapping races remain possible",
+    "synthetic foreground workload excludes cold first frame and production SDKs",
+    "preliminary kclf-prep exit warning remains unexplained",
+    "150/400 ms positive polling has substantial CPU cost",
+    "transient candidates are time-aligned but not individually attributed to image and temporary mappings"
+  ]
+}

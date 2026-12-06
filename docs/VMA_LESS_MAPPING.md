@@ -18,9 +18,15 @@ manual 镜像、临时参数/栈、跳板及框架 TLS 映射使用此后端；l
          └── reservation/leaf metadata ──┘
 ```
 
-`mmap_base` 只是地址搜索起点，不是排他预留。持 mmap 写锁时同时检查完整 VMA
-区间（包括尚未驻留的 VMA）、ghost 注册表和已有 PTE。搜索最多 4096 步、检查
-262144 个候选页；找不到窗口返回错误，不把未证明安全的空洞当作成功。
+`mmap_base` 只是随机选址区间的下界，不是排他预留。每个 reservation 从
+`[mmap_base, TASK_SIZE)` 内随机取页作为起点，向上 first-fit 一个能容纳整个
+reservation 的空洞：持 mmap 写锁时同时检查完整 VMA 区间（包括尚未驻留的 VMA）、
+ghost 注册表和已有 PTE；窗口上方 64 MiB 内有 VMA 时跳过（栈等可向下扩展映射的
+保护）。
+单次随机尝试最多 512 步，确定性回落每次最多 4096 步，PTE 读取共享 262144 页
+预算；找不到窗口返回错误，不把未证明安全的空洞当作成功。随机化只改变起始地址，
+不改变区间本身：top-down 分配器的 `high_limit` 仍是 `mmap_base`，普通 `mmap()`
+的地址语义不变。见[随机化镜像选址](VMA_LESS_RANDOMIZED_PLACEMENT.md)。
 
 MM guards 检查 mmap hint、固定映射、stack/brk 扩展和共享页表释放。普通 hint
 冲突时保留原始参数、改 hint 后调用原始选址函数；带有效 `MAP_TYPE` 的固定映射

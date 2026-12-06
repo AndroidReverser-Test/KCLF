@@ -186,9 +186,13 @@ int kclf_ghost_shutdown(void);
 int kclf_ghost_quiesce(void);
 int kclf_thread_alive(struct pid *pid);
 int kclf_ghost_available(void);
-/* mmap_base of the target mm: a search origin, never an ownership guarantee. */
+/* mmap_base of the target mm: the lower bound of the randomized address search
+ * (top-down layout: the allocator's upper bound).  Never an ownership
+ * guarantee by itself. */
 u64 kclf_ghost_near(struct mm_struct *mm);
-/* Caller holds an mm reference. Reserve @npages after checking VMAs and PTEs. */
+/* Caller holds an mm reference.  Reserve @npages in one hole that can contain
+ * the whole window.  The search origin is random within the region at or above
+ * mmap_base; the deterministic first fit is only an availability fallback. */
 long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_ghost **out);
 /* Back [off, off+npages) with zeroed pages and install them with @prot. */
 long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot);

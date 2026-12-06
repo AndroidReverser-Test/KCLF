@@ -56,6 +56,16 @@ static int kclf_page_size, kclf_btf_ok = 1;
 static u64 kclf_user_limit = 1ULL << 39;
 static int kclf_mm_pgd_off, kclf_mm_mmap_base_off, kclf_mmap_lock_off;
 static struct mm_struct *host_current;
+/* Deterministic stand-in for the kernel RNG: the allocator's address choice is
+ * random in production and reproducible in tests.  SplitMix64. */
+static u64 host_random_state = 0x243f6a8885a308d3ULL;
+static u64 get_random_u64(void)
+{
+    u64 z = (host_random_state += 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
 #define current ((struct task_struct *)1)
 static struct mm_struct *kclf_task_mm(struct task_struct *task) { (void)task; return host_current; }
 static int kclf_vma_fields_ok(void) { return 1; }

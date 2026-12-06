@@ -26,6 +26,8 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 | [通用扫描证据索引](EVIDENCE_APP_SELF_CHECK_GENERIC_SCAN.json) | 正式批次、普通映射竞争反例、不可用探针和源码/原始记录校验和 |
 | [mmap_file 晚期失败去除](VMA_LESS_LATE_MMAP_FAILURE_REMOVAL.md) | 文件请求交给内核决定、Binder/驱动失败与空洞同错、成功回滚与叶修复 / Kernel-decided file mmap failures, rollback and leaf repair |
 | [晚期失败去除证据](EVIDENCE_VMA_LESS_LATE_FAILURE_REMOVAL_20261206.json) | 产物、源码、通用扫描和分配器回归的 SHA-256 与结论 / Artifact, source, generic-scan and allocator evidence |
+| [随机化镜像选址](VMA_LESS_RANDOMIZED_PLACEMENT.md) | manual+ghost 的 `[mmap_base, TASK_SIZE)` 随机起点、整镜像空洞、growth guard、残余与真机证据 / Randomized reservation origin, whole-image fit, growth guard and device evidence |
+| [随机化选址证据](EVIDENCE_VMA_LESS_RANDOMIZED_PLACEMENT_20261206.json) | 产物、主机套件、自检/分配器/大分配/栈扩展的哈希与结论 / Artifact, host and device evidence hashes |
 | [实现说明 / Implementation](IMPLEMENTATION.md) | 执行模型、状态机、ELF/TLS、内核适配及能力边界 / Execution, states, ELF/TLS, kernel compatibility and limits |
 | [映射布局设计 / Mapping layout](MAPPING_LAYOUT_DESIGN.md) | 旧默认：manual + tmp/shmem 的系统映射包络（现为回落路径）/ Former default system mapping envelope, now the fallback layout |
 | [TLS 测试 / TLS testing](TLS_TESTING.md) | 主机与设备回归步骤 / Host and device regression instructions |
