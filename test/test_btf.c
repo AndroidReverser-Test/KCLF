@@ -8,6 +8,52 @@
 #include "../kclf_btf.h"
 #include "btf_fixture.h"
 
+static void field_bounds_tests(void)
+{
+    struct btf_fixture f;
+    struct kclf_btf b;
+    struct kclf_btf_header h = {.magic=0xeb9f, .version=1, .hdr_len=24};
+    unsigned e[3], word, small, pointer, array, cycle, inner;
+    memset(&f, 0, sizeof(f)); f.used = sizeof(h); f.string_used = 1;
+    e[0] = 64; word = bf_type(&f, "u64", 1, 8, 0, e, 1);
+    e[0] = 32; small = bf_type(&f, "u32", 1, 4, 0, e, 1);
+    pointer = bf_type(&f, "", 2, 0, 0, NULL, 0);
+    pointer = bf_type(&f, "ptr_t", 8, pointer, 0, NULL, 0);
+    e[0] = word; e[1] = small; e[2] = 2;
+    array = bf_type(&f, "", 3, 0, 0, e, 3);
+    cycle = bf_type(&f, "cycle", 8, f.ids + 1, 0, NULL, 0);
+    const unsigned ids[] = {word, small, pointer, array, 0, 99999, cycle};
+    const char *names[] = {"wide", "narrow", "pointer", "array", "void", "missing", "cycle_field"};
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        e[0] = bf_string(&f, "slot"); e[1] = ids[i]; e[2] = 64;
+        bf_type(&f, names[i], 4, 64, 1, e, 3);
+    }
+    e[0] = bf_string(&f, "slot"); e[1] = word; e[2] = 0;
+    inner = bf_type(&f, "", 4, 4, 1, e, 3);
+    e[0] = 0; e[1] = inner; e[2] = 64;
+    bf_type(&f, "short_inner", 4, 64, 1, e, 3);
+    e[0] = bf_string(&f, "slot"); e[1] = word; e[2] = 64;
+    inner = bf_type(&f, "", 4, 16, 1, e, 3);
+    e[0] = 0; e[1] = inner; e[2] = 64;
+    bf_type(&f, "nested", 4, 32, 1, e, 3);
+    bf_type(&f, "short_outer", 4, 20, 1, e, 3);
+    h.type_len = f.used - sizeof(h); h.str_off = h.type_len; h.str_len = f.string_used;
+    memcpy(f.bytes, &h, sizeof(h)); memcpy(f.bytes + f.used, f.strings, f.string_used);
+    assert(!kclf_btf_open(&b, f.bytes, f.used + f.string_used));
+    assert(kclf_btf_member_range(&b, "wide", "slot", 8, 8) == 8);
+    assert(kclf_btf_member_range(&b, "narrow", "slot", 4, 4) == 8);
+    assert(kclf_btf_member_range(&b, "narrow", "slot", 8, 8) == -1);
+    assert(kclf_btf_member_range(&b, "pointer", "slot", 8, 8) == 8);
+    assert(kclf_btf_member_range(&b, "array", "slot", 16, 8) == 8);
+    assert(kclf_btf_member_range(&b, "array", "slot", 24, 8) == -1);
+    for (unsigned i = 4; i < sizeof(ids) / sizeof(ids[0]); i++)
+        assert(kclf_btf_member_range(&b, names[i], "slot", 8, 8) == -1);
+    assert(kclf_btf_member_range(&b, "short_inner", "slot", 8, 8) == -1);
+    assert(kclf_btf_member_range(&b, "nested", "slot", 8, 8) == 16);
+    assert(kclf_btf_member_range(&b, "short_outer", "slot", 8, 8) == -1);
+    puts("BTF field widths, arrays, qualifiers, cycles and nested aggregate bounds: PASS");
+}
+
 int main(int argc, char **argv)
 {
     struct
@@ -15,10 +61,12 @@ int main(int argc, char **argv)
         struct kclf_btf_header h;
         struct kclf_btf_type t;
         struct kclf_btf_member m;
+        struct kclf_btf_type pointer;
         char strings[11];
-    } sample = { .h = { .magic = 0xeb9f, .version = 1, .hdr_len = 24, .type_len = 24, .str_off = 24, .str_len = 11 },
+    } sample = { .h = { .magic = 0xeb9f, .version = 1, .hdr_len = 24, .type_len = 36, .str_off = 36, .str_len = 11 },
                  .t = { .name = 1, .info = (4U << 24) | 1, .size = 16 },
-                 .m = { .name = 6, .offset = 64 },
+                 .m = { .name = 6, .type = 2, .offset = 64 },
+                 .pointer = { .info = 2U << 24 },
                  .strings = "\0test\0slot" };
     struct kclf_btf b;
     size_t i;
@@ -37,7 +85,7 @@ int main(int argc, char **argv)
         assert(kclf_btf_open(&b, &sample, i));
     sample.h.type_len = UINT32_MAX;
     assert(kclf_btf_open(&b, &sample, sizeof(sample)));
-    sample.h.type_len = 24;
+    sample.h.type_len = 36;
     sample.t.info = (4U << 24) | 65535;
     assert(!kclf_btf_open(&b, &sample, sizeof(sample)));
     assert(!kclf_btf_find(&b, "test", 0));
@@ -60,6 +108,7 @@ int main(int argc, char **argv)
         }
     }
     puts("synthetic BTF bounds/kinds/members: PASS");
+    field_bounds_tests();
 
     for (int notify = 0; notify < 4; notify++) {
         for (int cancel = 1; cancel <= 3; cancel++) {

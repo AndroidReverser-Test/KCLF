@@ -81,24 +81,33 @@ static int ghost_notifier_ops_off, ghost_tlb_mm_off, ghost_tlb_size, ghost_tlb_o
 static int (*ghost_do_munmap)(struct mm_struct *, unsigned long, unsigned long, void *);
 static int (*ghost_may_expand_vm)(struct mm_struct *, unsigned long, unsigned long);
 static void *ghost_unmap_hook;
-static int ghost_defer, ghost_yield, ghost_unmap_hooked, ghost_adjust;
 static int ghost_pin(struct kclf_ghost *g);
 static void ghost_put(struct kclf_ghost *g);
 static u64 ghost_notifier_ops[32];
-static void *ghost_area_hook, *ghost_stack_hook, *ghost_brk_hook, *ghost_free_hook;
+static void *ghost_stack_hook, *ghost_brk_hook, *ghost_free_hook;
 static void *ghost_mmap_hook, *ghost_mmap_inner_hook, *ghost_copy_hook;
 static void *ghost_adjust_hook;
-struct ghost_area_target { void *fn; unsigned argc; };
-static struct ghost_area_target ghost_areas[10];
+static void *ghost_areas[10];
 static unsigned ghost_narea;
+enum ghost_hook {
+    GHOST_HOOK_FREE = 1,
+    /* Bit 2 in diagnostic output is derived from ghost_narea. */
+    GHOST_HOOK_STACK = 4,
+    GHOST_HOOK_BRK = 8,
+    GHOST_HOOK_MMAP = 16,
+    GHOST_HOOK_MMAP_INNER = 32,
+    GHOST_HOOK_COPY = 64,
+    GHOST_HOOK_UNMAP = 128,
+    GHOST_HOOK_ADJUST = 256,
+};
 static unsigned ghost_hooks;
-static int ghost_brk_new, ghost_brk_argc, ghost_area_new;
-static struct task_struct *ghost_reaper;
-static struct pid *ghost_reaper_pid;
-static int ghost_reaper_stop;
+/* Installed hooks are the capability state as well as the unwind record. A
+ * resolved symbol alone never enables a capability, including after failure. */
+static int ghost_has_hook(unsigned hook) { return (ghost_hooks & hook) != 0; }
+static inline unsigned ghost_hook_mask(void) { return ghost_hooks | (ghost_narea ? 2U : 0U); }
+static int ghost_brk_argc;
 static int (*ghost_notifier_register)(void *, struct mm_struct *);
 static void (*ghost_notifier_unregister)(void *, struct mm_struct *);
-static unsigned long (*ghost_vmalloc_to_pfn)(void *);
 static void (*ghost_tlb_gather)(void *, struct mm_struct *);
 static void (*ghost_tlb_gather_old)(void *, struct mm_struct *, unsigned long, unsigned long);
 static void (*ghost_tlb_finish)(void *);
@@ -187,6 +196,23 @@ static int ghost_mmap_type_ok(u64 flags)
  * Fixed requests are checked exclusively by ghost_mmap_before(): address
  * selection must not reveal ownership before do_mmap() has validated the
  * request.  In yield mode non-fixed requests take the same path. */
+static int ghost_extent_overlap(const struct kclf_ghost *g, u64 start, u64 end,
+                                 u64 *next, int whole)
+{
+    /* Readers hold mmap_lock; spans stay stable while chunk storage can be
+     * reallocated outside that lock during MUTATING. Do not scan chunks here. */
+    u32 k, count = whole || g->span_overflow ? 1 : g->nspan;
+    int found = 0;
+    for (k = 0; k < count; k++) {
+        u64 lo = whole || g->span_overflow ? g->vaddr : g->spans[k].start;
+        u64 hi = whole || g->span_overflow ? g->vaddr + g->npages * ghost_page() : g->spans[k].end;
+        if (start >= hi || lo >= end) continue;
+        if (!next) return 1;
+        if (*next < hi) *next = hi;
+        found = 1;
+    }
+    return found;
+}
 static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next, int whole)
 {
     unsigned long irq;
@@ -195,25 +221,9 @@ static int ghost_conflict(struct mm_struct *mm, u64 start, u64 end, u64 *next, i
     ghost_lock_wait(&irq);
     for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
         struct kclf_ghost *g = &ghosts[i];
-        u64 ge;
-        u32 k;
         if (!__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) || g->mm != mm ||
             __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE) || !g->npages) continue;
-        if (whole || g->span_overflow) {
-            ge = g->vaddr + g->npages * ghost_page();
-            if (start < ge && g->vaddr < end) {
-                if (next && *next < ge) *next = ge;
-                found = 1;
-            }
-            continue;
-        }
-        for (k = 0; k < g->nspan; k++) {
-            ge = g->spans[k].end;
-            if (start < ge && g->spans[k].start < end) {
-                if (next && *next < ge) *next = ge;
-                found = 1;
-            }
-        }
+        if (ghost_extent_overlap(g, start, end, next, whole)) found = 1;
     }
     ghost_lock_drop(irq);
     return found;
@@ -232,8 +242,8 @@ static int ghost_vma_overlap(struct mm_struct *mm, u64 start, u64 end)
  * `restore' installs the leaf again when the PTE is zero.  Foreign PTEs (a
  * file handler that installed its own entry before failing, or a caller's
  * mapping on top of the reservation) are never overwritten.  The caller holds
- * the mmap lock, so chunks cannot grow or disappear; ghost_pin() additionally
- * excludes install/protect.  The walk is clamped to installed chunk extents,
+ * the mmap lock; ghost_pin() excludes install/retire, and mmap_lock serializes
+ * protection changes. The walk is clamped to installed chunk extents,
  * so a multi-gigabyte probe range only costs the reservation's own pages. */
 struct ghost_owned {
     struct kclf_ghost_chunk *chunk;
@@ -248,7 +258,7 @@ static int ghost_owned_cb(u64 *pte, unsigned long addr, void *data)
     struct kclf_ghost_leaf *leaf;
     u64 index = (addr - c->vaddr) / ghost_page(), expected;
     if (addr < c->vaddr || index >= c->installed) return -EFAULT;
-    leaf = &c->leaf[index];
+    leaf = &ghost_leaves(c)[index];
     if (!leaf->value) return 0;
     if (o->suspend) {
         if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE)) {
@@ -353,18 +363,13 @@ static int ghost_admit_unstable(struct mm_struct *mm, u64 start, u64 end)
     for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
         struct kclf_ghost *g = &ghosts[i];
         u64 ge;
-        u32 k;
-        int hit = 0;
         if (!__atomic_load_n(&g->state, __ATOMIC_ACQUIRE) ||
             __atomic_load_n(&g->state, __ATOMIC_ACQUIRE) == GHOST_LIVE ||
             g->mm != mm || !g->npages ||
             __atomic_load_n(&g->unmapped, __ATOMIC_ACQUIRE)) continue;
         ge = g->vaddr + g->npages * ghost_page();
         if (start >= ge || g->vaddr >= end) continue;
-        if (g->span_overflow) hit = 1;
-        else for (k = 0; k < g->nspan; k++)
-            if (start < g->spans[k].end && g->spans[k].start < end) { hit = 1; break; }
-        if (hit) return 1;
+        if (ghost_extent_overlap(g, start, end, 0, 0)) return 1;
     }
     return 0;
 }
@@ -439,7 +444,7 @@ static void ghost_area_after(hook_fargs6_t *a, void *abi)
         /* The __vma_adjust() admission owns the internal selectors: the
          * kernel's own do_mmap() answer is the hole's answer, and a committed
          * expansion has its leaves withdrawn before EL0 regains control. */
-        if (ghost_adjust) return;
+        if (ghost_has_hook(GHOST_HOOK_ADJUST)) return;
         mm = kclf_task_mm(current);
         if (!mm || addr > ~0UL - len) return;
         if (!ghost_conflict(mm, addr, addr + len, 0, 0)) return;
@@ -455,7 +460,7 @@ static void ghost_area_after(hook_fargs6_t *a, void *abi)
      * the caller's VMA, so it must not pre-move a non-fixed request either:
      * the kernel's selected address is the observable result.  Admission is
      * decided after the kernel really created the VMA. */
-    if (ghost_yield) return;
+    if (ghost_has_hook(GHOST_HOOK_UNMAP)) return;
     mm = kclf_task_mm(current);
     if (!mm || addr > ~0UL - len) return;
     for (retry = 0; retry <= KCLF_GHOST_SLOTS; retry++) {
@@ -506,7 +511,7 @@ static void ghost_adjust_before(hook_fargs6_t *a, void *unused)
     u64 start = a->arg1, end = a->arg2;
     (void)unused;
     a->local.data[7] = 0;
-    if (!ghost_adjust || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) ||
+    if (!ghost_has_hook(GHOST_HOOK_ADJUST) || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) ||
         !vma || start >= end) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     /* The mmap write lock is already held; another task's mm cannot be walked
@@ -582,7 +587,7 @@ static void ghost_stack_before(hook_fargs2_t *a, void *unused)
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     end = kclf_vma_start(vma);
     if (start >= end) return;
-    if (!ghost_yield) {
+    if (!ghost_has_hook(GHOST_HOOK_UNMAP)) {
         if (ghost_conflict(mm, start, end, 0, 1)) {
             a->skip_origin = 1;
             a->ret = (u64)(long)-ENOMEM;
@@ -634,14 +639,14 @@ static void ghost_stack_after(hook_fargs2_t *a, void *unused)
 static void ghost_brk_before(hook_fargs5_t *a, void *unused)
 {
     struct mm_struct *mm;
-    u64 addr = ghost_brk_new ? a->arg2 : a->arg0;
-    u64 len = ghost_brk_new ? a->arg3 : a->arg1;
+    u64 addr = (ghost_brk_argc == 5) ? a->arg2 : a->arg0;
+    u64 len = (ghost_brk_argc == 5) ? a->arg3 : a->arg1;
     (void)unused;
     a->local.data[7] = 0;
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !len) return;
     mm = kclf_task_mm(current);
     if (!mm || addr > ~0UL - len) return;
-    if (!ghost_yield) {
+    if (!ghost_has_hook(GHOST_HOOK_UNMAP)) {
         if (ghost_conflict(mm, addr, addr + len, 0, 1)) {
             a->skip_origin = 1;
             a->ret = (u64)(long)-ENOMEM;
@@ -703,7 +708,7 @@ static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
     if (!mm) return;
     if (!ghost_conflict(mm, start, start + len, 0, 0)) return;
     no_vma = !ghost_vma_overlap(mm, start, start + len);
-    if (ghost_yield) {
+    if (ghost_has_hook(GHOST_HOOK_UNMAP)) {
         a->local.data[0] = (u64)mm;
         a->local.data[1] = start;
         a->local.data[2] = len;
@@ -711,7 +716,7 @@ static void ghost_mmap_before(hook_fargs6_t *a, void *unused)
         a->local.data[7] = GHOST_ADMIT_MAGIC;
         return;
     }
-    if (ghost_defer && file && no_vma) {
+    if (ghost_do_munmap && file && no_vma) {
         /* VM_MIXEDMAP prevents a merge with a neighbour and lets the kernel's
          * PTE cleanup treat the reservation's special leaves as mixed pages. */
         a->arg3 |= GHOST_VM_MIXEDMAP;
@@ -806,7 +811,7 @@ static void ghost_unmap_before(hook_fargs5_t *a, void *unused)
     struct mm_struct *mm;
     u64 start = a->arg2, end = a->arg3;
     (void)unused;
-    if (!ghost_yield || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) ||
+    if (!ghost_has_hook(GHOST_HOOK_UNMAP) || !__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) ||
         !vma || start >= end) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     if (!mm || !ghost_conflict(mm, start, end, 0, 0)) return;
@@ -821,7 +826,7 @@ static void ghost_unmap_after(hook_fargs5_t *a, void *unused)
     if (!__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE) || !vma || start >= end) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     if (!mm || !ghost_conflict(mm, start, end, 0, 0)) return;
-    if (ghost_yield && ghost_vma_overlap(mm, start, end)) return;
+    if (ghost_has_hook(GHOST_HOOK_UNMAP) && ghost_vma_overlap(mm, start, end)) return;
     (void)ghost_restore_range(mm, start, end);
 }
 /* mremap moves the page tables after copy_vma() returns.  A full PMD (or PUD)
@@ -837,31 +842,24 @@ static void ghost_unmap_after(hook_fargs5_t *a, void *unused)
  * move needs no release: the suspended destination slots are already zero. */
 static u64 ghost_pmd_bytes(void) { return ghost_page() * (ghost_page() / 8); }
 static u64 ghost_pud_bytes(void) { return ghost_pmd_bytes() * (ghost_page() / 8); }
-/* Installed-extent test.  Spans are published under the same mmap write lock
- * this caller holds, so no registry lock is needed. */
-static int ghost_g_hit(const struct kclf_ghost *g, u64 start, u64 end)
-{
-    u64 ge = g->vaddr + g->npages * ghost_page();
-    u32 k;
-    if (g->span_overflow) return start < ge && g->vaddr < end;
-    for (k = 0; k < g->nspan; k++)
-        if (start < g->spans[k].end && g->spans[k].start < end) return 1;
-    return 0;
-}
-static void ghost_free_table_range(struct kclf_ghost *g, u64 start, u64 end)
+/* The caller holds mmap_lock (or owns final mm exit). Keep the old/new
+ * gather ABI and matching finish in one place for both release paths. */
+static void ghost_free_table_range(struct kclf_ghost *g, u64 start, u64 end,
+                                   u64 floor, u64 ceiling, int pass)
 {
     memset(g->tlb, 0, (unsigned long)ghost_tlb_size);
     if (ghost_tlb_old) ghost_tlb_gather_old(g->tlb, g->mm, start, end);
     else ghost_tlb_gather(g->tlb, g->mm);
-    g->pass_start = start;
-    g->pass_end = end;
-    g->pass = 1;
+    if (pass) {
+        g->pass_start = start;
+        g->pass_end = end;
+    }
 #ifdef KCLF_GHOST_HOST
-    ghost_free_pgd(g->tlb, start, end, start, end);
+    ghost_free_pgd(g->tlb, start, end, floor, ceiling);
 #else
-    kclf_ghost_call_free_pgd(g->tlb, start, end, start, end, (void *)ghost_free_pgd);
+    kclf_ghost_call_free_pgd(g->tlb, start, end, floor, ceiling, (void *)ghost_free_pgd);
 #endif
-    g->pass = 0;
+    g->pass_end = 0;
     if (ghost_tlb_old) ghost_tlb_finish_old(g->tlb, start, end);
     else ghost_tlb_finish(g->tlb);
 }
@@ -873,7 +871,7 @@ static void ghost_drop_empty_tables(struct mm_struct *mm, u64 start, u64 end)
 {
     u64 pmd = ghost_pmd_bytes(), pud = ghost_pud_bytes(), p;
     int i;
-    if (!ghost_yield || start >= end) return;
+    if (!ghost_has_hook(GHOST_HOOK_UNMAP) || start >= end) return;
     for (i = 0; i < KCLF_GHOST_SLOTS; i++) {
         struct kclf_ghost *g = &ghosts[i];
         u64 ge, lo;
@@ -886,9 +884,11 @@ static void ghost_drop_empty_tables(struct mm_struct *mm, u64 start, u64 end)
         /* PUD-sized spans: release the empty PMD table as well, otherwise a
          * PUD-level move would still warn on a present destination entry. */
         for (p = (lo + pud - 1) & ~(pud - 1); p + pud <= end && p < ge; p += pud)
-            if (ghost_g_hit(g, p, p + pud)) ghost_free_table_range(g, p, p + pud);
+            if (ghost_extent_overlap(g, p, p + pud, 0, 0))
+                ghost_free_table_range(g, p, p + pud, p, p + pud, 1);
         for (p = (lo + pmd - 1) & ~(pmd - 1); p + pmd <= end && p < ge; p += pmd)
-            if (ghost_g_hit(g, p, p + pmd)) ghost_free_table_range(g, p, p + pmd);
+            if (ghost_extent_overlap(g, p, p + pmd, 0, 0))
+                ghost_free_table_range(g, p, p + pmd, p, p + pmd, 1);
     }
 }
 static void ghost_copy_before(hook_fargs5_t *a, void *unused)
@@ -903,7 +903,7 @@ static void ghost_copy_before(hook_fargs5_t *a, void *unused)
     if (!vma) return;
     mm = *(struct mm_struct **)((char *)vma + ghost_vma_mm_off);
     if (!mm) return;
-    if (ghost_yield && ghost_do_munmap) {
+    if (ghost_has_hook(GHOST_HOOK_UNMAP) && ghost_do_munmap) {
         /* The kernel selected this destination.  Admit it exactly like a
          * non-fixed mmap(): the caller owns the address and only installed
          * leaves are a conflict.  An uninstalled pad/segment hole behaves like
@@ -976,8 +976,8 @@ static void ghost_free_before(hook_fargs5_t *a, void *unused)
      * mm while the token is set. */
     for (pass = 0; pass < KCLF_GHOST_SLOTS; pass++) {
         struct kclf_ghost *g = &ghosts[pass];
-        if (!g->pass || g->mm != mm || g->pass_start != addr || g->pass_end != end) continue;
-        g->pass = 0;
+        if (!g->pass_end || g->mm != mm || g->pass_start != addr || g->pass_end != end) continue;
+        g->pass_end = 0;
         a->skip_origin = 1;
         origin((void *)a->arg0, addr, end, floor, ceiling);
         return;
@@ -1019,16 +1019,7 @@ static void ghost_free_tables(struct kclf_ghost *g)
     if (prev) floor = kclf_vma_end(prev);
     if (v) ceiling = kclf_vma_start(v);
     if (floor > g->vaddr || ceiling < end) return;
-    memset(g->tlb, 0, (unsigned long)ghost_tlb_size);
-    if (ghost_tlb_old) ghost_tlb_gather_old(g->tlb, g->mm, g->vaddr, end);
-    else ghost_tlb_gather(g->tlb, g->mm);
-#ifdef KCLF_GHOST_HOST
-    ghost_free_pgd(g->tlb, g->vaddr, end, floor, ceiling);
-#else
-    kclf_ghost_call_free_pgd(g->tlb, g->vaddr, end, floor, ceiling, (void *)ghost_free_pgd);
-#endif
-    if (ghost_tlb_old) ghost_tlb_finish_old(g->tlb, g->vaddr, end);
-    else ghost_tlb_finish(g->tlb);
+    ghost_free_table_range(g, g->vaddr, end, floor, ceiling, 0);
 }
 static void ghost_mm_release(void *notifier, struct mm_struct *mm)
 {
@@ -1095,18 +1086,16 @@ static int ghost_btf_release(const struct kclf_btf *b, int off)
 }
 static void ghost_unhook(void)
 {
-    if (ghost_hooks & 256) hook_unwrap(ghost_adjust_hook, ghost_adjust_before, ghost_adjust_after);
-    if (ghost_hooks & 128) hook_unwrap(ghost_unmap_hook, ghost_unmap_before, ghost_unmap_after);
-    if (ghost_hooks & 64) hook_unwrap(ghost_copy_hook, ghost_copy_before, ghost_copy_after);
-    if (ghost_hooks & 32) hook_unwrap(ghost_mmap_inner_hook, ghost_mmap_before, ghost_mmap_after);
-    if (ghost_hooks & 16) hook_unwrap(ghost_mmap_hook, ghost_mmap_before, ghost_mmap_after);
-    if (ghost_hooks & 8) hook_unwrap(ghost_brk_hook, ghost_brk_before, ghost_brk_after);
-    if (ghost_hooks & 4) hook_unwrap(ghost_stack_hook, ghost_stack_before, ghost_stack_after);
-    while (ghost_narea) hook_unwrap(ghost_areas[--ghost_narea].fn, 0, ghost_area_after);
-    if (ghost_hooks & 1) hook_unwrap(ghost_free_hook, ghost_free_before, 0);
+    if (ghost_hooks & GHOST_HOOK_ADJUST) hook_unwrap(ghost_adjust_hook, ghost_adjust_before, ghost_adjust_after);
+    if (ghost_hooks & GHOST_HOOK_UNMAP) hook_unwrap(ghost_unmap_hook, ghost_unmap_before, ghost_unmap_after);
+    if (ghost_hooks & GHOST_HOOK_COPY) hook_unwrap(ghost_copy_hook, ghost_copy_before, ghost_copy_after);
+    if (ghost_hooks & GHOST_HOOK_MMAP_INNER) hook_unwrap(ghost_mmap_inner_hook, ghost_mmap_before, ghost_mmap_after);
+    if (ghost_hooks & GHOST_HOOK_MMAP) hook_unwrap(ghost_mmap_hook, ghost_mmap_before, ghost_mmap_after);
+    if (ghost_hooks & GHOST_HOOK_BRK) hook_unwrap(ghost_brk_hook, ghost_brk_before, ghost_brk_after);
+    if (ghost_hooks & GHOST_HOOK_STACK) hook_unwrap(ghost_stack_hook, ghost_stack_before, ghost_stack_after);
+    while (ghost_narea) hook_unwrap(ghost_areas[--ghost_narea], 0, ghost_area_after);
+    if (ghost_hooks & GHOST_HOOK_FREE) hook_unwrap(ghost_free_hook, ghost_free_before, 0);
     ghost_hooks = 0;
-    ghost_unmap_hooked = 0;
-    ghost_adjust = 0;
 }
 static int ghost_hook_area(const struct kclf_btf *b, const char *name, int required)
 {
@@ -1116,13 +1105,13 @@ static int ghost_hook_area(const struct kclf_btf *b, const char *name, int requi
     unsigned n = proto ? proto->info & 65535 : 0, i;
     if (!fn) return required ? -ENOENT : 0;
     if ((n != 5 && n != 6) || !ghost_btf_proto(b, proto, "u", n, args)) return -EOPNOTSUPP;
-    for (i = 0; i < ghost_narea; i++) if (ghost_areas[i].fn == fn) return 0;
+    for (i = 0; i < ghost_narea; i++) if (ghost_areas[i] == fn) return 0;
     if (ghost_narea == sizeof(ghost_areas) / sizeof(ghost_areas[0])) return -E2BIG;
     if (hook_wrap(fn, (int)n, 0, ghost_area_after, (void *)(unsigned long)n)) return -EOPNOTSUPP;
-    ghost_areas[ghost_narea++] = (struct ghost_area_target){fn, n};
+    ghost_areas[ghost_narea++] = fn;
     return 0;
 }
-static void ghost_reap(void)
+void kclf_ghost_reap(void)
 {
     unsigned long irq;
     int i;
@@ -1141,25 +1130,10 @@ static void ghost_reap(void)
         if (ready) (void)kclf_ghost_release(g);
     }
 }
-static int ghost_reaper_fn(void *unused)
-{
-    (void)unused;
-    while (!__atomic_load_n(&ghost_reaper_stop, __ATOMIC_ACQUIRE) &&
-           !kclf_ks.kthread_should_stop()) {
-        ghost_reap();
-        kclf_ks.msleep(20);
-    }
-    ghost_reap();
-    return 0;
-}
 int kclf_ghost_quiesce(void)
 {
     if (__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE)) return 1;
     kclf_ghost_ok = 0;
-    ghost_reaper = 0;
-    __atomic_store_n(&ghost_reaper_stop, 1, __ATOMIC_RELEASE);
-    if (kclf_thread_alive(ghost_reaper_pid)) return 1;
-    if (ghost_reaper_pid) { kclf_ks.put_pid(ghost_reaper_pid); ghost_reaper_pid = 0; }
     return 0;
 }
 int kclf_ghost_init(void)
@@ -1177,23 +1151,18 @@ int kclf_ghost_init(void)
     const char *brk_vmi[] = {"vma_iterator", "vm_area_struct", "u", "u", "u"};
     const char *gather[] = {"mmu_gather", "mm_struct", "u", "u"};
     const char *finish[] = {"mmu_gather", "u", "u"};
-    const char *pfn[] = {"*"};
     const char *region[] = {"file", "u", "u", "u", "u", "list_head"};
     const char *copy[] = {"&vm_area_struct", "u", "u", "u", "&b"};
     const char *unmap[] = {"mmu_gather", "vm_area_struct", "u", "u", "*"};
     const char *munmap[] = {"mm_struct", "u", "u", "*"};
     const char *expand[] = {"mm_struct", "u", "u"};
     const char *adjust[] = {"vm_area_struct", "u", "u", "u", "vm_area_struct", "vm_area_struct"};
-    int release_off;
+    int release_off, area_new;
     u64 tcr = 0;
     kclf_ghost_ok = 0;
     ghost_do_munmap = 0;
     ghost_unmap_hook = 0;
     ghost_may_expand_vm = 0;
-    ghost_defer = 0;
-    ghost_yield = 0;
-    ghost_unmap_hooked = 0;
-    ghost_adjust = 0;
     ghost_adjust_hook = 0;
     if (!kclf_btf_ok || !begin || end <= begin || end - begin > 64 * 1024 * 1024 ||
         kclf_btf_open(&b, (void *)begin, end - begin)) return -EOPNOTSUPP;
@@ -1208,8 +1177,7 @@ int kclf_ghost_init(void)
     if (!kclf_ks.apply_to_page_range || !kclf_ks.vzalloc || !kclf_ks.vmalloc || !kclf_ks.vfree ||
         !kclf_ks.copy_from_user_nofault || !kclf_ks.find_vma_prev || !kclf_vma_fields_ok() ||
         !kclf_ks.down_write || !kclf_ks.up_write || kclf_mmap_lock_off < 0 ||
-        !kclf_ks.kthread_create_on_node || !kclf_ks.kthread_should_stop || !kclf_ks.kthread_stop ||
-        !kclf_ks.wake_up_process || !kclf_ks.msleep || !kclf_ks.mmput_async || !kclf_ks.get_task_pid ||
+        !kclf_worker_running() || !kclf_ks.mmput_async ||
         kclf_mm_pgd_off < 0 || kclf_mm_mmap_base_off < 0) return -EOPNOTSUPP;
     ghost_mm_users_off = kclf_btf_member_range(&b, "mm_struct", "mm_users", 4, 4);
     ghost_vma_mm_off = kclf_btf_member_range(&b, "vm_area_struct", "vm_mm", 8, 8);
@@ -1225,7 +1193,6 @@ int kclf_ghost_init(void)
     ghost_do_munmap = (void *)kclf_lookup("do_munmap");
     if (ghost_do_munmap && !ghost_btf_func(&b, "do_munmap", "i", 4, munmap))
         ghost_do_munmap = 0;
-    ghost_defer = ghost_do_munmap != 0;
     ghost_may_expand_vm = (void *)kclf_lookup("may_expand_vm");
     if (ghost_may_expand_vm && !ghost_btf_func(&b, "may_expand_vm", "b", 3, expand))
         ghost_may_expand_vm = 0;
@@ -1249,32 +1216,28 @@ int kclf_ghost_init(void)
     ghost_tlb_size = (int)t->size;
     p = kclf_btf_func_proto(&b, "tlb_gather_mmu");
     ghost_tlb_old = p && (p->info & 65535) == 4;
-    ghost_brk_new = ghost_btf_func(&b, "do_brk_flags", "i", 5, brk_mas) ||
-                    ghost_btf_func(&b, "do_brk_flags", "i", 5, brk_vmi);
     /* Android 5.15 also passes the userfaultfd unmap list. The address and
      * length retain the old positions; preserve all four arguments. */
-    ghost_brk_argc = ghost_brk_new ? 5 :
+    ghost_brk_argc = (ghost_btf_func(&b, "do_brk_flags", "i", 5, brk_mas) ||
+                     ghost_btf_func(&b, "do_brk_flags", "i", 5, brk_vmi)) ? 5 :
         ghost_btf_func(&b, "do_brk_flags", "i", 4, brk_uf) ? 4 :
         ghost_btf_func(&b, "do_brk_flags", "i", 3, brk) ? 3 : 0;
     /* Prefer the new out-of-line core, even if an old wrapper also exists. */
-    ghost_area_new = kclf_btf_func(&b, "__get_unmapped_area") != 0;
+    area_new = kclf_btf_func(&b, "__get_unmapped_area") != 0;
     if (!ghost_btf_func(&b, "mmu_notifier_register", "i", 2, notifier) ||
         !ghost_btf_func(&b, "mmu_notifier_unregister", "v", 2, notifier) ||
         !ghost_btf_func(&b, "free_pgd_range", "v", 5, freepgd) ||
         !ghost_btf_func(&b, "mmap_region", "u", 6, region) ||
         !ghost_btf_func(&b, "copy_vma", "vm_area_struct", 5, copy) ||
-        !ghost_btf_func(&b, ghost_area_new ? "__get_unmapped_area" : "get_unmapped_area", "u",
-                        ghost_area_new ? 6 : 5, area) ||
+        !ghost_btf_func(&b, area_new ? "__get_unmapped_area" : "get_unmapped_area", "u",
+                        area_new ? 6 : 5, area) ||
         !ghost_btf_func(&b, "expand_downwards", "i", 2, stack) ||
         !ghost_brk_argc ||
-        !ghost_btf_func(&b, "vmalloc_to_pfn", "u", 1, pfn) ||
         !ghost_btf_proto(&b, p, "v", ghost_tlb_old ? 4 : 2, gather) ||
         !ghost_btf_func(&b, "tlb_finish_mmu", "v", ghost_tlb_old ? 3 : 1, finish)) return -EOPNOTSUPP;
 #define GHOST_SYM(var, name) do { var = (typeof(var))kclf_lookup(name); if (!var) return -ENOENT; } while (0)
     GHOST_SYM(ghost_notifier_register, "mmu_notifier_register");
     GHOST_SYM(ghost_notifier_unregister, "mmu_notifier_unregister");
-    GHOST_SYM(ghost_vmalloc_to_pfn, "vmalloc_to_pfn");
-    GHOST_SYM(ghost_area_hook, ghost_area_new ? "__get_unmapped_area" : "get_unmapped_area");
     GHOST_SYM(ghost_stack_hook, "expand_downwards");
     GHOST_SYM(ghost_brk_hook, "do_brk_flags");
     GHOST_SYM(ghost_free_hook, "free_pgd_range");
@@ -1296,14 +1259,15 @@ int kclf_ghost_init(void)
     ghost_pgd = *(u64 *)(init_mm + (unsigned long)kclf_mm_pgd_off);
     if (!ghost_kernel_va(ghost_pgd)) return -EINVAL;
     ghost_cb_old = kclf_ghost_old_callback_abi();
+    if (ghost_cb_old < 0) return -EOPNOTSUPP;
     memset(ghost_notifier_ops, 0, sizeof(ghost_notifier_ops));
     *(void **)((char *)ghost_notifier_ops + release_off) = ghost_mm_release;
     if (hook_wrap(ghost_free_hook, 5, ghost_free_before, 0, 0)) goto fail;
-    ghost_hooks |= 1;
+    ghost_hooks |= GHOST_HOOK_FREE;
     /* LTO can inline the generic dispatcher into do_mmap/mremap. Guard the
      * actual architecture and file-operation callbacks too; validating the
      * dispatcher's BTF prototype alone does NOT prove call-site coverage. */
-    if (ghost_hook_area(&b, ghost_area_new ? "__get_unmapped_area" : "get_unmapped_area", 1) ||
+    if (ghost_hook_area(&b, area_new ? "__get_unmapped_area" : "get_unmapped_area", 1) ||
         ghost_hook_area(&b, "arch_get_unmapped_area", 1) ||
         ghost_hook_area(&b, "arch_get_unmapped_area_topdown", 1) ||
         ghost_hook_area(&b, "generic_get_unmapped_area", 0) ||
@@ -1312,45 +1276,36 @@ int kclf_ghost_init(void)
         ghost_hook_area(&b, "thp_get_unmapped_area", 0) ||
         ghost_hook_area(&b, "thp_get_unmapped_area_vmflags", 0) ||
         ghost_hook_area(&b, "hugetlb_get_unmapped_area", 0)) goto fail;
-    ghost_hooks |= 2;
     if (hook_wrap(ghost_stack_hook, 2, ghost_stack_before, ghost_stack_after, 0)) goto fail;
-    ghost_hooks |= 4;
+    ghost_hooks |= GHOST_HOOK_STACK;
     if (hook_wrap(ghost_brk_hook, ghost_brk_argc, ghost_brk_before, ghost_brk_after, 0)) goto fail;
-    ghost_hooks |= 8;
+    ghost_hooks |= GHOST_HOOK_BRK;
     if (hook_wrap(ghost_mmap_hook, 6, ghost_mmap_before, ghost_mmap_after, 0)) goto fail;
-    ghost_hooks |= 16;
+    ghost_hooks |= GHOST_HOOK_MMAP;
     if (ghost_mmap_inner_hook && ghost_mmap_inner_hook != ghost_mmap_hook) {
         if (hook_wrap(ghost_mmap_inner_hook, 6, ghost_mmap_before, ghost_mmap_after, 0)) goto fail;
-        ghost_hooks |= 32;
+        ghost_hooks |= GHOST_HOOK_MMAP_INNER;
     }
     if (ghost_unmap_hook) {
         if (hook_wrap(ghost_unmap_hook, 5, ghost_unmap_before, ghost_unmap_after, 0)) goto fail;
-        ghost_hooks |= 128;
-        ghost_unmap_hooked = 1;
-        ghost_yield = 1;
+        ghost_hooks |= GHOST_HOOK_UNMAP;
     }
     if (hook_wrap(ghost_copy_hook, 5, ghost_copy_before, ghost_copy_after, 0)) goto fail;
-    ghost_hooks |= 64;
+    ghost_hooks |= GHOST_HOOK_COPY;
     /* The in-place expansion admission needs the revoke/restore pair: the
      * caller's VMA is kept, so the leaves must be reinstated once it is
      * removed.  Without that capability the selector's synchronous refusal
      * stays in force.  This is an optional capability, not a load failure. */
-    if (ghost_yield && ghost_adjust_hook &&
+    if (ghost_has_hook(GHOST_HOOK_UNMAP) && ghost_adjust_hook &&
         !hook_wrap(ghost_adjust_hook, 6, ghost_adjust_before, ghost_adjust_after, 0)) {
-        ghost_hooks |= 256;
-        ghost_adjust = 1;
+        ghost_hooks |= GHOST_HOOK_ADJUST;
     }
-    ghost_reaper = kclf_ks.kthread_create_on_node(ghost_reaper_fn, 0, -1, "kclf-reclaim");
-    if (!ghost_reaper || (u64)ghost_reaper >= (u64)-4095) { ghost_reaper = 0; goto fail; }
-    ghost_reaper_pid = kclf_ks.get_task_pid(ghost_reaper, 0);
-    if (!ghost_reaper_pid) { kclf_ks.kthread_stop(ghost_reaper); ghost_reaper = 0; goto fail; }
-    ghost_reaper_stop = 0;
-    kclf_ks.wake_up_process(ghost_reaper);
     kclf_ghost_ok = 1;
     logki("kclf: ghost ready shift=%d callback=%s gather=%s notifier=%d hooks=%x defer=%d repair=%d yield=%d adjust=%d growth=%d\n",
           ghost_shift, ghost_cb_old ? "old" : "new", ghost_tlb_old ? "old" : "new",
-          ghost_notifier_ops_off, ghost_hooks, ghost_defer, ghost_unmap_hooked, ghost_yield, ghost_adjust,
-          ghost_yield);
+          ghost_notifier_ops_off, ghost_hook_mask(), ghost_do_munmap != 0,
+          ghost_has_hook(GHOST_HOOK_UNMAP), ghost_has_hook(GHOST_HOOK_UNMAP),
+          ghost_has_hook(GHOST_HOOK_ADJUST), ghost_has_hook(GHOST_HOOK_UNMAP));
     return 0;
 fail:
     ghost_unhook();
@@ -1360,14 +1315,7 @@ int kclf_ghost_shutdown(void)
 {
     /* Never spin forever on ESTALE, revoke live users, or unregister guards
      * with owned pages left. The loader must have obtained quiesce=idle. */
-    if (__atomic_load_n(&ghost_count, __ATOMIC_ACQUIRE)) return -EBUSY;
-    if (ghost_reaper_stop && kclf_thread_alive(ghost_reaper_pid)) return -EAGAIN;
-    kclf_ghost_ok = 0;
-    if (ghost_reaper) { kclf_ks.kthread_stop(ghost_reaper); ghost_reaper = 0; }
-    if (ghost_reaper_pid && !kclf_thread_alive(ghost_reaper_pid)) {
-        kclf_ks.put_pid(ghost_reaper_pid);
-        ghost_reaper_pid = 0;
-    }
+    if (kclf_ghost_quiesce()) return -EBUSY;
     ghost_unhook();
     return 0;
 }

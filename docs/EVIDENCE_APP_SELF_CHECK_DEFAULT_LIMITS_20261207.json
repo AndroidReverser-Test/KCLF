@@ -1,0 +1,267 @@
+{
+  "date": "2026-12-07",
+  "device": {
+    "model": "Pixel 6",
+    "page_bytes": 4096,
+    "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+    "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+    "selinux": "Enforcing",
+    "debuggable": "0"
+  },
+  "scope": "Blind scan of readable pages in this process's initial VMA gaps, using the default parent limits. No global clean claim.",
+  "resource_limits": {
+    "parent_soft_bytes": 8388608,
+    "parent_hard": "unlimited",
+    "child_soft_bytes": 0,
+    "child_hard_bytes": 0
+  },
+  "kpm_run": {
+    "id": "full-scan-d932539b5220",
+    "measurements_completed": true,
+    "experiment_accepted": false,
+    "kpm_sha256": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468",
+    "apk": {
+      "path": "build/full-scan-d932539b5220/test.apk",
+      "sha256": "ebf248138d5568663663ace0fc26491144079f451e93e8538417e1800a307be9"
+    },
+    "raw": {
+      "path": "build/full-scan-d932539b5220/results.json",
+      "sha256": "ee23f134f2d5eac194a013e5bb1889845b698dad4ed0c048d81021f4f8857437"
+    },
+    "measurements": {
+      "path": "build/full-scan-d932539b5220/observations.json",
+      "sha256": "c8e488d285f8608d19d894e499c7cd5ecb5f6f233f9b0c69f7d3c4582992cf7b"
+    },
+    "scope_comparison": {
+      "path": "build/full-scan-d932539b5220/growth-scope-comparison.json",
+      "sha256": "7b5ef1f7d65c0aa654097e806aef5268b01a1f103a685cbf840039c665bf884e"
+    },
+    "kernel_delta": {
+      "path": "build/full-scan-d932539b5220/dmesg-new.txt",
+      "sha256": "a216426a8b9f39b14df4599e9dba032f50a5460f078d0e9fc3b9c8bc4390a70a"
+    },
+    "kernel_alerts": [
+      "[ 5881.286243] WARNING: CPU: 6 PID: 15906 at kernel/ucount.c:285 dec_rlimit_ucounts+0x60/0x78"
+    ],
+    "warning_current_task": "sh",
+    "warning_pid": 15906,
+    "warning_stack": "wait4 / task release / dec_rlimit_ucounts",
+    "warning_cause": "undetermined",
+    "same_device_time_order": "first sample release, warning, second sample load",
+    "blind_resident_images": 1,
+    "blind_completed_sample_id": 104,
+    "first_known_address_sample_id": 105,
+    "known_address_resident_images": 3,
+    "known_address_positive_page_observations": 48,
+    "controlled_legal_interleavings": 6,
+    "previous_growth_exclusion_bytes": 10579013632,
+    "discovered_pages_in_previous_exclusion": 8,
+    "sweeps": [
+      {
+        "label": "resident-shared-full",
+        "expected_pages": 8,
+        "found_pages": 8,
+        "planned_bytes": 532239294464,
+        "visible_bytes": 17516519424,
+        "growth_excluded_bytes": 0,
+        "visited_pages": 129941234,
+        "probed_pages": 129941137,
+        "newly_visible_pages": 97,
+        "unstable": 0,
+        "unknown": 0,
+        "overflow": 0,
+        "cpu_seconds": 167.561041845,
+        "wall_seconds": 195.942690647,
+        "first_hit_report_seconds": 8.540742151,
+        "max_probe_slice_ms": 17.021932,
+        "max_verify_ms": 21.78597,
+        "extrapolated_hours_at_half_percent": 9.308946769166667,
+        "global_clean": false
+      },
+      {
+        "label": "released-shared-full",
+        "expected_pages": 0,
+        "found_pages": 0,
+        "planned_bytes": 532238901248,
+        "visible_bytes": 17516912640,
+        "growth_excluded_bytes": 0,
+        "visited_pages": 129941138,
+        "probed_pages": 129941114,
+        "newly_visible_pages": 24,
+        "unstable": 0,
+        "unknown": 0,
+        "overflow": 0,
+        "cpu_seconds": 175.203069156,
+        "wall_seconds": 203.463835548,
+        "first_hit_report_seconds": null,
+        "max_probe_slice_ms": 12.333984,
+        "max_verify_ms": 0.0,
+        "extrapolated_hours_at_half_percent": 9.733503842,
+        "global_clean": false
+      }
+    ],
+    "budget_windows": [
+      {
+        "label": "no-kpm-budget",
+        "one_core_percent": 0.5045433492606816,
+        "wall_s": 30.425022394,
+        "child_cpu_s": 0.153507427,
+        "visited_pages": 12544,
+        "reported_candidates": 0,
+        "max_probe_slice_wall_ms": 93.912557,
+        "off": {
+          "windows": 6,
+          "frames": 792,
+          "over_deadline": 0,
+          "dropped_reports": 0
+        },
+        "on": {
+          "windows": 18,
+          "frames": 2381,
+          "over_deadline": 0,
+          "dropped_reports": 0
+        }
+      },
+      {
+        "label": "resident-budget",
+        "one_core_percent": 0.5029137485062578,
+        "wall_s": 30.606900976,
+        "child_cpu_s": 0.153926313,
+        "visited_pages": 8704,
+        "reported_candidates": 0,
+        "max_probe_slice_wall_ms": 8.082398,
+        "off": {
+          "windows": 6,
+          "frames": 792,
+          "over_deadline": 0,
+          "dropped_reports": 0
+        },
+        "on": {
+          "windows": 18,
+          "frames": 2379,
+          "over_deadline": 0,
+          "dropped_reports": 0
+        }
+      }
+    ],
+    "cleanup": {
+      "kpm_unloaded": true,
+      "app_uninstalled": true,
+      "package_absent": true,
+      "same_boot": true,
+      "selinux_same": true,
+      "remote_removed": true
+    },
+    "no_backing_at_cleanup": true,
+    "quiescent_at_unload": true
+  },
+  "final_app_only_run": {
+    "id": "app-only-e07e25930630",
+    "experiment_accepted": true,
+    "apk": {
+      "path": "build/app-only-e07e25930630/test.apk",
+      "sha256": "d45304bcef4ac1fad27cc9020777d65e329a5fb7583efe0a17f0afba410a6001"
+    },
+    "raw": {
+      "path": "build/app-only-e07e25930630/results.json",
+      "sha256": "2e9f393d04fc61037688dec55f1da775b4120d1a5605e018aef9f5360d155355"
+    },
+    "kernel_delta": {
+      "path": "build/app-only-e07e25930630/dmesg-new.txt",
+      "sha256": "750208edb43ca363a8cd4e5902d574736cfc19c68df19bdd812ccab19d9acb76"
+    },
+    "kernel_alerts": [],
+    "raw_samples": 28,
+    "modules_before": [],
+    "modules_after": [],
+    "calibration": {
+      "complete": 1,
+      "error": 0,
+      "setup_error": 0,
+      "wait_code": 0,
+      "parent_pid": 16565,
+      "child_pid": 16669,
+      "parent_soft": 8388608,
+      "parent_hard_bytes": "18446744073709551615",
+      "parent_hard_infinite": 1,
+      "parent_limits_match": 1,
+      "child_soft": 0,
+      "child_hard": 0,
+      "child_ready": 1,
+      "initial": "12800000",
+      "after_child": "12800000",
+      "after_parent": "127ff000",
+      "bottom": "127ff000",
+      "initial_mincore": 12,
+      "child_faults": 1,
+      "parent_read8": 14,
+      "released": 1,
+      "pagemap_open_errno": 13,
+      "mem_open_errno": 13,
+      "sve": 0
+    },
+    "rejected_without_calibration_in_two_processes": [
+      "uncalibrated-fresh",
+      "uncalibrated-restarted"
+    ],
+    "cancelled_pages": 1152,
+    "completed_sweep": {
+      "ready": 1,
+      "done": 1,
+      "growth_excluded_bytes": 0,
+      "limit": "8000000000",
+      "planned_bytes": 531854794752,
+      "visible_bytes": 17901019136,
+      "visited": 129847362,
+      "probed": 129847260,
+      "faults": 129847260,
+      "now_mapped": 102,
+      "repeated_candidates": 0,
+      "unstable": 0,
+      "unknown": 0,
+      "overflow": 0,
+      "cpu_ns": 149629513055,
+      "wall_ns": 172071788170,
+      "max_probe_slice_ns": 12619099,
+      "global_clean": false
+    },
+    "cleanup": {
+      "app_uninstalled": true,
+      "package_absent": true,
+      "module_absent": true,
+      "same_boot": true,
+      "enforcing": true
+    },
+    "compiled_source_differences": [
+      "shared_mm.c",
+      "shared_mm_probe.h"
+    ],
+    "positive_run_on_this_apk": false
+  },
+  "followup": {
+    "boot_id": "d4a3963b-52f4-4e20-bcb9-1a5647d1e0be",
+    "selinux": "Enforcing",
+    "modules": [],
+    "packages": [],
+    "original_remote_absent": true,
+    "boot_matches_both_runs": false,
+    "checked_at_device_time": "2026-12-07T21:03:04+0800",
+    "sys_boot_reason": "shutdown,userrequested",
+    "ro_boot_bootreason": "reboot",
+    "device_uptime_seconds": 266.24,
+    "fixtures_absent": true,
+    "both_runs_same_boot_at_own_cleanup": true,
+    "raw": {
+      "path": "build/app-only-e07e25930630/final-device-check.json",
+      "sha256": "3b14f3f2992745b03282b790d567cdd341a64bc62168349a8aceef1bdc265420"
+    }
+  },
+  "limitations": {
+    "full_time_snapshot": false,
+    "calibrated_on_single_device": true,
+    "covers_short_lived_or_unreadable_pages": false,
+    "field_sensitivity_specificity_established": false,
+    "workload": "synthetic foreground workload",
+    "zero_business_impact_established": false
+  }
+}

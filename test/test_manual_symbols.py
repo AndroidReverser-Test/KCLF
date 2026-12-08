@@ -49,7 +49,7 @@ static void *allocate(unsigned long size) {
     return p;
 }
 static void release(const void *p) { assert(p && live_allocations); live_allocations--; free((void *)p); }
-static struct { void (*vfree)(const void *); } kclf_ks = {release};
+static struct { void (*vfree)(const void *); void *(*vmalloc)(unsigned long); } kclf_ks = {release, allocate};
 static void kclf_set_err(struct kclf_req *r, const char *fmt, ...) {
     va_list ap; va_start(ap, fmt); vsnprintf(r->err, sizeof(r->err), fmt, ap); va_end(ap);
 }
@@ -127,6 +127,20 @@ int main(void) {
         finish();
     }
     puts("manual real JUMP_SLOT + defined/imported/weak/cache names 255/256/285/4096: PASS");
+    reset(10, 15, 2);
+    c.values = NULL; c.resolved = NULL;
+    c.object.rela = BASE + 0x7000; c.object.relasz = 24;
+    *(struct ke_rela *)(memory + 0x7000) = (struct ke_rela){0x8000, 1027, 0x4000};
+    assert(!ke_relocate(&c.io, &c.object, resolve_import, &c));
+    assert(!c.values && !c.resolved && !allocation_calls);
+    u64 lazy_value;
+    assert(!resolve_import(&c, 1, &lazy_value) && lazy_value == BASE + 0x4000);
+    assert(c.values && c.resolved == (u8 *)(c.values + c.object.symcount));
+    unsigned lazy_calls = allocation_calls;
+    assert(!resolve_import(&c, 1, &lazy_value) && allocation_calls == lazy_calls);
+    release(c.values); c.values = NULL; c.resolved = NULL;
+    finish();
+    puts("relative-only relocations allocate no cache; first symbol creates one shared cache: PASS");
     u64 value;
     reset(285, 15, 2); fail_allocation = 1;
     assert(resolve_import(&c, 1, &value) == -ENOMEM && !live_allocations && !resolved[1]);

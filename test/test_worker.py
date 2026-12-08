@@ -65,7 +65,8 @@ static s32 kclf_io_tgid;
 static int kclf_unloading, kclf_control_busy, kclf_wake_supported = 1;
 static int create_fail, prepare_fail, finish_fail, queue_fail, cancel_ok = 1;
 static int alive = 1, rcu_depth, enters, leaves, overrides, reverts;
-static int host_rcu_depth, creates;
+static int host_rcu_depth, creates, pid_fail;
+static int ghost_owned, ghost_ready, ghost_reaps, ghost_frees;
 static int worker_alive;
 static int cancel_during_prepare, cancel_during_queue, finish_during_queue;
 static int stop_calls, stop_after, finishes, resets, dropped_mm, manual_reaps;
@@ -106,7 +107,9 @@ static void put_cred(const struct cred *cred) {
 }
 static void put_pid(struct pid *pid) { assert((pid == &target_pid || pid == &worker_pid) && pid->refs > 0); pid->refs--; }
 static struct pid *get_pid(struct task_struct *task, int type) {
-    assert(task == &worker_task && !type); worker_pid.refs++; return &worker_pid;
+    assert(task == &worker_task && !type);
+    if (pid_fail) return NULL;
+    worker_pid.refs++; return &worker_pid;
 }
 static const struct cred *get_cred(struct task_struct *p) { (void)p; return &target_cred; }
 static const struct cred *override(const struct cred *p) {
@@ -120,8 +123,8 @@ static int remote(struct mm_struct *p, unsigned long a, void *b, int n, unsigned
 }
 static struct task_struct *create(int (*fn)(void *), void *data, int node, const char *name, ...) {
     assert(!host_rcu_depth && !rcu_depth); creates++;
-    assert(fn && !data && node == -1 && !strcmp(name, "kclf-prep"));
-    worker_alive = 1;
+    assert(fn && !data && node == -1 && !strcmp(name, "kclf-worker"));
+    worker_alive = !create_fail;
     return create_fail ? (void *)(long)-ENOMEM : &worker_task;
 }
 static int wake(struct task_struct *p) { assert(p == &worker_task); return 1; }
@@ -150,8 +153,14 @@ static long kclf_exec_finish(struct kclf_req *r, int capture) {
 }
 static void kclf_manual_abandon(struct kclf_req *r) { r->image = NULL; }
 static int orphan_calls;
-int kclf_ghost_busy(void) { return 0; }
-int kclf_ghost_quiesce(void) { return 0; }
+int kclf_ghost_busy(void) { return ghost_owned; }
+int kclf_ghost_quiesce(void) { return ghost_owned; }
+void kclf_ghost_reap(void) {
+    assert(!rcu_depth && !host_rcu_depth && !kclf_io_mm && !kclf_io_worker && !kclf_io_tgid);
+    assert(enters == leaves && overrides == reverts);
+    ghost_reaps++;
+    if (ghost_owned && ghost_ready) { ghost_owned = 0; ghost_frees++; }
+}
 static void kclf_exec_orphan(struct kclf_req *r) {
     orphan_calls++;
     r->map_addr = 0; r->map_len = 0; r->code_addr = 0; r->code_len = 0;
@@ -190,7 +199,8 @@ static void reset(void) {
     memset(kclf_reqs, 0, sizeof(kclf_reqs));
     kclf_worker_task = NULL; kclf_worker_ok = 0;
     kclf_worker_pid = NULL; worker_pid.refs = kclf_worker_stop_requested = 0;
-    host_rcu_depth = creates = 0;
+    host_rcu_depth = creates = pid_fail = 0;
+    ghost_owned = ghost_ready = ghost_reaps = ghost_frees = 0;
     kclf_unloading = kclf_control_busy = 0;
     create_fail = prepare_fail = finish_fail = queue_fail = 0;
     cancel_during_prepare = cancel_during_queue = finish_during_queue = 0;
@@ -217,13 +227,16 @@ int main(void) {
     char out[16]; int off = 0;
     reset(); host_rcu_depth=1;
     assert(kclf_cmd_quiesce(out, sizeof(out), &off)==-EBUSY && worker_pid.refs==1);
+    assert(!kclf_worker_running());
+    host_rcu_depth=0; /* worker executes in its own sleepable context */
     assert(!kclf_worker_fn(NULL));
+    host_rcu_depth=1;
     assert(kclf_cmd_quiesce(out, sizeof(out), &off)==-EBUSY); /* not detached by kernel yet */
     worker_alive=0;
     assert(!kclf_cmd_quiesce(out, sizeof(out), &off) && !worker_pid.refs);
     kclf_worker_shutdown(); host_rcu_depth=0;
     puts("idle quiesce waits for PID detachment; no kthread_stop under host RCU: PASS");
-    reset(); assert(kclf_worker_task == &worker_task && creates == 1 && kclf_worker_available());
+    reset(); assert(kclf_worker_running() && creates == 1 && kclf_worker_available());
     struct kclf_req *r = armed(0); r->worker_phase = 0;
     host_rcu_depth = 1;
     assert(!kclf_worker_submit(r) && creates == 1);
@@ -231,11 +244,62 @@ int main(void) {
     host_rcu_depth = 0;
     puts("worker starts during init; submission/cancellation under host RCU never creates or synchronously mmputs: PASS");
 
-    reset(); kclf_worker_shutdown(); kclf_ks.get_task_cred = NULL;
-    assert(kclf_worker_init() == -EOPNOTSUPP && !kclf_worker_available());
-    reset(); kclf_worker_shutdown(); kclf_ks.access_remote_vm = NULL;
-    assert(kclf_worker_init() == -EOPNOTSUPP && !kclf_worker_available());
-    puts("worker requires target credentials and remote-mm access: PASS");
+    for (int missing = 0; missing < 10; missing++) {
+        reset(); kclf_worker_shutdown();
+        switch (missing) {
+        case 0: kclf_ks.get_task_cred = NULL; break;
+        case 1: kclf_ks.access_remote_vm = NULL; break;
+        case 2: kclf_ks.kthread_use_mm = NULL; break;
+        case 3: kclf_ks.kthread_unuse_mm = NULL; break;
+        case 4: kclf_ks.override_creds = NULL; break;
+        case 5: kclf_ks.revert_creds = NULL; break;
+        case 6: kclf_ks.put_cred = NULL; break;
+        case 7: kclf_ks.mmput = NULL; break;
+        case 8: kclf_ks.mmput_async = NULL; break;
+        case 9: kclf_ks.get_task_mm = NULL; break;
+        }
+        assert(!kclf_worker_init() && kclf_worker_running() && !kclf_worker_available());
+        ghost_owned = ghost_ready = 1;
+        assert(!kclf_worker_fn(NULL) && !ghost_owned && ghost_frees == 1);
+        assert(!enters && !overrides);
+        kclf_worker_shutdown();
+        assert(!kclf_worker_running() && !worker_pid.refs && !worker_alive);
+    }
+    puts("missing optional preparation APIs retain the shared reclamation service: PASS");
+
+    for (int missing = 0; missing < 8; missing++) {
+        reset(); kclf_worker_shutdown();
+        switch (missing) {
+        case 0: kclf_ks.kthread_create_on_node = NULL; break;
+        case 1: kclf_ks.kthread_stop = NULL; break;
+        case 2: kclf_ks.kthread_should_stop = NULL; break;
+        case 3: kclf_ks.wake_up_process = NULL; break;
+        case 4: kclf_ks.msleep = NULL; break;
+        case 5: kclf_ks.get_task_pid = NULL; break;
+        case 6: kclf_ks.put_pid = NULL; break;
+        case 7: kclf_ks.pid_task = NULL; break;
+        }
+        assert(kclf_worker_init() == -EOPNOTSUPP && !kclf_worker_running() && !kclf_worker_available());
+        assert(creates == 1 && !worker_pid.refs && !worker_alive);
+    }
+    reset(); kclf_worker_shutdown(); pid_fail = 1;
+    assert(kclf_worker_init() == -ESRCH && !kclf_worker_running() && !worker_alive && !worker_pid.refs);
+    puts("shared service requires lifecycle APIs and unwinds a missing PID reference: PASS");
+
+    reset(); ghost_owned = 1;
+    host_rcu_depth = 1;
+    assert(kclf_cmd_quiesce(out, sizeof(out), &off) == -EBUSY);
+    assert(kclf_worker_running() && !kclf_worker_stop_requested);
+    host_rcu_depth = 0;
+    assert(!kclf_worker_fn(NULL) && ghost_owned && !ghost_frees);
+    stop_calls = 0; ghost_ready = 1;
+    assert(!kclf_worker_fn(NULL) && !ghost_owned && ghost_frees == 1);
+    host_rcu_depth = 1;
+    assert(kclf_cmd_quiesce(out, sizeof(out), &off) == -EBUSY && worker_pid.refs == 1);
+    worker_alive = 0;
+    assert(!kclf_cmd_quiesce(out, sizeof(out), &off) && !worker_pid.refs);
+    host_rcu_depth = 0;
+    puts("quiesce retains the shared worker until detached ownership drains and PID detaches: PASS");
 
     reset(); kclf_worker_shutdown(); create_fail = 1;
     assert(kclf_worker_init() == -ENOMEM && !kclf_worker_available() && !kclf_worker_task);
@@ -261,7 +325,7 @@ int main(void) {
     assert(!kclf_worker_fn(NULL)); active = NULL;
     assert(r->state == KCLF_DONE && r->worker_phase == 3 && kclf_slot_reclaimable(r));
     assert(!target_mm.refs && !target_cred.refs && !target_pid.refs);
-    assert(enters == leaves && overrides == reverts && !rcu_depth);
+    assert(enters == leaves && overrides == reverts && !rcu_depth && ghost_reaps == 2);
     puts("cancel/reap cannot steal active preparation; early callback completion cannot recycle worker slot: PASS");
 
     reset(); r = armed(0); r->worker_phase = 2;
@@ -309,6 +373,15 @@ int main(void) {
     alive = 0; active = r; assert(!kclf_worker_fn(NULL)); active = NULL;
     assert(r->state == KCLF_FAILED && !target_mm.refs && !r->prep_retries);
     puts("payload serialization is scoped to mm/manual; dead queued targets release mm before retry: PASS");
+
+    reset(); r = armed(0); q = &kclf_reqs[1];
+    q->state = KCLF_READY; q->mm = r->mm;
+    ghost_owned = ghost_ready = 1; stop_after = 3;
+    assert(!kclf_worker_fn(NULL));
+    assert(r->prep_retries == 3 && r->worker_phase == 1 && !enters);
+    assert(ghost_reaps == 4 && ghost_frees == 1 && !ghost_owned);
+    assert(!kclf_worker_cancel(r));
+    puts("preparation retries and an occupied queue do not starve reclamation: PASS");
 
     reset();
     for (unsigned i = 0; i < KCLF_MAX_REQ; i++) kclf_reqs[i].worker_phase = 1;

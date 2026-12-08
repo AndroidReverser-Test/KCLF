@@ -329,6 +329,41 @@ static void file_tests(const char *path)
     assert(ke_file_layout(&io, &o, file_size, 4096) == -EOPNOTSUPP);
     puts("generated AArch64 payload, truncation, mapping and W^X rejection: PASS");
 }
+static void layout_bounds_tests(void)
+{
+    const u64 pages[] = {4096, 16384, 65536};
+    const u64 saved_limit = io.limit;
+    for (unsigned i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+        u64 page = pages[i];
+        struct ke_object o = {.phnum = 2, .low = page, .high = 4 * page};
+        o.ph[0] = (struct ke_phdr){1, 4, 0, page, 0, 64, page, page};
+        o.ph[1] = (struct ke_phdr){1, 6, page, 3 * page, 0, 64, page, page};
+        assert(!ke_file_layout(&io, &o, 4 * page, page));
+        assert(o.low == page && o.high == 4 * page && o.alignment == page);
+        io.limit = 4 * page - 1;
+        o.ph[1].memsz = page - 1;
+        assert(ke_file_layout(&io, &o, 4 * page, page) == -ENOEXEC);
+        io.limit = ~0ULL;
+        o.phnum = 1;
+        o.ph[0].vaddr = ~0ULL - (page - 1);
+        o.ph[0].memsz = page - 1;
+        assert(ke_file_layout(&io, &o, 4 * page, page) == -ENOEXEC);
+        io.limit = saved_limit;
+        /* The byte span is exactly the image limit. Rounding both ends
+         * expands it by one page, which must be checked independently. */
+        o = (struct ke_object){.phnum = 3, .low = 1, .high = KE_IMAGE_MAX + 1};
+        o.ph[0] = (struct ke_phdr){1, 4, 0, page, 0, 64, 64, 1};
+        o.ph[1] = (struct ke_phdr){1, 4, 1, 1, 0, 1, 1, 1};
+        o.ph[2] = (struct ke_phdr){1, 4, 0, KE_IMAGE_MAX, 0, 1, 1, 1};
+        assert(ke_file_layout(&io, &o, 4 * page, page) == -E2BIG);
+        o.phnum = KE_PHNUM + 1;
+        assert(ke_file_layout(&io, &o, 4 * page, page) == -EINVAL);
+        o.phnum = 1;
+        assert(ke_file_layout(&io, &o, 4 * page, 1ULL << 63) == -EINVAL);
+    }
+    puts("ELF 4K/16K/64K rounded limits, address overflow and bounded phnum: PASS");
+}
+
 static void set_soname(void)
 {
     ((struct ke_dyn *)(memory + 0x200))[5] = (struct ke_dyn){14, 13}; /* "libdep.so" */
@@ -425,6 +460,6 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     symbol_tests(); relocation_tests(); ifunc_tests(); malformed_tests(); file_tests(argv[1]);
-    loaded_header_tests(); long_symbol_tests();
+    loaded_header_tests(); long_symbol_tests(); layout_bounds_tests();
     return 0;
 }

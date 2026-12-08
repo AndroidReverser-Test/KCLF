@@ -1,0 +1,823 @@
+{
+  "date": "2026-12-06",
+  "kpm_sha256": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468",
+  "source_head": "953224ce064fc2483f9114999f91e2e85c116b63",
+  "framework_source_modified": false,
+  "conclusions": {
+    "general_zero_impact_high_recall_guarantee": false,
+    "default_process_missed_all_eight_truth_pages_in_growth_exclusion": true,
+    "finite_stack_profile_autonomous_discovery": "8/8 pages in the planned scope, single full resident sweep",
+    "finite_stack_profile_is_modified_test_target_policy": true,
+    "signal_read_probe": "calibrated invalid-how rt_sigprocmask read; no mask change observed",
+    "no_clean_claim": true,
+    "production_certification": false,
+    "other_devices_page_sizes_mte_short_lived_payloads_tested": false
+  },
+  "runs": {
+    "pipe_confirmation": {
+      "raw_report": "build/readonly-audit-6210abeb2879/results.json",
+      "raw_sha256": "426cfbb25f4ce1aa4951ec02e1987223d9b3e042334dbf0470f3a22bf618ede5",
+      "summary_path": "build/readonly-audit-6210abeb2879/summary.json",
+      "summary_sha256": "d4253aac393d64c5a4439d980ad80a47b386bbf694ee34e423b0c280530b724b",
+      "summary": {
+        "date": "2026-12-06",
+        "run": "readonly-audit-6210abeb2879",
+        "raw_report": "build/readonly-audit-6210abeb2879/results.json",
+        "device": {
+          "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+          "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+          "selinux": "Enforcing",
+          "debuggable": "0"
+        },
+        "sha256": {
+          "kclf.kpm": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468",
+          "test.apk": "ba80b8bb0d6781029bc60bff6b89df2b45bdbe53c5d1172b7a271148ce44e897",
+          "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+          "check.c": "5c255c18368eb796df013536bfd0d6c5f135a59b751fb1fb9d41a9f9baeaceda"
+        },
+        "ready_logs": [
+          "[ 2444.571502] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1 growth=1"
+        ],
+        "known_address": {
+          "loads": 3,
+          "resident_page_observations": 138,
+          "hidden_page_observations": 48,
+          "uninstalled_page_observations": 90,
+          "released_page_observations": 69
+        },
+        "ordinary_pc_controls": 11,
+        "legal_interleaving_reproductions": 6,
+        "pagemap_open_errno": {
+          "13": 22
+        },
+        "mem_open_errno": {
+          "13": 22
+        },
+        "app_discovered_limit": {
+          "0": 22
+        },
+        "discovery_claim": "none; mode 0 is an autonomous bounded cost sample; mode 1 uses management-supplied reservation addresses",
+        "whole_address_space_scanned": false,
+        "maps_read_ns": {
+          "min": 4590006,
+          "median": 6985555,
+          "p95_nearest_rank": 11302328,
+          "max": 11302328
+        },
+        "cost": {
+          "pipe_only": {
+            "batches": 11,
+            "page_attempts": 45056,
+            "unique_address_coverage": "not summed; repeated bounded samples can reuse addresses",
+            "cpu_ns_per_page": {
+              "min": 2539.82275390625,
+              "median": 7083.79345703125,
+              "p95_nearest_rank": 10322.619873046875,
+              "max": 10322.619873046875
+            },
+            "max_64_page_slice_ns": 2192382,
+            "extrapolation_512_GiB": {
+              "basis": "all 4 KiB pages at sample median; not a measured full sweep",
+              "cpu_seconds": 950.770663424,
+              "wall_hours_at_1pct_one_core": 26.41029620622222,
+              "wall_hours_at_half_pct_one_core": 52.82059241244444
+            }
+          },
+          "mincore_then_pipe": {
+            "batches": 11,
+            "page_attempts": 45056,
+            "unique_address_coverage": "not summed; repeated bounded samples can reuse addresses",
+            "cpu_ns_per_page": {
+              "min": 5615.44287109375,
+              "median": 14140.3984375,
+              "p95_nearest_rank": 21541.049072265625,
+              "max": 21541.049072265625
+            },
+            "max_64_page_slice_ns": 7771240,
+            "extrapolation_512_GiB": {
+              "basis": "all 4 KiB pages at sample median; not a measured full sweep",
+              "cpu_seconds": 1897.892151296,
+              "wall_hours_at_1pct_one_core": 52.71922642488889,
+              "wall_hours_at_half_pct_one_core": 105.43845284977778
+            }
+          }
+        },
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "kernel_alerts": [],
+        "experiment_completed": true,
+        "hidden_results": {
+          "pipe": {
+            "1": 48
+          },
+          "mincore": {
+            "[12, 12]": 48
+          },
+          "pagemap_rc": {
+            "-9": 48
+          },
+          "mem_rc": {
+            "-1": 48
+          },
+          "process_vm_rc": {
+            "-1": 48
+          },
+          "process_vm_errno": {
+            "14": 48
+          }
+        }
+      },
+      "source_files": {
+        "build/readonly-audit-6210abeb2879/sources/AndroidManifest.xml": "ffdfc2aa6655374007f956a94f88feb56648b488c3cd54911821224120542478",
+        "build/readonly-audit-6210abeb2879/sources/build.py": "a01d0f777909b1158acaa46e4d385aa46e0d51b8910d9dbf1e71cf6d4ee22df4",
+        "build/readonly-audit-6210abeb2879/sources/check.c": "5c255c18368eb796df013536bfd0d6c5f135a59b751fb1fb9d41a9f9baeaceda",
+        "build/readonly-audit-6210abeb2879/sources/device_test.py": "04138f592eaf9be5d98d3671e278ae510c8a815ee515de11303fdd2adaec828f",
+        "build/readonly-audit-6210abeb2879/sources/MainActivity.java": "ab5c11868a5f64ee6650324f7333d30662f8282bcf376652adc7e992ca13aa19",
+        "build/readonly-audit-6210abeb2879/sources/passive.c": "16cacac02bd2dd30f0205a97df91cf8a0ea04dfb56f541472617e0751aff8ab2",
+        "build/readonly-audit-6210abeb2879/sources/ProbeReceiver.java": "b694e4a4a6bf0f80ea01ce962bd914fc97b3a5405286ab5b0f4b0c06e6496389",
+        "build/readonly-audit-6210abeb2879/sources/summarize.py": "3b06e1a68c0f41fe7fd8d3f14abcb2d30b320e418d4446e323c7557c7fd51154"
+      },
+      "auxiliary": {
+        "build/readonly-audit-6210abeb2879/controller.log": "55b7dd0c7f001dc5f9f78cc132a3e88cfe1772a7df3ad84ec3b2d600bd72a787",
+        "build/readonly-audit-6210abeb2879/package.txt": "6ed9998c274158664f59938bcbe23a62f48d78deb8c1ad5282e66ed112961dfc",
+        "build/readonly-audit-6210abeb2879/dmesg-before.txt": "e46e4d0fd89b5c153000d675f735b358e3f1fbef1d1ae3438df28547fb9aafe0",
+        "build/readonly-audit-6210abeb2879/dmesg-after.txt": "d0d2d19ef2a2c68c0d0e88872d2cc791625be05044669effa0f617671d6f22a5",
+        "build/readonly-audit-6210abeb2879/dmesg-new.txt": "6f03fe6d0236006ca6aebccb90bda3f08f2229890de9dda9d5225c06981c3748"
+      }
+    },
+    "default_unlimited_stack": {
+      "raw_report": "build/full-scan-5bb22fc93795/results.json",
+      "raw_sha256": "5d9c58aa91b3999b42c0d6f66c8043f29835e91a912f0199ef1b65eac3f12b4d",
+      "summary_path": "build/full-scan-5bb22fc93795/summary.json",
+      "summary_sha256": "51b49b6ca0eda1428e37f236d3e002b12dedcdc9c838186c92988894addc0924",
+      "summary": {
+        "run": "full-scan-5bb22fc93795",
+        "raw_report": "build/full-scan-5bb22fc93795/results.json",
+        "raw_sha256": "5d9c58aa91b3999b42c0d6f66c8043f29835e91a912f0199ef1b65eac3f12b4d",
+        "finite_stack_lab": false,
+        "device": {
+          "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+          "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+          "selinux": "Enforcing",
+          "debuggable": "0"
+        },
+        "sha256": {
+          "kclf.kpm": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468",
+          "test.apk": "e6e86b33dd55d857fd8f75efd839d42cc9e95f1b606667e9f673a788e7042803",
+          "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+          "check.c": "8d3366bb2f769c214e09717e5f61f26d7e67884547de7b9bb4095fa32425f2d0"
+        },
+        "ready_logs": [
+          "[ 2819.522614] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1 growth=1"
+        ],
+        "known_loads": 3,
+        "known_hidden_page_observations": 48,
+        "released_page_observations": 69,
+        "legal_interleaving_reproductions": 6,
+        "legal_interleaving_read8_observations": 0,
+        "sweep_results": [
+          {
+            "label": "resident-full",
+            "expected_pages": 8,
+            "expected_in_scope": 0,
+            "found_pages": 0,
+            "out_of_scope_truth": 8,
+            "cpu_seconds": 177.159972609,
+            "wall_seconds": 206.038953307,
+            "first_hit_seconds": null,
+            "planned_bytes": 521586102272,
+            "visible_bytes": 17590702080,
+            "growth_excluded_bytes": 10579009536,
+            "visited_pages": 127340357,
+            "probed_pages": 127340342,
+            "newly_visible_pages": 15,
+            "dynamic_excluded_pages": 0,
+            "unstable": 0,
+            "unknown": 0,
+            "max_slice_ms": 10.987264,
+            "smaps_wall_ms": 1577.577158,
+            "snapshots": 103,
+            "extrapolated_hours_at_half_percent": 9.8422207005,
+            "global_clean": false
+          },
+          {
+            "label": "released-full",
+            "expected_pages": 0,
+            "expected_in_scope": 0,
+            "found_pages": 0,
+            "out_of_scope_truth": 0,
+            "cpu_seconds": 191.190372123,
+            "wall_seconds": 222.107186388,
+            "first_hit_seconds": null,
+            "planned_bytes": 521585741824,
+            "visible_bytes": 17591062528,
+            "growth_excluded_bytes": 10579009536,
+            "visited_pages": 127340269,
+            "probed_pages": 127340269,
+            "newly_visible_pages": 0,
+            "dynamic_excluded_pages": 0,
+            "unstable": 0,
+            "unknown": 0,
+            "max_slice_ms": 10.772868,
+            "smaps_wall_ms": 1764.464645,
+            "snapshots": 111,
+            "extrapolated_hours_at_half_percent": 10.621687340166668,
+            "global_clean": false
+          }
+        ],
+        "cost": {
+          "pipe_only": {
+            "batches": 6,
+            "pages": 98304,
+            "cpu_ns_per_page": {
+              "n": 6,
+              "min": 1826.8273315429688,
+              "median": 2239.8580322265625,
+              "p95": 2474.9834594726562,
+              "p99": 2474.9834594726562,
+              "max": 2474.9834594726562
+            }
+          },
+          "read8_only": {
+            "batches": 6,
+            "pages": 98304,
+            "cpu_ns_per_page": {
+              "n": 6,
+              "min": 897.10693359375,
+              "median": 1345.1477355957031,
+              "p95": 1566.050048828125,
+              "p99": 1566.050048828125,
+              "max": 1566.050048828125
+            }
+          },
+          "mincore_then_read8": {
+            "batches": 6,
+            "pages": 98304,
+            "cpu_ns_per_page": {
+              "n": 6,
+              "min": 1513.6920776367188,
+              "median": 1975.3710632324219,
+              "p95": 2254.2822875976562,
+              "p99": 2254.2822875976562,
+              "max": 2254.2822875976562
+            }
+          }
+        },
+        "budget_windows": [
+          {
+            "label": "no-kpm-budget",
+            "final": {
+              "running": 0,
+              "done": 0,
+              "stopped": 1,
+              "fatal": 0,
+              "supported": 1,
+              "duty_permille": 5,
+              "mask_unchanged": 1,
+              "cycle": 1,
+              "limit": "8000000000",
+              "plan_ranges": 367,
+              "range_index": 366,
+              "cursor": "7ffff00000",
+              "planned_bytes": 521323094016,
+              "visible_bytes": 17853706240,
+              "excluded_growth_bytes": 10579013632,
+              "visited_pages": 256,
+              "probed_pages": 256,
+              "fault_pages": 256,
+              "now_mapped_pages": 0,
+              "dynamic_excluded_pages": 0,
+              "unknown": 0,
+              "candidate_events": 0,
+              "overflow": 0,
+              "unstable": 0,
+              "cpu_ns": 139201149,
+              "wall_ns": 20336516815,
+              "began_ns": 2793653870423,
+              "first_probe_ns": 2793724695862,
+              "last_probe_ns": 2804562934718,
+              "max_slice_ns": 672404,
+              "snapshots": 2,
+              "smaps_wall_ns": 184629394,
+              "global_clean": false,
+              "hits": []
+            },
+            "measured_one_core_cpu_percent": 0.6844886480133446,
+            "controls": {
+              "windows": 6,
+              "frames": 792,
+              "frame_ms": {
+                "n": 792,
+                "min": 5.497358,
+                "median": 7.099074,
+                "p95": 9.247388,
+                "p99": 10.811649,
+                "max": 15.16913
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.254201,
+              "dropped_reports": 0
+            },
+            "active": {
+              "windows": 12,
+              "frames": 1585,
+              "frame_ms": {
+                "n": 1585,
+                "min": 5.459183,
+                "median": 7.20166,
+                "p95": 9.153914,
+                "p99": 10.058024,
+                "max": 12.172952
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.389007,
+              "dropped_reports": 0
+            }
+          },
+          {
+            "label": "resident-budget",
+            "final": {
+              "running": 0,
+              "done": 0,
+              "stopped": 1,
+              "fatal": 0,
+              "supported": 1,
+              "duty_permille": 5,
+              "mask_unchanged": 1,
+              "cycle": 1,
+              "limit": "8000000000",
+              "plan_ranges": 365,
+              "range_index": 364,
+              "cursor": "7ffff1f000",
+              "planned_bytes": 521311367168,
+              "visible_bytes": 17865437184,
+              "excluded_growth_bytes": 10579009536,
+              "visited_pages": 225,
+              "probed_pages": 225,
+              "fault_pages": 225,
+              "now_mapped_pages": 0,
+              "dynamic_excluded_pages": 0,
+              "unknown": 0,
+              "candidate_events": 0,
+              "overflow": 0,
+              "unstable": 0,
+              "cpu_ns": 122004737,
+              "wall_ns": 20351564138,
+              "began_ns": 2827712285763,
+              "first_probe_ns": 2827766468380,
+              "last_probe_ns": 2835417493205,
+              "max_slice_ns": 737020,
+              "snapshots": 2,
+              "smaps_wall_ns": 150601806,
+              "global_clean": false,
+              "hits": []
+            },
+            "measured_one_core_cpu_percent": 0.5994857995813472,
+            "controls": {
+              "windows": 6,
+              "frames": 795,
+              "frame_ms": {
+                "n": 795,
+                "min": 3.996492,
+                "median": 7.270231,
+                "p95": 9.425184,
+                "p99": 10.258654,
+                "max": 17.771585
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.282645,
+              "dropped_reports": 0
+            },
+            "active": {
+              "windows": 12,
+              "frames": 1586,
+              "frame_ms": {
+                "n": 1586,
+                "min": 5.426493,
+                "median": 7.3536455,
+                "p95": 9.33496,
+                "p99": 10.29988,
+                "max": 13.769415
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.427945,
+              "dropped_reports": 0
+            }
+          }
+        ],
+        "permission_errors": {
+          "pagemap_open_errno": {
+            "13": 22
+          },
+          "mem_open_errno": {
+            "13": 22
+          }
+        },
+        "whole_address_space_clean_claim": false,
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "kernel_alerts": [],
+        "evidence_complete": true,
+        "workload_high_collisions_max": 0,
+        "source_snapshot_hashes": {
+          "AndroidManifest.xml": "9270423498475749de5a1a5e361ed8d380a20ff3a8d57ecb3beb88032b79062e",
+          "build.py": "487e3e46a39e1fd1f170e5465db1e24487ac784c696fdc30b8a64987bbe02991",
+          "check.c": "8d3366bb2f769c214e09717e5f61f26d7e67884547de7b9bb4095fa32425f2d0",
+          "device_test.py": "69f416990ab0e0fda92f9e3a5172ef2f149b0de4a2fb022dc0b8212d53ee2666",
+          "MainActivity.java": "daa6267222d7f5980dd54d7f6bef02db42d1ae3fca6829ef70e8bd74a6a6d158",
+          "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+          "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+          "ProbeReceiver.java": "b6319c43ab6efbd6484c45fe97f1e7d21055d4ef2d9ad8abbfd58dca5ed36628",
+          "scan_core.h": "cb406724e4b9ae046d052252f91591e4b1bb906f755bf7d00153cf5bfed1d307",
+          "workload.c": "1864e509e3dd24f73ef4bd4ef5f77151bf78a4b94650143187db9d0f223bf312",
+          "workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+        }
+      },
+      "source_files": {
+        "build/full-scan-5bb22fc93795/sources/AndroidManifest.xml": "9270423498475749de5a1a5e361ed8d380a20ff3a8d57ecb3beb88032b79062e",
+        "build/full-scan-5bb22fc93795/sources/build.py": "487e3e46a39e1fd1f170e5465db1e24487ac784c696fdc30b8a64987bbe02991",
+        "build/full-scan-5bb22fc93795/sources/check.c": "8d3366bb2f769c214e09717e5f61f26d7e67884547de7b9bb4095fa32425f2d0",
+        "build/full-scan-5bb22fc93795/sources/device_test.py": "69f416990ab0e0fda92f9e3a5172ef2f149b0de4a2fb022dc0b8212d53ee2666",
+        "build/full-scan-5bb22fc93795/sources/MainActivity.java": "daa6267222d7f5980dd54d7f6bef02db42d1ae3fca6829ef70e8bd74a6a6d158",
+        "build/full-scan-5bb22fc93795/sources/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "build/full-scan-5bb22fc93795/sources/passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "build/full-scan-5bb22fc93795/sources/ProbeReceiver.java": "b6319c43ab6efbd6484c45fe97f1e7d21055d4ef2d9ad8abbfd58dca5ed36628",
+        "build/full-scan-5bb22fc93795/sources/scan_core.h": "cb406724e4b9ae046d052252f91591e4b1bb906f755bf7d00153cf5bfed1d307",
+        "build/full-scan-5bb22fc93795/sources/workload.c": "1864e509e3dd24f73ef4bd4ef5f77151bf78a4b94650143187db9d0f223bf312",
+        "build/full-scan-5bb22fc93795/sources/workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+      },
+      "auxiliary": {
+        "build/full-scan-5bb22fc93795/controller.log": "f6ef3f4b378b146f637a44ae340cbf0721b7257cb8b064f24bff44602e4c9774",
+        "build/full-scan-5bb22fc93795/package.txt": "6a045147dbb6c073f2292d98af77e04f19f22d39aa7a568961792dcce8b335ad",
+        "build/full-scan-5bb22fc93795/dmesg-before.txt": "5b1aa4269f2cfba56a7503e4017b99a77148e1762805928dcdda22d9e095b188",
+        "build/full-scan-5bb22fc93795/dmesg-after.txt": "669c33844b7770dd640fb51f4e7e4ab5b1ade9cdf13bb2c94d8e46c3d153d844",
+        "build/full-scan-5bb22fc93795/dmesg-new.txt": "81889c5c9ac5dc99cf12d7b45502b798e4b901ca98b885af61a8bad3c198391e"
+      }
+    },
+    "finite_stack_laboratory": {
+      "raw_report": "build/full-scan-c01b31ba3dc9/results.json",
+      "raw_sha256": "cbe8a7a2d327a6b990007163c000e582de0371108dfade32cd53d25cf43c6a98",
+      "summary_path": "build/full-scan-c01b31ba3dc9/summary.json",
+      "summary_sha256": "5863e367900560f4cc44dc23e6ac708c6fc1686cf2c6f9ffcb96f9bf62718418",
+      "summary": {
+        "run": "full-scan-c01b31ba3dc9",
+        "raw_report": "build/full-scan-c01b31ba3dc9/results.json",
+        "raw_sha256": "cbe8a7a2d327a6b990007163c000e582de0371108dfade32cd53d25cf43c6a98",
+        "finite_stack_lab": true,
+        "device": {
+          "kernel": "6.1.134-android14-11-g66e758f7d0c0-ab13748739",
+          "fingerprint": "google/oriole_beta/oriole:16/BP31.250610.009/13905196:user/release-keys",
+          "selinux": "Enforcing",
+          "debuggable": "0"
+        },
+        "sha256": {
+          "kclf.kpm": "4d548fd70036c5cd91ed21cf3459045189a4afd4f715667240b3659a3fd35468",
+          "test.apk": "fcce737f180318a09ac062050c318e6eebab0b7f69a02d3226c7b78e4fe80871",
+          "libpayload.so": "87c6fd5d6df5107f2081b6d697f01f8db84d123d0be6ab73614d51c884f1caff",
+          "check.c": "3cea3ba88288c339ca0b36b1a2acdc83235f6afaacc65a74d90dea5248e6978b",
+          "scan_core.h": "18be3d9271f87c1241b060ef07bc55d7909137aa1f3e8937b70d343dbc96486c"
+        },
+        "ready_logs": [
+          "[ 3433.004568] [+] KP I kclf: ghost ready shift=12 callback=new gather=new notifier=16 hooks=1df defer=1 repair=1 yield=1 adjust=1 growth=1"
+        ],
+        "known_loads": 3,
+        "known_hidden_page_observations": 48,
+        "released_page_observations": 69,
+        "legal_interleaving_reproductions": 6,
+        "legal_interleaving_read8_observations": 6,
+        "sweep_results": [
+          {
+            "label": "resident-full",
+            "expected_pages": 8,
+            "expected_in_scope": 8,
+            "found_pages": 8,
+            "out_of_scope_truth": 0,
+            "cpu_seconds": 199.355913836,
+            "wall_seconds": 232.885652986,
+            "first_hit_seconds": 6.895493208,
+            "planned_bytes": 532153798656,
+            "visible_bytes": 17593626624,
+            "growth_excluded_bytes": 8388608,
+            "visited_pages": 129920361,
+            "probed_pages": 129919463,
+            "newly_visible_pages": 898,
+            "dynamic_excluded_pages": 0,
+            "unstable": 0,
+            "unknown": 0,
+            "max_slice_ms": 331.57605,
+            "smaps_wall_ms": 2428.508819,
+            "snapshots": 148,
+            "extrapolated_hours_at_half_percent": 11.075328546444444,
+            "global_clean": false
+          },
+          {
+            "label": "released-full",
+            "expected_pages": 0,
+            "expected_in_scope": 0,
+            "found_pages": 0,
+            "out_of_scope_truth": 0,
+            "cpu_seconds": 210.903542826,
+            "wall_seconds": 244.972337929,
+            "first_hit_seconds": null,
+            "planned_bytes": 532149448704,
+            "visible_bytes": 17597976576,
+            "growth_excluded_bytes": 8388608,
+            "visited_pages": 129919299,
+            "probed_pages": 129919286,
+            "newly_visible_pages": 13,
+            "dynamic_excluded_pages": 0,
+            "unstable": 0,
+            "unknown": 0,
+            "max_slice_ms": 13.770264,
+            "smaps_wall_ms": 1990.406094,
+            "snapshots": 122,
+            "extrapolated_hours_at_half_percent": 11.716863490333335,
+            "global_clean": false
+          }
+        ],
+        "cost": {
+          "pipe_only": {
+            "batches": 6,
+            "pages": 98304,
+            "cpu_ns_per_page": {
+              "n": 6,
+              "min": 1523.7630615234375,
+              "median": 1783.8788757324219,
+              "p95": 3059.0067749023438,
+              "p99": 3059.0067749023438,
+              "max": 3059.0067749023438
+            }
+          },
+          "read8_only": {
+            "batches": 6,
+            "pages": 98304,
+            "cpu_ns_per_page": {
+              "n": 6,
+              "min": 1104.704833984375,
+              "median": 1267.1599426269531,
+              "p95": 2155.286865234375,
+              "p99": 2155.286865234375,
+              "max": 2155.286865234375
+            }
+          },
+          "mincore_then_read8": {
+            "batches": 6,
+            "pages": 98304,
+            "cpu_ns_per_page": {
+              "n": 6,
+              "min": 1586.0299072265625,
+              "median": 1755.2400512695312,
+              "p95": 2522.5557861328125,
+              "p99": 2522.5557861328125,
+              "max": 2522.5557861328125
+            }
+          }
+        },
+        "budget_windows": [
+          {
+            "label": "no-kpm-budget",
+            "final": {
+              "running": 0,
+              "done": 0,
+              "stopped": 1,
+              "fatal": 0,
+              "supported": 1,
+              "duty_permille": 5,
+              "mask_unchanged": 1,
+              "cycle": 1,
+              "limit": "8000000000",
+              "stack_soft": 8388608,
+              "stack_hard": 8388608,
+              "plan_ranges": 366,
+              "range_index": 365,
+              "cursor": "7ffe310000",
+              "planned_bytes": 531877441536,
+              "visible_bytes": 17869987840,
+              "excluded_growth_bytes": 8384512,
+              "visited_pages": 7408,
+              "probed_pages": 7408,
+              "fault_pages": 7408,
+              "now_mapped_pages": 0,
+              "dynamic_excluded_pages": 0,
+              "unknown": 0,
+              "candidate_events": 0,
+              "overflow": 0,
+              "unstable": 0,
+              "cpu_ns": 151842491,
+              "wall_ns": 30292513158,
+              "began_ns": 3397136511342,
+              "first_probe_ns": 3397208958974,
+              "last_probe_ns": 3427328176111,
+              "max_slice_ns": 5690755,
+              "snapshots": 1,
+              "smaps_wall_ns": 72230225,
+              "global_clean": false,
+              "hits": []
+            },
+            "measured_one_core_cpu_percent": 0.5012541884789102,
+            "controls": {
+              "windows": 6,
+              "frames": 793,
+              "frame_ms": {
+                "n": 793,
+                "min": 5.458919,
+                "median": 6.971377,
+                "p95": 9.190119,
+                "p99": 10.422485,
+                "max": 14.735981
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.303462,
+              "dropped_reports": 0
+            },
+            "active": {
+              "windows": 18,
+              "frames": 2378,
+              "frame_ms": {
+                "n": 2378,
+                "min": 5.354334,
+                "median": 7.450089500000001,
+                "p95": 9.303757,
+                "p99": 10.210954,
+                "max": 13.188235
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.423397,
+              "dropped_reports": 0
+            }
+          },
+          {
+            "label": "resident-budget",
+            "final": {
+              "running": 0,
+              "done": 0,
+              "stopped": 1,
+              "fatal": 0,
+              "supported": 1,
+              "duty_permille": 5,
+              "mask_unchanged": 1,
+              "cycle": 1,
+              "limit": "8000000000",
+              "stack_soft": 8388608,
+              "stack_hard": 8388608,
+              "plan_ranges": 371,
+              "range_index": 370,
+              "cursor": "7ffda29000",
+              "planned_bytes": 531878694912,
+              "visible_bytes": 17868730368,
+              "excluded_growth_bytes": 8388608,
+              "visited_pages": 9687,
+              "probed_pages": 9687,
+              "fault_pages": 9687,
+              "now_mapped_pages": 0,
+              "dynamic_excluded_pages": 0,
+              "unknown": 0,
+              "candidate_events": 0,
+              "overflow": 0,
+              "unstable": 0,
+              "cpu_ns": 154111842,
+              "wall_ns": 30689167576,
+              "began_ns": 3441167440238,
+              "first_probe_ns": 3441189298555,
+              "last_probe_ns": 3471755808172,
+              "max_slice_ns": 21306233,
+              "snapshots": 1,
+              "smaps_wall_ns": 21681234,
+              "global_clean": false,
+              "hits": []
+            },
+            "measured_one_core_cpu_percent": 0.5021701602637174,
+            "controls": {
+              "windows": 6,
+              "frames": 798,
+              "frame_ms": {
+                "n": 798,
+                "min": 3.085577,
+                "median": 7.021084,
+                "p95": 9.321856,
+                "p99": 10.099251,
+                "max": 12.4637
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.205621,
+              "dropped_reports": 0
+            },
+            "active": {
+              "windows": 18,
+              "frames": 2391,
+              "frame_ms": {
+                "n": 2391,
+                "min": 3.411501,
+                "median": 7.358214,
+                "p95": 9.493181,
+                "p99": 10.338314,
+                "max": 13.47394
+              },
+              "over_deadline": 0,
+              "over_deadline_percent": 0.0,
+              "max_tick_gap_ms": 11.506006,
+              "dropped_reports": 0
+            }
+          }
+        ],
+        "permission_errors": {
+          "pagemap_open_errno": {
+            "13": 22
+          },
+          "mem_open_errno": {
+            "13": 22
+          }
+        },
+        "whole_address_space_clean_claim": false,
+        "cleanup": {
+          "empty_probe": "kernel=60186 btf=1 mm_off=1440 mmap_lock_off=96 vma=0/8\npt_regs=ok size=336 thread_size=16384 page=4096\nuser_limit=8000000000 tbi=1\ntmp_load=shmem (manual)\nsme=shared policy=fallback-private (manual tmp image)\nghost=on (vma-less default) pgd_off=56 mmap_base_off=32\nghost_bytes=0 ghost_busy=0\nvma_backend=locked mm_access=offset vma_meta=1 dpath=1 vma_find=find_vma\ncancel=match user_io=access_process_vm wake=task_work_signal quiescing=0\nprep=worker thread_prepare=off\nwake_abi=btf trace_mask=201110 vector_mask=8800000 nofault=1 poll_io=gup\ngup_write=1 gup_force=10 gup_abi=version\nhwcap=119fff hwcap2=0 source=kernel\ncompletion=el0 watch=on installed=70/70 syscall_wrapper=1 tokens=6",
+          "quiesce": "quiesce=idle; new requests disabled",
+          "kpm_unloaded": true,
+          "app_uninstalled": true,
+          "package_absent": true,
+          "same_boot": true,
+          "selinux_same": true,
+          "remote_removed": true
+        },
+        "kernel_alerts": [],
+        "evidence_complete": true,
+        "workload_high_collisions_max": 0,
+        "source_snapshot_hashes": {
+          "AndroidManifest.xml": "9270423498475749de5a1a5e361ed8d380a20ff3a8d57ecb3beb88032b79062e",
+          "build.py": "487e3e46a39e1fd1f170e5465db1e24487ac784c696fdc30b8a64987bbe02991",
+          "check.c": "3cea3ba88288c339ca0b36b1a2acdc83235f6afaacc65a74d90dea5248e6978b",
+          "device_test.py": "d34293b5d56c05cf7e3d5784e78b2c57fd63f2652b1d634e714dcf3edae7ce40",
+          "MainActivity.java": "d5d1cf074494da44658e5a38a0b55b075695904cc32ea235e5ef5ee4bbcab6d0",
+          "ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+          "passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+          "ProbeReceiver.java": "b6319c43ab6efbd6484c45fe97f1e7d21055d4ef2d9ad8abbfd58dca5ed36628",
+          "scan_core.h": "18be3d9271f87c1241b060ef07bc55d7909137aa1f3e8937b70d343dbc96486c",
+          "workload.c": "5abf1902b1c7b14d4fd21d355adf5a5fba6cb3c712cc4816865d57f2adbfa321",
+          "workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+        }
+      },
+      "source_files": {
+        "build/full-scan-c01b31ba3dc9/sources/AndroidManifest.xml": "9270423498475749de5a1a5e361ed8d380a20ff3a8d57ecb3beb88032b79062e",
+        "build/full-scan-c01b31ba3dc9/sources/build.py": "487e3e46a39e1fd1f170e5465db1e24487ac784c696fdc30b8a64987bbe02991",
+        "build/full-scan-c01b31ba3dc9/sources/check.c": "3cea3ba88288c339ca0b36b1a2acdc83235f6afaacc65a74d90dea5248e6978b",
+        "build/full-scan-c01b31ba3dc9/sources/device_test.py": "d34293b5d56c05cf7e3d5784e78b2c57fd63f2652b1d634e714dcf3edae7ce40",
+        "build/full-scan-c01b31ba3dc9/sources/MainActivity.java": "d5d1cf074494da44658e5a38a0b55b075695904cc32ea235e5ef5ee4bbcab6d0",
+        "build/full-scan-c01b31ba3dc9/sources/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+        "build/full-scan-c01b31ba3dc9/sources/passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+        "build/full-scan-c01b31ba3dc9/sources/ProbeReceiver.java": "b6319c43ab6efbd6484c45fe97f1e7d21055d4ef2d9ad8abbfd58dca5ed36628",
+        "build/full-scan-c01b31ba3dc9/sources/scan_core.h": "18be3d9271f87c1241b060ef07bc55d7909137aa1f3e8937b70d343dbc96486c",
+        "build/full-scan-c01b31ba3dc9/sources/workload.c": "5abf1902b1c7b14d4fd21d355adf5a5fba6cb3c712cc4816865d57f2adbfa321",
+        "build/full-scan-c01b31ba3dc9/sources/workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+      },
+      "auxiliary": {
+        "build/full-scan-c01b31ba3dc9/controller.log": "7e5499508aa84a3d8814e6fdea99463ca4074a76c0b85013b7eb2554edc1d810",
+        "build/full-scan-c01b31ba3dc9/package.txt": "9107fac3b29b6c535ef7a4415a4efcade8c910c4724b5e98802843a63efc1b88",
+        "build/full-scan-c01b31ba3dc9/dmesg-before.txt": "a096988e813d60208ba0bc6ae7713c6aa88446cebe2295e95a50150f6da59ac3",
+        "build/full-scan-c01b31ba3dc9/dmesg-after.txt": "bf068d539ead24b41f04b24ef43a4fb80ffaf18cd46f030af120e2ce1ab2983c",
+        "build/full-scan-c01b31ba3dc9/dmesg-new.txt": "fc9b5fd93040f4511d6bd9495a7967587238d183ccb32934b5998e5ebbd39ff5",
+        "build/full-scan-c01b31ba3dc9/validation.json": "e8bd074677449a226ae9edf7845cbc8558341d22001dd80b28bc35b394915224",
+        "build/full-scan-c01b31ba3dc9/final-device-check.json": "2a84b688e6e285daef78df07224a6125f40372bafe71e9e7831c4554ff3dc90c"
+      }
+    }
+  },
+  "deliverable_sources": {
+    "test/app_full_scan/.gitignore": "8d294e7de0179022588ee7569d928622f4c5545ffb1ace766ebafefe1ff13fa8",
+    "test/app_full_scan/AndroidManifest.xml": "9270423498475749de5a1a5e361ed8d380a20ff3a8d57ecb3beb88032b79062e",
+    "test/app_full_scan/archive_evidence.py": "e90b05336e209deee55d20aa88ed297e595eeb2ba6864e44163f917bb4dc1ef3",
+    "test/app_full_scan/build.py": "487e3e46a39e1fd1f170e5465db1e24487ac784c696fdc30b8a64987bbe02991",
+    "test/app_full_scan/check.c": "3cea3ba88288c339ca0b36b1a2acdc83235f6afaacc65a74d90dea5248e6978b",
+    "test/app_full_scan/device_test.py": "d34293b5d56c05cf7e3d5784e78b2c57fd63f2652b1d634e714dcf3edae7ce40",
+    "test/app_full_scan/MainActivity.java": "d5d1cf074494da44658e5a38a0b55b075695904cc32ea235e5ef5ee4bbcab6d0",
+    "test/app_full_scan/ordinary.c": "fc99eb5efb085e4735e5fa3dbf82873e8744a7d701b10b0297c967e5e266c0b8",
+    "test/app_full_scan/passive.c": "a11723301d4c0cc25ffc7ed3ce3f2fea88a799d321922a96469ba3e1a701d0bd",
+    "test/app_full_scan/ProbeReceiver.java": "b6319c43ab6efbd6484c45fe97f1e7d21055d4ef2d9ad8abbfd58dca5ed36628",
+    "test/app_full_scan/README.md": "384268c280e242a73f05305265ecd8b476818d5e8d879fb1cbbd12d41399205a",
+    "test/app_full_scan/scan_core.h": "18be3d9271f87c1241b060ef07bc55d7909137aa1f3e8937b70d343dbc96486c",
+    "test/app_full_scan/summarize.py": "b58ce87418391add21c726aca9c56d796905a5c5607d43ed8287662f84a51ae3",
+    "test/app_full_scan/workload.c": "5abf1902b1c7b14d4fd21d355adf5a5fba6cb3c712cc4816865d57f2adbfa321",
+    "test/app_full_scan/workload.h": "7667ec8e6352c51371b8e5fbabd38cfd65853348cdb3efeecc732a6c2ec9fa64"
+  }
+}

@@ -34,7 +34,7 @@
 struct file;
 
 #define KCLF_NAME "kclf"
-#define KCLF_VER "1.7.1"
+#define KCLF_VER "1.7.5"
 
 #define KCLF_MAX_REQ 4
 #define KCLF_MAX_IMAGES 32
@@ -184,16 +184,13 @@ extern int kclf_ghost_ok;
 int kclf_ghost_init(void);
 int kclf_ghost_shutdown(void);
 int kclf_ghost_quiesce(void);
-int kclf_thread_alive(struct pid *pid);
+/* Sleepable; called only by the shared worker, outside target-mm context. */
+void kclf_ghost_reap(void);
 int kclf_ghost_available(void);
-/* mmap_base of the target mm: the lower bound of the randomized address search
- * (top-down layout: the allocator's upper bound).  Never an ownership
- * guarantee by itself. */
-u64 kclf_ghost_near(struct mm_struct *mm);
 /* Caller holds an mm reference.  Reserve @npages in one hole that can contain
  * the whole window.  The search origin is random within the region at or above
  * mmap_base; the deterministic first fit is only an availability fallback. */
-long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_ghost **out);
+long kclf_ghost_reserve(struct mm_struct *mm, u64 npages, struct kclf_ghost **out);
 /* Back [off, off+npages) with zeroed pages and install them with @prot. */
 long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot);
 long kclf_ghost_protect(struct kclf_ghost *g, u64 off, u64 npages, u32 prot);
@@ -447,9 +444,11 @@ void kclf_fail(struct kclf_req *r, int state, int stage, long err, const char *f
     __attribute__((format(printf, 5, 6)));
 void kclf_set_err(struct kclf_req *r, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 u64 kclf_now(void);
-/* preparation worker (task_work-free, target mm via kthread_use_mm) */
+/* Shared worker: reclamation service and optional target-mm preparation. */
 int kclf_worker_init(void);
 void kclf_worker_shutdown(void);
+int kclf_worker_running(void);
+/* Preparation capability; the reclamation service can run without it. */
 int kclf_worker_available(void);
 /* Takes ownership of preparation references, including on submission failure. */
 int kclf_worker_submit(struct kclf_req *r);
@@ -498,7 +497,9 @@ void kclf_prefault_user(u64 start, u64 len);
 int kclf_uwr_force(u64 addr, const void *buf, int len);
 int kclf_walk_vmas(u64 scratch, int (*visit)(u64, const char *, u64, void *), void *context);
 struct kclf_vm_range { u64 start, end; int prot; };
-int kclf_snapshot_vmas(u64 scratch, struct kclf_vm_range *ranges, unsigned capacity);
+/* Allocates only as the snapshot grows. Caller frees *ranges with vfree;
+ * errors leave it NULL, success returns the number of initialized entries. */
+int kclf_snapshot_vmas(u64 scratch, struct kclf_vm_range **ranges, unsigned maximum);
 /* 0 only when the process identity disappeared or demonstrably exec'd. */
 int kclf_process_mm_alive(struct pid *pid, u64 mm);
 
@@ -557,7 +558,7 @@ int kclf_vma_fields_ok(void);
 struct vm_area_struct *kclf_find_vma(struct mm_struct *mm, u64 addr);
 u64 kclf_vma_start(const struct vm_area_struct *vma);
 u64 kclf_vma_end(const struct vm_area_struct *vma);
-/* 1: apply_to_page_range's pte_fn_t still takes the pgtable token (< 5.8). */
+/* BTF-verified pte_fn_t ABI: 1 includes pgtable token, 0 omits it, -1 unknown. */
 int kclf_ghost_old_callback_abi(void);
 
 /* helpers shared between both halves */

@@ -154,7 +154,7 @@ struct km_context {
     struct km_image_view view; /* loaded-image validation view over the snapshot */
     u8 shared; /* the image is mapped through the synthesized shared file */
     u64 *values;
-    u8 *resolved;
+    u8 *resolved; /* alias after values[] in one lazily allocated cache */
     char *symbol_name; /* full name scratch, reused; never on the kernel stack */
     unsigned long symbol_name_cap;
     u64 string_budget;
@@ -582,7 +582,8 @@ static int read_symbol_name(struct km_context *c, u32 index, u32 offset)
     if (size > c->symbol_name_cap) {
         capacity = c->symbol_name_cap ? c->symbol_name_cap : KE_NAME;
         while (capacity < size) capacity *= 2;
-        grown = allocate(capacity);
+        /* ke_string_copy fills the complete measured string before use. */
+        grown = kclf_ks.vmalloc(capacity);
         if (!grown) {
             kclf_set_err(c->r, "manual: symbol %u name allocation failed size=%llu", index,
                          (unsigned long long)size);
@@ -595,6 +596,21 @@ static int read_symbol_name(struct km_context *c, u32 index, u32 offset)
     /* Copy only the measured size, so concurrent growth fails rather than
      * silently substituting a name longer than the validated one. */
     return ke_string_copy(&c->io, &c->object, offset, c->symbol_name, size);
+}
+
+/* Relative-only relocations need no symbol cache. One allocation owns both
+ * arrays; only the state bytes need initialization, because values are read
+ * exclusively after the corresponding state is published by this context. */
+static int init_symbol_cache(struct km_context *c)
+{
+    unsigned n = c->object.symcount;
+    if (c->values) return 0;
+    if (!n || n > KE_SYMS) return -ENOEXEC;
+    c->values = kclf_ks.vmalloc((unsigned long)n * (sizeof(*c->values) + sizeof(*c->resolved)));
+    if (!c->values) return -ENOMEM;
+    c->resolved = (u8 *)(c->values + n);
+    memset(c->resolved, 0, n);
+    return 0;
 }
 
 /* compiler-rt emutls uses a pthread key, not an ELF TLS module. Its key's
@@ -669,6 +685,7 @@ static int resolve_import(void *context, u32 index, u64 *value)
     unsigned i, type;
     int rc;
     if (index >= o->symcount) return -ENOEXEC;
+    if ((rc = init_symbol_cache(c))) return rc;
     if (c->resolved[index]) { *value = c->values[index]; return c->resolved[index] == 2 ? 1 : 0; }
     if ((rc = ke_symbol(&c->io, o, index, &s))) return rc;
     if ((rc = read_symbol_name(c, index, s.name))) return rc;
@@ -1047,7 +1064,7 @@ static int map_tls_init_code(struct km_context *c, u64 *out_code, u64 *out_len)
         struct kclf_ghost *g = 0;
 
         if (!mm) return -ESRCH;
-        rc = (int)kclf_ghost_reserve(mm, m->map, 1, &g);
+        rc = (int)kclf_ghost_reserve(mm, 1, &g);
         if (rc) return rc;
         m->tls_code_ghost = g;
         *out_code = kclf_ghost_base(g);
@@ -1127,7 +1144,7 @@ static int prepare_tls_native(struct km_context *c)
         struct kclf_ghost *g = 0;
 
         if (!mm) return -ESRCH;
-        rc = (int)kclf_ghost_reserve(mm, m->map, len / page, &g);
+        rc = (int)kclf_ghost_reserve(mm, len / page, &g);
         if (rc) return rc;
         m->tls_map_ghost = g;
         base = kclf_ghost_base(g);
@@ -1230,7 +1247,7 @@ static int prepare_tls_legacy(struct km_context *c)
         struct kclf_ghost *g = 0;
 
         if (!mm) return -ESRCH;
-        rc = (int)kclf_ghost_reserve(mm, m->map, length / page, &g);
+        rc = (int)kclf_ghost_reserve(mm, length / page, &g);
         if (rc) return rc;
         m->tls_map_ghost = g;
         base = kclf_ghost_base(g);
@@ -1300,6 +1317,8 @@ static int prepare_tls_runtime(struct km_context *c)
 static int read_hwcap(struct km_context *c)
 {
     struct file *f;
+    char path[40];
+    const char *auxv = "/proc/thread-self/auxv";
     loff_t pos = 0;
     unsigned i;
     int ended = 0, got_hwcap = 0, rc = 0;
@@ -1313,7 +1332,13 @@ static int read_hwcap(struct km_context *c)
         return 0;
     }
     if (!kclf_ks.vfs_read) { report(c, "target auxv reader unavailable", ""); return -EOPNOTSUPP; }
-    f = kclf_ks.filp_open("/proc/thread-self/auxv", 0, 0);
+    /* A preparation worker's proc entry has no user auxv. As with maps,
+     * address the pinned target explicitly when kernel accessors are absent. */
+    if (kclf_io_worker == current && kclf_io_tgid > 0) {
+        snprintf(path, sizeof(path), "/proc/%d/auxv", kclf_io_tgid);
+        auxv = path;
+    }
+    f = kclf_ks.filp_open(auxv, 0, 0);
     if (!f) { report(c, "cannot open target auxv", ""); return -ENOENT; }
     if ((unsigned long)f >= (unsigned long)-4095) {
         rc = (int)(long)f;
@@ -1322,15 +1347,24 @@ static int read_hwcap(struct km_context *c)
     }
     for (i = 0; i < 128; i++) {
         u64 pair[2];
+        unsigned done = 0;
         /* The real target buffer also works with legacy procfs ->read. */
-        long n = kclf_ks.vfs_read(f, (char *)c->r->param_addr, 16, &pos);
-        if (n != 16 || kclf_urds(c->r->param_addr, pair, 16)) { rc = -EIO; break; }
+        while (done < sizeof(pair)) {
+            loff_t before = pos;
+            long n = kclf_ks.vfs_read(f, (char *)c->r->param_addr, sizeof(pair) - done, &pos);
+            if (n < 0) { rc = (int)n; break; }
+            if (!n) { rc = -ENOEXEC; break; }
+            if ((unsigned long)n > sizeof(pair) - done || pos != before + n) { rc = -EIO; break; }
+            if (kclf_urds(c->r->param_addr, (u8 *)pair + done, (int)n)) { rc = -EFAULT; break; }
+            done += (unsigned)n;
+        }
+        if (rc) break;
         if (!pair[0]) { ended = 1; break; }
         if (pair[0] == 16) { c->r->hwcap = pair[1]; got_hwcap = 1; }
         if (pair[0] == 26) c->r->hwcap2 = pair[1];
     }
     kclf_ks.fput(f);
-    if (!ended || !got_hwcap) rc = -ENOEXEC;
+    if (!rc && (!ended || !got_hwcap)) rc = -ENOEXEC;
     if (rc) report(c, "cannot read target AT_HWCAP/AT_HWCAP2", "");
     return rc;
 }
@@ -1348,14 +1382,20 @@ static int read_snapshot(struct km_context *c)
     size = kclf_ks.vfs_llseek(f, 0, 2);
     if (size < (loff_t)sizeof(struct ke_ehdr) || size > (loff_t)KM_FILE_MAX) { rc = -ENOEXEC; goto out; }
     c->file_size = (unsigned long)size;
-    c->snapshot = allocate(c->file_size);
+    /* The complete file is read before any parser can consume the snapshot.
+     * Avoid zeroing up to 64 MiB just to overwrite those bytes immediately. */
+    c->snapshot = kclf_ks.vmalloc(c->file_size);
     if (!c->snapshot) { rc = -ENOMEM; goto out; }
     while (pos < size) {
         unsigned long n = size - pos;
+        loff_t before = pos;
         long got;
         if (n > 65536) n = 65536;
         got = kclf_ks.kernel_read(f, (u8 *)c->snapshot + pos, n, &pos);
-        if (got <= 0 || (unsigned long)got > n) { rc = got < 0 ? (int)got : -ENOEXEC; break; }
+        if (got <= 0 || (unsigned long)got > n || pos != before + got) {
+            rc = got < 0 ? (int)got : -ENOEXEC;
+            break;
+        }
     }
     if (!rc) c->file = f;
 out:
@@ -1378,11 +1418,22 @@ static u64 file_backed_length(const struct km_context *c, const struct ke_phdr *
     return end > foff ? end - foff : 0;
 }
 
-static long map_fixed(u64 want, struct file *file, u64 len, int prot, u64 offset, int shared)
+static long map_fixed(const struct kclf_manual_image *owner, u64 want, struct file *file,
+                      u64 len, int prot, u64 offset, int shared)
 {
+    u64 page = (u64)kclf_page_size;
     unsigned long flags = (shared ? KM_MAP_SHARED : KM_MAP_PRIVATE) | KM_MAP_FIXED |
                           (file ? 0 : KM_MAP_ANONYMOUS);
     u64 got;
+    if (!owner || !owner->map || !len || (page != 4096 && page != 16384 && page != 65536) ||
+        ((want | len | offset) & (page - 1)) || (!file && offset) ||
+        prot < 0 || (prot & ~7) || (prot & (KM_PROT_WRITE | KM_PROT_EXEC)) == (KM_PROT_WRITE | KM_PROT_EXEC))
+        return -EINVAL;
+    if (want < owner->map || want - owner->map >= owner->length ||
+        len > owner->length - (want - owner->map) || want >= kclf_user_limit ||
+        len > kclf_user_limit - want || offset > 0x7fffffffffffffffULL ||
+        len > 0x7fffffffffffffffULL - offset) return -EFAULT;
+    if (!kclf_ks.vm_mmap) return -EOPNOTSUPP;
     got = kclf_ks.vm_mmap(file, want, len, (unsigned long)prot, flags, offset);
     if (!got || got >= (u64)-4095) return got ? (long)got : -ENOMEM;
     return got == want ? 0 : -EINVAL;
@@ -1647,7 +1698,7 @@ static int map_ghost_image(struct km_context *c)
     if (!length || !o->alignment) return -ENOEXEC;
     npages = (length + page - 1) / page;
     if (npages > kclf_user_limit / page) return -EFAULT;
-    rc = kclf_ghost_reserve(mm, 0, npages, &g);
+    rc = kclf_ghost_reserve(mm, npages, &g);
     if (rc) return rc;
     /* Publish ownership before any fallible install: the drop path frees it. */
     m->ghost = g;
@@ -1708,23 +1759,36 @@ static int map_reserve(struct km_context *c, u64 *base_out, u64 *length_out, u64
     struct ke_object *o = &c->object;
     struct kclf_manual_image *m = c->r->image;
     u64 page = (u64)kclf_page_size;
-    u64 base, length, bias, pad;
+    u64 base, length, bias, pad, span, slack;
 
-    /* A random pad in front of the image keeps the ELF header away from the
-     * start of the first file-backed VMA: the mapping before it is plain
-     * anonymous RW, which every process already has. */
+    if (m->map || m->length || m->ghost) return -EBUSY;
+    if (!kclf_ks.vm_mmap || !kclf_ks.vm_munmap) return -EOPNOTSUPP;
+    if ((page != 4096 && page != 16384 && page != 65536) || o->high <= o->low ||
+        (o->low & (page - 1)) || (o->high & (page - 1)) ||
+        o->high > kclf_user_limit || o->alignment < page ||
+        (o->alignment & (o->alignment - 1))) return -ENOEXEC;
+    span = o->high - o->low;
+    /* mmap returns a page-aligned base. Aligning the bias can consume at most
+     * alignment-page bytes, not a whole extra alignment. Retain the existing
+     * leading PROT_NONE guard; reject impossible geometry before reserving. */
     pad = (u64)(1 + (int)(get_random_u64() % 8)) * page;
-    length = o->high - o->low + o->alignment + pad;
+    slack = o->alignment - page;
+    if (span > kclf_user_limit || pad > kclf_user_limit - span ||
+        slack > kclf_user_limit - span - pad) return -E2BIG;
+    length = span + slack + pad;
     base = kclf_ks.vm_mmap(0, 0, length, 0, 0x22, 0);
     if (!base || base >= (u64)-4095) return base ? (int)(long)base : -ENOMEM;
     /* Record ownership before any fallible write, so rollback cannot leak it. */
     m->map = base;
     m->length = length;
-    if (base >= kclf_user_limit || length > kclf_user_limit - base) return -EFAULT;
+    if ((base & (page - 1)) || base >= kclf_user_limit || length > kclf_user_limit - base) return -EFAULT;
     if (base + pad < o->low) return -EFAULT;
-    bias = (base + pad - o->low + o->alignment - 1) & ~(o->alignment - 1);
-    if (bias >= kclf_user_limit || o->high - o->low > kclf_user_limit - bias ||
-        bias + (o->high - o->low) > base + length) return -EFAULT;
+    bias = base + pad - o->low;
+    bias += (0 - bias) & (o->alignment - 1);
+    /* low need not be zero. Every absolute PT_LOAD address is bias+vaddr,
+     * so validate bias+high, not bias+(high-low). */
+    if (bias >= kclf_user_limit || o->high > kclf_user_limit - bias ||
+        bias + o->low < base || bias + o->high > base + length) return -EFAULT;
     m->bias = bias;
     *base_out = base;
     *length_out = length;
@@ -1739,15 +1803,33 @@ static int map_reserve(struct km_context *c, u64 *base_out, u64 *length_out, u64
  * private layout is reproduced exactly. */
 static int map_segment(struct km_context *c, u64 bias, unsigned index, unsigned si)
 {
-    const struct ke_phdr *p = &c->object.ph[index];
+    const struct ke_phdr *p;
+    const struct kclf_manual_image *m = c->r->image;
     u64 page = (u64)kclf_page_size;
-    u64 first = bias + (p->vaddr & ~(page - 1));
-    u64 end = bias + ((p->vaddr + p->memsz + page - 1) & ~(page - 1));
-    unsigned prot = segment_prot(p);
-    u64 flen;
-    int writable = !!(prot & KM_PROT_WRITE);
+    u64 first, end, flen, zero_start, zero_end;
+    unsigned prot;
+    int writable;
     int rc;
 
+    if ((page != 4096 && page != 16384 && page != 65536) || index >= c->object.phnum || index >= KE_PHNUM)
+        return -ENOEXEC;
+    p = &c->object.ph[index];
+    if (p->type != 1 || !p->memsz || p->filesz > p->memsz ||
+        !(p->flags & 4) || (p->flags & ~7U) || (p->flags & 3) == 3 ||
+        (bias & (page - 1)) || (p->offset & (page - 1)) != (p->vaddr & (page - 1)) ||
+        p->offset > c->file_size || p->filesz > c->file_size - p->offset ||
+        bias >= kclf_user_limit || p->vaddr >= kclf_user_limit - bias ||
+        p->memsz > kclf_user_limit - bias - p->vaddr) return -ENOEXEC;
+    first = bias + (p->vaddr & ~(page - 1));
+    end = bias + p->vaddr + p->memsz;
+    if (end > (kclf_user_limit & ~(page - 1))) return -ENOEXEC;
+    end = (end + page - 1) & ~(page - 1);
+    /* MAP_FIXED may replace existing mappings. Authorize only pages inside
+     * this image's owned reservation, including for nonzero ELF low addresses. */
+    if (!m->map || first < m->map || first - m->map >= m->length ||
+        end <= first || end - m->map > m->length) return -EFAULT;
+    prot = segment_prot(p);
+    writable = !!(prot & KM_PROT_WRITE);
     if (c->shared) {
         const struct kclf_stage_segment *s;
         if (si >= c->plan.nseg) return -ENOEXEC;
@@ -1756,7 +1838,7 @@ static int map_segment(struct km_context *c, u64 bias, unsigned index, unsigned 
             report(c, "image file layout does not match the payload segments", "");
             return -ENOEXEC;
         }
-        rc = map_fixed(first, c->file, s->map_len, (int)prot, s->dst_off, 1);
+        rc = map_fixed(m, first, c->file, s->map_len, (int)prot, s->dst_off, 1);
         if (rc) {
             kclf_set_err(c->r, "manual: PT_LOAD[%u] shared mmap prot=%u rc=%d%s", index, prot, rc,
                          (rc == -EACCES || rc == -EPERM)
@@ -1772,7 +1854,7 @@ static int map_segment(struct km_context *c, u64 bias, unsigned index, unsigned 
      * execmod for that transition (see kclf_map_file_code), and app domains do
      * not have it. */
     if (flen) {
-        rc = map_fixed(first, c->file, flen, (int)prot, p->offset & ~(page - 1), 0);
+        rc = map_fixed(m, first, c->file, flen, (int)prot, p->offset & ~(page - 1), 0);
         if (rc) {
             kclf_set_err(c->r, "manual: PT_LOAD[%u] mmap prot=%u rc=%d%s", index, prot, rc,
                          (rc == -EACCES || rc == -EPERM)
@@ -1783,14 +1865,14 @@ static int map_segment(struct km_context *c, u64 bias, unsigned index, unsigned 
     if (end - first > flen) {
         u64 tail = end - first - flen;
         if (writable) {
-            rc = map_fixed(first + flen, 0, tail, (int)prot, 0, 0);
+            rc = map_fixed(m, first + flen, 0, tail, (int)prot, 0, 0);
         } else if (c->file_size >= tail) {
             /* A read+execute segment with p_memsz > p_filesz must not get an
              * anonymous executable tail: that would be exactly the maps
              * signature this backend removes.  Back it with a fully populated
              * file range instead (never past EOF, which would SIGBUS) and zero
              * it below; the file bytes are overwritten before the payload runs. */
-            rc = map_fixed(first + flen, c->file, tail, (int)prot,
+            rc = map_fixed(m, first + flen, c->file, tail, (int)prot,
                            (c->file_size - tail) & ~(page - 1), 0);
         } else {
             report(c, "executable PT_LOAD with a .bss tail larger than the file", "");
@@ -1798,20 +1880,20 @@ static int map_segment(struct km_context *c, u64 bias, unsigned index, unsigned 
         }
         if (rc) return rc;
     }
-    /* The page that holds the end of the file data also carries the following
-     * file bytes, which are not part of this segment's initial value, and
-     * anonymous pages only cover whole pages.  Zero the whole [filesz, memsz)
-     * range explicitly; a read-only segment is written through FOLL_FORCE
-     * because the mapping is not writable. */
-    for (u64 done = 0; done < p->memsz - p->filesz;) {
-        u8 zeros[256];
-        u64 n = p->memsz - p->filesz - done;
+    /* A writable .bss tail consists of a partial file page followed by fresh
+     * anonymous pages, which the kernel already guarantees to be zero. Only
+     * the file-backed portion needs explicit clearing. Read-only tails use
+     * private file pages above, so those still need their complete zero fill. */
+    zero_start = bias + p->vaddr + p->filesz;
+    zero_end = bias + p->vaddr + p->memsz;
+    if (writable && zero_end > first + flen) zero_end = first + flen;
+    for (u64 at = zero_start; at < zero_end;) {
+        static const u8 zeros[256];
+        u64 n = zero_end - at;
         if (n > sizeof(zeros)) n = sizeof(zeros);
-        memset(zeros, 0, (size_t)n);
-        rc = writable ? kclf_uwr(bias + p->vaddr + p->filesz + done, zeros, (int)n)
-                      : kclf_uwr_force(bias + p->vaddr + p->filesz + done, zeros, (int)n);
+        rc = writable ? kclf_uwr(at, zeros, (int)n) : kclf_uwr_force(at, zeros, (int)n);
         if (rc) return rc;
-        done += n;
+        at += n;
     }
     return 0;
 }
@@ -2244,12 +2326,15 @@ long kclf_manual_prepare(struct kclf_req *r)
         report(c, "DT_FLAGS_1 NODELETE conflicts with unload", ""); rc = -EOPNOTSUPP; step = "NODELETE policy"; goto out;
     }
     if ((rc = prepare_tls_policy(c))) { step = "TLS lifetime policy"; goto out; }
-    c->ranges = allocate(KCLF_MAX_VMA * sizeof(*c->ranges));
-    if (!c->ranges) { rc = -ENOMEM; step = "mapping permission allocation"; goto out; }
-    rc = kclf_snapshot_vmas(r->param_addr, c->ranges, KCLF_MAX_VMA);
+    rc = kclf_snapshot_vmas(r->param_addr, &c->ranges, KCLF_MAX_VMA);
     if (rc < 0) { step = "mapping permission snapshot"; goto out; }
     c->nranges = (unsigned)rc;
     if ((rc = kclf_walk_vmas(r->param_addr, collect, c))) { step = "target mapping scan"; goto out; }
+    /* Only collect() consumes mapping permissions; release the snapshot
+     * before allocating relocation/TLS metadata. */
+    if (c->ranges) kclf_ks.vfree(c->ranges);
+    c->ranges = 0;
+    c->nranges = 0;
     r->image->linker_base = r->ld.linker_base;
     r->image->linker_end = r->ld.linker_end;
     if ((rc = add_needed(c, &c->io, &c->object, r->path))) { step = "payload dependency lookup"; goto out; }
@@ -2259,9 +2344,6 @@ long kclf_manual_prepare(struct kclf_req *r)
         struct km_provider *p = &c->providers[c->scope[i]];
         if ((rc = add_needed(c, &p->io, &p->object, p->path))) { step = "transitive dependency lookup"; goto out; }
     }
-    c->values = allocate((unsigned long)c->object.symcount * sizeof(u64));
-    c->resolved = allocate(c->object.symcount);
-    if (!c->values || !c->resolved) { rc = -ENOMEM; step = "relocation table allocation"; goto out; }
     if ((rc = ke_relocate(&c->io, &c->object, resolve_import, c))) { step = "symbol resolution/relocation"; goto out; }
     if ((rc = prepare_tls_runtime(c))) { step = "TLS runtime preparation"; goto out; }
     if (r->ifunc_count && (rc = read_hwcap(c))) { step = "IFUNC HWCAP read"; goto out; }
@@ -2290,7 +2372,6 @@ out:
     if (c->ranges) kclf_ks.vfree(c->ranges);
     if (c->tls_fixups) kclf_ks.vfree(c->tls_fixups);
     if (c->symbol_name) kclf_ks.vfree(c->symbol_name);
-    if (c->resolved) kclf_ks.vfree(c->resolved);
     if (c->values) kclf_ks.vfree(c->values);
     if (c->snapshot) kclf_ks.vfree(c->snapshot);
     kclf_ks.vfree(c);
@@ -2385,11 +2466,13 @@ static int provider_file_read(struct km_provider_view *v, u64 offset, void *p, u
 {
     loff_t pos;
     if (!v->file) return -ENOENT;
-    if (offset > v->file_size || n > v->file_size - offset) return -ENOEXEC;
+    if (offset > v->file_size || n > v->file_size - offset ||
+        offset > 0x7fffffffffffffffULL || n > 0x7fffffffffffffffULL - offset) return -ENOEXEC;
     pos = (loff_t)offset;
     while (n) {
+        loff_t before = pos;
         long got = kclf_ks.kernel_read(v->file, p, n, &pos);
-        if (got <= 0 || (unsigned long)got > n) return got < 0 ? (int)got : -EIO;
+        if (got <= 0 || (unsigned long)got > n || pos != before + got) return got < 0 ? (int)got : -EIO;
         p = (u8 *)p + got;
         n -= (unsigned long)got;
     }

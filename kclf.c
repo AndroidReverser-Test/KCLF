@@ -213,7 +213,9 @@ int kclf_sym_lookup_all(void)
 #endif
     KCLF_KS(access_process_vm, "access_process_vm");
     kclf_ks.access_remote_vm = (typeof(kclf_ks.access_remote_vm))kclf_lookup("access_remote_vm");
-    if (!kclf_ks.access_remote_vm) kclf_ks.access_remote_vm = 0;
+#ifdef KCLF_TEST_NO_WORKER_PREP
+    kclf_ks.access_remote_vm = 0;
+#endif
     KCLF_KS(get_task_mm, "get_task_mm");
     KCLF_KS(mmput_async, "mmput_async");
 #undef KCLF_KS
@@ -255,6 +257,9 @@ int kclf_sym_lookup_all(void)
     /* Optional: older arm64 kernels may not expose the accessor symbols. */
     kclf_ks.cpu_get_elf_hwcap = (typeof(kclf_ks.cpu_get_elf_hwcap))kclf_lookup("cpu_get_elf_hwcap");
     kclf_ks.cpu_get_elf_hwcap2 = (typeof(kclf_ks.cpu_get_elf_hwcap2))kclf_lookup("cpu_get_elf_hwcap2");
+#ifdef KCLF_TEST_NO_HWCAP
+    kclf_ks.cpu_get_elf_hwcap = kclf_ks.cpu_get_elf_hwcap2 = 0;
+#endif
 
     if (missing) {
         logke("kclf: kernel symbol missing: %s\n", missing);
@@ -493,7 +498,7 @@ static int kclf_worker_stop_requested;
 
 /* A retained PID, unlike a raw task pointer or a flag in the thread function,
  * proves that the thread has returned to permanent kernel exit code. */
-int kclf_thread_alive(struct pid *pid)
+static int kclf_thread_alive(struct pid *pid)
 {
     int alive;
     if (!pid) return 0;
@@ -503,6 +508,11 @@ int kclf_thread_alive(struct pid *pid)
     return alive;
 }
 static int kclf_worker_ok;
+
+int kclf_worker_running(void)
+{
+    return kclf_worker_task != 0;
+}
 
 int kclf_worker_available(void)
 {
@@ -759,13 +769,16 @@ static int kclf_worker_fn(void *arg)
            !kclf_ks.kthread_should_stop()) {
         struct kclf_req *r = 0;
 
-        if (kclf_worker_rollback_take(&r)) {
+        /* Sole detached-handle reaper. Run outside a borrowed mm, credential
+         * override, RCU section or registry lock, including between retries. */
+        kclf_ghost_reap();
+        if (kclf_worker_ok && kclf_worker_rollback_take(&r)) {
             kclf_worker_rollback(r);
             __atomic_store_n(&r->worker_phase, 3, __ATOMIC_RELEASE);
             continue;
         }
-        if (!kclf_worker_take(&r)) {
-            if (kclf_ks.msleep) kclf_ks.msleep(KCLF_WORKER_IDLE_MS);
+        if (!kclf_worker_ok || !kclf_worker_take(&r)) {
+            kclf_ks.msleep(KCLF_WORKER_IDLE_MS);
             continue;
         }
         {
@@ -777,6 +790,7 @@ static int kclf_worker_fn(void *arg)
             if (retry) kclf_ks.msleep(5);
         }
     }
+    kclf_ghost_reap();
     return 0;
 }
 
@@ -787,22 +801,24 @@ int kclf_worker_init(void)
     if (kclf_worker_task) return 0;
     kclf_worker_ok = 0;
     if (!kclf_ks.kthread_create_on_node || !kclf_ks.wake_up_process || !kclf_ks.kthread_should_stop ||
-        !kclf_ks.kthread_stop || !kclf_ks.kthread_use_mm || !kclf_ks.kthread_unuse_mm || !kclf_ks.mmput ||
-        !kclf_ks.mmput_async || !kclf_ks.get_task_cred || !kclf_ks.access_remote_vm ||
-        !kclf_ks.override_creds || !kclf_ks.revert_creds || !kclf_ks.put_cred || !kclf_ks.msleep ||
-        !kclf_ks.get_task_pid)
+        !kclf_ks.kthread_stop || !kclf_ks.msleep || !kclf_ks.get_task_pid ||
+        !kclf_ks.put_pid || !kclf_ks.pid_task)
         return -EOPNOTSUPP;
     /* kthread creation waits for kthreadd. Only module initialization is a
      * sleepable lifecycle boundary on legacy KP; ctl0 may hold host RCU. */
-    task = kclf_ks.kthread_create_on_node(kclf_worker_fn, 0, -1 /* NUMA_NO_NODE */, "kclf-prep");
+    task = kclf_ks.kthread_create_on_node(kclf_worker_fn, 0, -1 /* NUMA_NO_NODE */, "kclf-worker");
     if (!task || (unsigned long)task >= (unsigned long)-4095) return task ? (int)(long)task : -ENOMEM;
     kclf_worker_pid = kclf_ks.get_task_pid(task, 0);
     if (!kclf_worker_pid) { kclf_ks.kthread_stop(task); return -ESRCH; }
     kclf_worker_stop_requested = 0;
     kclf_worker_task = task;
-    kclf_worker_ok = 1;
+    /* Reclamation needs only the shared service. Missing preparation helpers
+     * keep target-thread preparation and must not disable VMA-less cleanup. */
+    kclf_worker_ok = kclf_ks.kthread_use_mm && kclf_ks.kthread_unuse_mm && kclf_ks.get_task_mm &&
+        kclf_ks.mmput && kclf_ks.mmput_async && kclf_ks.get_task_cred && kclf_ks.access_remote_vm &&
+        kclf_ks.override_creds && kclf_ks.revert_creds && kclf_ks.put_cred;
     kclf_ks.wake_up_process(task);
-    logki("kclf: preparation worker started\n");
+    logki("kclf: shared worker started; preparation=%s\n", kclf_worker_ok ? "worker" : "task");
     return 0;
 }
 
@@ -1622,8 +1638,8 @@ static long kclf_cmd_quiesce(char *out, int outlen, int *off)
     busy = kclf_has_work();
     if (!busy) {
         /* Legacy KP calls ctl0 and exit under RCU: stopping a kthread there
-         * sleeps illegally. Ask idle helpers to return, then poll their PID
-         * identities until kernel exit has detached them. */
+         * sleeps illegally. Ask the idle shared worker to return, then poll
+         * its PID until kernel exit has detached it. */
         busy = kclf_worker_quiesce();
         busy |= kclf_ghost_quiesce();
     }
@@ -1807,9 +1823,12 @@ static long kclf_init(const char *args, const char *event, void *reserved)
 {
     int rc;
 
-    (void)args;
     (void)event;
     (void)reserved;
+
+    /* A portable configuration that leaves page-table ownership entirely to
+     * the kernel. Reject typos instead of silently enabling another backend. */
+    if (args && *args && strcmp(args, "vma-only")) return -EINVAL;
 
     for (rc = 0; rc < KCLF_MAX_REQ; rc++)
         kclf_slot_reset(&kclf_reqs[rc]);
@@ -1829,18 +1848,19 @@ static long kclf_init(const char *args, const char *event, void *reserved)
     rc = kclf_compat_init();
     if (rc) return rc;
     kclf_exec_init();
+    /* Start the common preparation/reclamation service before enabling any
+     * VMA-less reservations. Missing preparation APIs retain the service and
+     * use target-thread preparation; missing lifecycle APIs use VMA fallback. */
+    rc = kclf_worker_init();
+    if (rc)
+        logkw("kclf: shared worker unavailable (%d); preparing in the target thread\n", rc);
     /* Default target-memory backend: page tables without VMAs.  A device that
      * cannot prove every prerequisite keeps the VMA-based layout. */
-    rc = kclf_ghost_init();
-    if (rc) logkw("kclf: vma-less backend unavailable (%d); using VMA mappings\n", rc);
-
-    /* Preparation outside the borrowed thread is what keeps a protected
-     * target's per-thread /proc accounting clean; a kernel without the kthread
-     * helpers still loads, using the historical target-thread preparation. */
-    rc = kclf_worker_init();
-    if (rc) {
-        logkw("kclf: preparation worker unavailable (%d); preparing in the target thread\n", rc);
-        rc = 0;
+    if (args && !strcmp(args, "vma-only")) {
+        logki("kclf: vma-only requested; using kernel-managed mappings\n");
+    } else {
+        rc = kclf_ghost_init();
+        if (rc) logkw("kclf: vma-less backend unavailable (%d); using VMA mappings\n", rc);
     }
 
     rc = kclf_hook_install();
@@ -1891,7 +1911,7 @@ static long kclf_exit(void *reserved)
         logke("kclf: unload requires quiesce=idle; owned memory or worker remains\n");
         return -EBUSY;
     }
-    /* Stop the preparation worker first: it executes module text and must not
+    /* Stop the shared worker first: it executes module text and must not
      * be able to enter it after this point.  kthread_stop() waits for the
      * current preparation iteration to finish. */
     kclf_worker_shutdown();

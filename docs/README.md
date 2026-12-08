@@ -7,6 +7,10 @@ Current source version: 1.7.1. Start with usage, then consult implementation and
 
 | 文档 / Document | 内容 / Contents |
 | --- | --- |
+| [默认栈限额下的普通 App 自检](VMA_LESS_APP_SELF_CHECK_DEFAULT_LIMITS.md) | 共享同一 mm 的独立检测进程、增长区实机覆盖、完整遍历与性能边界 |
+| [默认栈限额自检证据](EVIDENCE_APP_SELF_CHECK_DEFAULT_LIMITS_20261207.json) | 驻留 8/8、释放后零候选、带 KPM 批次的内核告警与验收失败、最终 APK 的独立阴性对照 |
+| [第十轮后普通 App 自检](VMA_LESS_APP_SELF_CHECK_AFTER_STACK_GROWTH_YIELD.md) | 当前 KPM 的只读逐页发现、read8 校准、完整规划范围遍历、增长盲区、正常竞争反例与业务预算 |
+| [第十轮后自检证据](EVIDENCE_APP_SELF_CHECK_AFTER_STACK_GROWTH_YIELD_20261206.json) | 默认增长限制与有限硬上限两种目标配置、原始结果、覆盖恒等式、性能、清理及哈希 |
 | [栈增长与 brk 提交点准入](VMA_LESS_STACK_GROWTH_YIELD.md) | manual+ghost：`expand_downwards()`/`do_brk_flags()` 不再拒绝预留冲突，内核提交后撤销覆盖范围的叶；增长扫描零候选、基线 8/8 页、已知地址标定与恢复验证 / Stack growth and brk commit-point admission, withdrawal after commit, zero-candidate sweep and baseline control |
 | [栈增长准入证据](EVIDENCE_VMA_LESS_STACK_GROWTH_YIELD_20261206.json) | 产物、主机套件、零候选完整批次、正向基线、分配器回归与清理的哈希和结论 / Artifact, host, zero-candidate, baseline and allocator evidence |
 | [原地 mremap 扩展准入与 vma_expandable 拒绝去除](VMA_LESS_APP_SELF_CHECK_EXPAND_YIELD.md) | manual+ghost：无效 `MAP_TYPE` 选址交给内核，`__vma_adjust()` 提交后返回 EL0 前撤销叶；原地扩展扫描零候选、基线 8/8 页 / In-place expansion admission, commit-point leaf withdrawal and zero-candidate scan |

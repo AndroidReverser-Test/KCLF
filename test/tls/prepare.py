@@ -138,8 +138,8 @@ static long kclf_map_file_code(struct file *file, const char *path, const void *
 }
 struct mm_struct { int unused; } ghost_mm;
 static struct mm_struct *kclf_task_mm(void *task) { (void)task; return &ghost_mm; }
-static long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 pages, struct kclf_ghost **out) {
-    (void)mm; (void)near; (void)pages; *out = NULL; return -EOPNOTSUPP;
+static long kclf_ghost_reserve(struct mm_struct *mm, u64 pages, struct kclf_ghost **out) {
+    (void)mm; (void)pages; *out = NULL; return -EOPNOTSUPP;
 }
 static long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 pages, u32 prot) {
     (void)g; (void)off; (void)pages; (void)prot; return -EOPNOTSUPP;

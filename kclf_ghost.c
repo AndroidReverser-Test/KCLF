@@ -55,10 +55,12 @@ struct kclf_ghost_span { u64 start, end; };
 #define GHOST_LIVE 1
 #define GHOST_MUTATING 2
 #define GHOST_RETIRING 3
-struct kclf_ghost_leaf { u64 pa, value; u64 *pte; };
+/* value already contains the physical address (the backend rejects >48-bit
+ * PA/LPA2). pte is also the atomic live/suspended marker; it is rewalked before
+ * dereferencing because an MM operation can replace the page-table storage. */
+struct kclf_ghost_leaf { u64 value; u64 *pte; };
 struct kclf_ghost_chunk {
     u64 vaddr, kva;
-    struct kclf_ghost_leaf *leaf;
     u32 npages, installed;
 };
 struct kclf_ghost {
@@ -66,13 +68,12 @@ struct kclf_ghost {
     struct mm_struct *mm;
     struct kclf_ghost_chunk *chunk;
     u32 nchunk, cap, busy, state;
-    int dead, unmapped, registered, detached;
+    int dead, unmapped, detached;
     /* One-shot pass-through for ghost_free_before(): the mremap admission
      * after-hook releases its own empty destination table through the same
      * free_pgd_range() entry.  The mmap write lock excludes any other release
      * of this mm while the token is set. */
-    u64 pass_start, pass_end;
-    int pass;
+    u64 pass_start, pass_end; /* pass_end == 0: no token */
     void *tlb;
     u64 notifier[32]; /* BTF-checked size and ops offset, including vendor ABI */
     struct kclf_ghost_span spans[KCLF_GHOST_SPANS];
@@ -85,6 +86,13 @@ int kclf_ghost_ok;
 static int ghost_broken, ghost_shift, ghost_cb_old, ghost_verified;
 static u64 ghost_pgd, ghost_pa_mask;
 static inline u64 ghost_page(void) { return (u64)kclf_page_size; }
+/* One allocation owns both the zeroed payload and its leaf records. Only the
+ * first npages are ever installed in userspace; the metadata tail stays in the
+ * kernel alias. Derive its address rather than retaining a second owner. */
+static struct kclf_ghost_leaf *ghost_leaves(const struct kclf_ghost_chunk *c)
+{
+    return (void *)(c->kva + (u64)c->npages * ghost_page());
+}
 static void ghost_irq_restore(unsigned long flags)
 {
 #ifndef KCLF_GHOST_HOST
@@ -202,7 +210,7 @@ static int ghost_clear_cb(u64 *pte, unsigned long addr, void *data)
     struct kclf_ghost_leaf *leaf;
     u64 index = (addr - c->vaddr) / ghost_page(), expected;
     if (addr < c->vaddr || index >= c->installed) return -EFAULT;
-    leaf = &c->leaf[index];
+    leaf = &ghost_leaves(c)[index];
     if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE)) return 0;
     expected = leaf->value;
     if (!__atomic_compare_exchange_n(pte, &expected, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -249,7 +257,6 @@ static void ghost_drop_chunks(struct kclf_ghost *g, u32 first)
             kclf_ks.vfree((void *)c->kva);
             __atomic_sub_fetch(&ghost_bytes, c->npages * ghost_page(), __ATOMIC_RELEASE);
         }
-        if (c->leaf) kclf_ks.vfree(c->leaf);
         memset(c, 0, sizeof(*c));
     }
 }
@@ -293,15 +300,31 @@ static u64 ghost_pte_value(u64 attr, u64 pa, u32 prot)
     if (!prot) v = (v & ~PTE_VALID) | PTE_PROT_NONE;
     return v;
 }
-static u64 ghost_alias_desc(u64 kva)
+/* The caller owns the vmalloc allocation, keeping its alias tables alive.
+ * Walk once per leaf table and read only within that table. KP's walker can
+ * also return a block descriptor: reject it before any PTE pointer arithmetic.
+ * Neither physical contiguity nor uniform attributes across pages is assumed. */
+static int ghost_alias_leaves(u64 kva, u32 npages, u32 prot, struct kclf_ghost_leaf *leaves)
 {
-    u64 *p = pgtable_entry(ghost_pgd, kva);
-    u64 desc = p ? __atomic_load_n(p, __ATOMIC_RELAXED) : 0;
-    return (desc & PTE_TYPE_MASK) == PTE_TYPE_PAGE ? desc : 0;
-}
-u64 kclf_ghost_near(struct mm_struct *mm)
-{
-    return mm && kclf_mm_mmap_base_off >= 0 ? *(u64 *)((char *)mm + kclf_mm_mmap_base_off) : 0;
+    u64 page = ghost_page(), entries = page / sizeof(u64);
+    u32 done = 0;
+    while (done < npages) {
+        u64 va = kva + (u64)done * page, *pte = pgtable_entry(ghost_pgd, va);
+        u64 desc = pte ? __atomic_load_n(pte, __ATOMIC_RELAXED) : 0;
+        u32 batch = (u32)(entries - ((va >> ghost_shift) & (entries - 1))), j;
+        if ((desc & PTE_TYPE_MASK) != PTE_TYPE_PAGE) return -EOPNOTSUPP;
+        if (batch > npages - done) batch = npages - done;
+        for (j = 0; j < batch; j++) {
+            u64 pa;
+            if (j) desc = __atomic_load_n(pte + j, __ATOMIC_RELAXED);
+            if ((desc & PTE_TYPE_MASK) != PTE_TYPE_PAGE || !ghost_normal_attr(desc)) return -EOPNOTSUPP;
+            pa = desc & ghost_pa_mask;
+            if (!pa) return -EFAULT;
+            leaves[done + j].value = ghost_pte_value(desc, pa, prot);
+        }
+        done += batch;
+    }
+    return 0;
 }
 /* Address selection is randomized inside the same region the fixed first-fit
  * used: [mmap_base, TASK_SIZE).  In the top-down layout every Android 64-bit
@@ -379,7 +402,7 @@ static u64 ghost_fit_from(struct mm_struct *mm, u64 from, u64 npages, int guard,
 }
 static u64 ghost_reserved_slot(struct mm_struct *mm, u64 npages)
 {
-    u64 page = ghost_page(), base = kclf_ghost_near(mm);
+    u64 page = ghost_page(), base = *(u64 *)((char *)mm + kclf_mm_mmap_base_off);
     u64 limit = kclf_user_limit, positions, origin, slot = 0;
     u64 scanned = 0;
     int tries;
@@ -398,13 +421,12 @@ static u64 ghost_reserved_slot(struct mm_struct *mm, u64 npages)
     if (!slot) slot = ghost_fit_from(mm, base, npages, 0, KCLF_GHOST_SCAN_STEPS, &scanned);
     return slot;
 }
-long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_ghost **out)
+long kclf_ghost_reserve(struct mm_struct *mm, u64 npages, struct kclf_ghost **out)
 {
     unsigned long irq;
     struct kclf_ghost *g = 0;
     u64 base;
-    int i, rc;
-    (void)near;
+    int i, rc, registered = 0;
     if (!out) return -EINVAL;
     *out = 0;
     if (!kclf_ghost_available()) return -EOPNOTSUPP;
@@ -429,7 +451,7 @@ long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_
     *(void **)((char *)g->notifier + ghost_notifier_ops_off) = ghost_notifier_ops;
     rc = ghost_notifier_register(g->notifier, mm);
     if (rc) goto fail;
-    g->registered = 1;
+    registered = 1;
     if (!kclf_mmap_write_lock(mm)) { rc = -EAGAIN; goto fail; }
     base = ghost_reserved_slot(mm, npages);
     if (!base) rc = -ENOSPC;
@@ -444,7 +466,7 @@ long kclf_ghost_reserve(struct mm_struct *mm, u64 near, u64 npages, struct kclf_
     kclf_mmap_write_unlock(mm);
     if (!rc) { *out = g; kclf_ks.mmput_async(mm); return 0; }
 fail:
-    if (g->registered) ghost_notifier_unregister(g->notifier, mm);
+    if (registered) ghost_notifier_unregister(g->notifier, mm);
     if (g->tlb) kclf_ks.vfree(g->tlb);
     g->tlb = 0;
     __atomic_sub_fetch(&ghost_count, 1, __ATOMIC_RELEASE);
@@ -462,7 +484,9 @@ static int ghost_grow(struct kclf_ghost *g, u32 need)
     if (cap > KCLF_GHOST_MAX_CHUNKS) cap = KCLF_GHOST_MAX_CHUNKS;
     p = kclf_ks.vmalloc((unsigned long)cap * sizeof(*p));
     if (!p) return -ENOMEM;
-    memset(p, 0, (unsigned long)cap * sizeof(*p));
+    /* Only [0,nchunk) is published. Each appended descriptor is initialized
+     * before nchunk grows, so neither the copied prefix nor spare capacity
+     * needs clearing. */
     if (g->nchunk) memcpy(p, g->chunk, (unsigned long)g->nchunk * sizeof(*p));
     if (g->chunk) kclf_ks.vfree(g->chunk);
     g->chunk = p;
@@ -475,17 +499,18 @@ static int ghost_install_cb(u64 *ptep, unsigned long addr, void *data)
     struct kclf_ghost_leaf *l;
     u64 expected = 0;
     if (c->installed >= c->npages || addr != c->vaddr + c->installed * ghost_page()) return -EFAULT;
-    l = &c->leaf[c->installed];
+    l = &ghost_leaves(c)[c->installed];
     if (!__atomic_compare_exchange_n(ptep, &expected, l->value, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
         return -EEXIST;
     __atomic_store_n(&l->pte, ptep, __ATOMIC_RELEASE);
     c->installed++;
     return 0;
 }
-static void ghost_sort(struct kclf_ghost *g)
+static void ghost_sort(struct kclf_ghost *g, u32 first)
 {
     u32 i;
-    for (i = 1; i < g->nchunk; i++) {
+    /* The prefix is already sorted; only the appended install can be new. */
+    for (i = first ? first : 1; i < g->nchunk; i++) {
         struct kclf_ghost_chunk c = g->chunk[i];
         u32 j = i;
         while (j && g->chunk[j - 1].vaddr > c.vaddr) { g->chunk[j] = g->chunk[j - 1]; j--; }
@@ -516,31 +541,24 @@ long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
     if (rc) goto out;
     /* Allocate backing and leaf metadata BEFORE taking the mmap write lock. */
     while (done < npages) {
-        struct kclf_ghost_chunk *c = &g->chunk[g->nchunk++];
-        u64 left = npages - done, j, attr;
+        struct kclf_ghost_chunk *c = &g->chunk[g->nchunk];
+        struct kclf_ghost_leaf *leaves;
+        u64 left = npages - done;
+        memset(c, 0, sizeof(*c));
         c->npages = (u32)(left > KCLF_GHOST_CHUNK_BYTES / page ? KCLF_GHOST_CHUNK_BYTES / page : left);
         c->vaddr = start + done * page;
+        g->nchunk++;
         rc = ghost_charge(c->npages * page);
         if (rc) goto rollback;
-        c->kva = (u64)kclf_ks.vzalloc(c->npages * page);
+        c->kva = (u64)kclf_ks.vzalloc(c->npages * (page + sizeof(*leaves)));
         if (!c->kva) {
             __atomic_sub_fetch(&ghost_bytes, c->npages * page, __ATOMIC_RELEASE);
             rc = -ENOMEM;
             goto rollback;
         }
-        c->leaf = kclf_ks.vmalloc((unsigned long)c->npages * sizeof(*c->leaf));
-        if (!c->kva || !c->leaf) { rc = -ENOMEM; goto rollback; }
-        memset(c->leaf, 0, (unsigned long)c->npages * sizeof(*c->leaf));
-        attr = ghost_alias_desc(c->kva);
-        if (!attr || !ghost_normal_attr(attr)) { rc = -EOPNOTSUPP; goto rollback; }
-        for (j = 0; j < c->npages; j++) {
-            u64 pa = ghost_vmalloc_to_pfn((void *)(c->kva + j * page)) << ghost_shift;
-            if (!pa || (pa & ~ghost_pa_mask) || (!j && pa != (attr & ghost_pa_mask))) {
-                rc = -EFAULT; goto rollback;
-            }
-            c->leaf[j].pa = pa;
-            c->leaf[j].value = ghost_pte_value(attr, pa, prot);
-        }
+        leaves = ghost_leaves(c);
+        rc = ghost_alias_leaves(c->kva, c->npages, prot, leaves);
+        if (rc) goto rollback;
         done += c->npages;
     }
     if (!kclf_mmap_write_lock(g->mm)) { rc = -EAGAIN; goto rollback; }
@@ -577,15 +595,18 @@ long kclf_ghost_install(struct kclf_ghost *g, u64 off, u64 npages, u32 prot)
     }
     kclf_mmap_write_unlock(g->mm);
     locked = 0;
-    ghost_sort(g);
+    ghost_sort(g, first);
     goto out;
 rollback:
     if (locked) {
         int clear_rc = ghost_clear_chunks(g, first);
         if (clear_rc) {
             rc = clear_rc; /* retain backing on ownership anomaly */
+            /* The failed install has no published span, but some of its PTEs
+             * may still exist. Retain the whole reservation until release. */
+            g->span_overflow = 1;
             kclf_mmap_write_unlock(g->mm);
-            ghost_sort(g);
+            ghost_sort(g, first);
             goto out;
         }
         kclf_mmap_write_unlock(g->mm);
@@ -635,7 +656,7 @@ static int ghost_live_range(struct kclf_ghost *g, u64 addr, u64 len)
         first = (cursor - c->vaddr) / ghost_page();
         last = (stop - 1 - c->vaddr) / ghost_page();
         for (j = first; j <= last; j++)
-            if (!__atomic_load_n(&c->leaf[j].pte, __ATOMIC_ACQUIRE)) return 0;
+            if (!__atomic_load_n(&ghost_leaves(c)[j].pte, __ATOMIC_ACQUIRE)) return 0;
         cursor = stop;
     }
     return 1;
@@ -730,7 +751,7 @@ static int ghost_protect_check(u64 *pte, unsigned long addr, void *data)
     struct kclf_ghost_leaf *leaf;
     u64 index = (addr - c->vaddr) / ghost_page();
     if (addr < c->vaddr || index >= c->installed) return -EFAULT;
-    leaf = &c->leaf[index];
+    leaf = &ghost_leaves(c)[index];
     if (!__atomic_load_n(&leaf->pte, __ATOMIC_ACQUIRE) ||
         __atomic_load_n(pte, __ATOMIC_ACQUIRE) != leaf->value) return -ESTALE;
     __atomic_store_n(&leaf->pte, pte, __ATOMIC_RELEASE); /* valid until mmap_lock drops */
@@ -762,9 +783,9 @@ static long ghost_protect_pinned(struct kclf_ghost *g, u64 off, u64 npages, u32 
             u64 stop = c->vaddr + c->npages * page;
             if (stop > end) stop = end;
             for (; va < stop; va += page) {
-                struct kclf_ghost_leaf *l = &c->leaf[(va - c->vaddr) / page];
+                struct kclf_ghost_leaf *l = &ghost_leaves(c)[(va - c->vaddr) / page];
                 u64 *ptep = __atomic_load_n(&l->pte, __ATOMIC_ACQUIRE);
-                l->value = ghost_pte_value(l->value, l->pa, prot);
+                l->value = ghost_pte_value(l->value, l->value & ghost_pa_mask, prot);
                 if (ptep) __atomic_store_n(ptep, l->value, __ATOMIC_RELEASE);
             }
         }
@@ -815,8 +836,8 @@ long kclf_ghost_release(struct kclf_ghost *g)
         if (rc) goto retry;
     }
     /* Synchronize exit callback before freeing backing or dropping mm_count. */
-    if (g->registered) ghost_notifier_unregister(g->notifier, mm);
-    g->registered = 0;
+    /* Every published reservation owns exactly one notifier registration. */
+    ghost_notifier_unregister(g->notifier, mm);
     ghost_drop_chunks(g, 0);
     if (g->chunk) kclf_ks.vfree(g->chunk);
     if (g->tlb) kclf_ks.vfree(g->tlb);

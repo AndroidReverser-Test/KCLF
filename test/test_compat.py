@@ -36,7 +36,7 @@ static unsigned int kver;
 static int kclf_mm_off = -1, gets, puts_count;
 static unsigned char *btf;
 static size_t btf_len;
-static int cancel_symbol;
+static int cancel_symbol, missing_btf_boundary, lock_calls, wrapper_calls;
 static struct callback_head *fake_cancel(struct task_struct *p, void (*fn)(struct callback_head *))
 { (void)p; (void)fn; return &work; }
 static struct mm_struct *fake_get(struct task_struct *p) {
@@ -44,8 +44,8 @@ static struct mm_struct *fake_get(struct task_struct *p) {
     return kclf_io_worker == current ? NULL : &target_mm;
 }
 static void fake_put(struct mm_struct *mm) { assert(mm == &target_mm); puts_count++; }
-static void fake_lock(void *p) { (void)p; }
-static void fake_mmap_lock(struct mm_struct *p) { (void)p; }
+static void fake_lock(void *p) { (void)p; lock_calls++; }
+static void fake_mmap_lock(struct mm_struct *p) { assert(p == &target_mm); wrapper_calls++; }
 typedef struct vm_area_struct *(*mock_find_vma_t)(struct mm_struct *, unsigned long);
 typedef struct vm_area_struct *(*mock_find_vma_prev_t)(struct mm_struct *, unsigned long,
                                                        struct vm_area_struct **);
@@ -69,12 +69,33 @@ static struct {
 static unsigned long kclf_lookup(const char *name) {
     if (!strcmp(name, "task_work_cancel")) return cancel_symbol ? (unsigned long)fake_cancel : 0;
     if (!btf) return 0;
-    if (!strcmp(name, "__start_BTF")) return (unsigned long)btf;
-    if (!strcmp(name, "__stop_BTF")) return (unsigned long)(btf + btf_len);
+    if (!strcmp(name, "__start_BTF")) return missing_btf_boundary == 1 ? 0 : (unsigned long)btf;
+    if (!strcmp(name, "__stop_BTF")) return missing_btf_boundary == 2 ? 0 : (unsigned long)(btf + btf_len);
     return 0;
 }
 '''
 MAIN = r'''
+static size_t regs_fixture(struct btf_fixture *f, int bad) {
+    struct kclf_btf_header h = { .magic=0xeb9f, .version=1, .hdr_len=24 };
+    unsigned e[18], word, small, array;
+    const char *names[] = {"regs", "sp", "pc", "pstate", "orig_x0", "syscallno"};
+    const unsigned offsets[] = {0, 248, 256, 264, 272, 280};
+    memset(f, 0, sizeof(*f)); f->used = sizeof(h); f->string_used = 1;
+    e[0] = 64; word = bf_type(f, "u64", 1, 8, 0, e, 1);
+    e[0] = 32; small = bf_type(f, "u32", 1, 4, 0, e, 1);
+    e[0] = word; e[1] = small; e[2] = bad == 1 ? 30 : 31;
+    array = bf_type(f, "", 3, 0, 0, e, 3);
+    for (unsigned i = 0; i < 6; i++) {
+        e[i * 3] = bf_string(f, names[i]);
+        e[i * 3 + 1] = i == 0 ? array : i == 5 || bad == (int)i + 1 ? small : word;
+        e[i * 3 + 2] = offsets[i] * 8;
+    }
+    if (bad == 6) e[16] = 0; /* void syscall number at an otherwise correct offset */
+    bf_type(f, "pt_regs", 4, 336, 6, e, 18);
+    h.type_len = f->used - sizeof(h); h.str_off = h.type_len; h.str_len = f->string_used;
+    memcpy(f->bytes, &h, sizeof(h)); memcpy(f->bytes + f->used, f->strings, f->string_used);
+    return f->used + f->string_used;
+}
 static size_t vma_fixture(struct btf_fixture *f) {
     struct kclf_btf_header h = { .magic=0xeb9f, .version=1, .hdr_len=24 };
     unsigned int e[6], word, lock;
@@ -172,6 +193,7 @@ int main(int argc, char **argv) {
         assert(!strcmp(kclf_gup_abi, "version"));
         assert(kclf_tmp_backing == (kver < VERSION(6,17,0)));
         assert(!kclf_btf_ok && !kclf_vma_direct && !kclf_regs_size && kclf_mm_off == -1);
+        assert(kclf_ghost_old_callback_abi() == -1); /* no version-only guess */
         assert(kclf_wake_supported == (kver >= VERSION(5,8,0)));
         assert(kclf_trace_mask & (1ULL << (kver >= VERSION(6,16,0) ? 5 : 4)));
         assert(!(kclf_trace_mask & (1ULL << (kver >= VERSION(6,16,0) ? 4 : 3))));
@@ -199,6 +221,14 @@ int main(int argc, char **argv) {
     }
     btf = NULL;
     puts("GUP: 6.2/6.3 boundary, BTF enum/enum64 overrides, partial/invalid/conflicting evidence: PASS");
+    for (int bad = 0; bad <= 6; bad++) {
+        btf_len = regs_fixture(&gup, bad); btf = gup.bytes;
+        reset(VERSION(5,15,0));
+        assert(kclf_compat_init() == (bad ? -EOPNOTSUPP : 0));
+        if (!bad) assert(kclf_regs_size == 336);
+    }
+    btf = NULL;
+    puts("pt_regs: offsets alone cannot authorize undersized arrays/scalars or void members: PASS");
     reset(VERSION(6,1,0)); kclf_ks.kernel_write = NULL;
     assert(!kclf_compat_init() && !kclf_tmp_backing);
     reset(VERSION(5,4,0)); kclf_ks.shmem_file_setup = NULL;
@@ -253,14 +283,42 @@ int main(int argc, char **argv) {
     }
     puts("BTF wins over version labels; bool/enum backports and both cancel ABIs: PASS");
     btf_len = vma_fixture(&fixture); btf = fixture.bytes;
+    for (missing_btf_boundary = 1; missing_btf_boundary <= 2; missing_btf_boundary++) {
+        reset(VERSION(5,15,0));
+        assert(kclf_compat_init() == -EOPNOTSUPP);
+    }
+    missing_btf_boundary = 0;
     reset(VERSION(5,15,74));
     assert(!kclf_compat_init() && kclf_vma_direct);
+    lock_calls = 0;
+    assert(kclf_mmap_write_lock(&target_mm) == 1 && lock_calls == 1);
+    kclf_mmap_write_unlock(&target_mm);
+    assert(lock_calls == 2);
+    kclf_ks.up_write = NULL;
+    assert(!kclf_mmap_write_lock(&target_mm) && lock_calls == 2);
+    kclf_ks.up_write = fake_lock; kclf_ks.down_write = NULL;
+    assert(!kclf_mmap_write_lock(&target_mm) && lock_calls == 2);
+    kclf_ks.down_write = fake_lock;
     kclf_ks.find_vma = NULL;
     assert(!kclf_compat_init() && !kclf_vma_direct);
     kclf_ks.find_vma_prev = MOCK_FIND_VMA_PREV;
     assert(!kclf_compat_init() && kclf_vma_direct);
     kclf_ks.up_read = NULL;
     assert(!kclf_compat_init() && !kclf_vma_direct);
+    for (int missing = 0; missing < 3; missing++) {
+        kclf_ks.down_read = missing == 0 ? fake_lock : NULL;
+        kclf_ks.up_read = missing == 1 ? fake_lock : NULL;
+        kclf_ks.mmap_read_lock = kclf_ks.mmap_read_unlock = fake_mmap_lock;
+        assert(!kclf_compat_init() && kclf_vma_direct && kclf_mmap_lock_off >= 0);
+        lock_calls = wrapper_calls = 0;
+        kclf_mmap_read_lock(&target_mm); kclf_mmap_read_unlock(&target_mm);
+        assert(!lock_calls && wrapper_calls == 2);
+        kclf_ks.mmap_read_unlock = NULL;
+        assert(!kclf_compat_init() && !kclf_vma_direct);
+        kclf_ks.mmap_read_unlock = fake_mmap_lock; kclf_ks.mmap_read_lock = NULL;
+        assert(!kclf_compat_init() && !kclf_vma_direct);
+    }
+    puts("BTF + missing rwsem entry point: use complete mmap wrapper pair, never mix locks: PASS");
     btf = NULL;
     reset(VERSION(5,15,74));
     kclf_ks.find_vma = NULL; kclf_ks.find_vma_prev = MOCK_FIND_VMA_PREV;

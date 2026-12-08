@@ -2,10 +2,11 @@
 #ifndef KCLF_MAPS_H
 #define KCLF_MAPS_H
 
-/* The maps line buffer is bounded; a longer line is consumed but its pathname
- * suffix is truncated. Namespace selection only needs the stable prefix. */
+/* Consume long lines without interpreting a pathname prefix as a real file.
+ * Bound even a corrupt/non-terminating procfs stream. */
 #define KCLF_MAPS_LINE 512
 #define KCLF_MAPS_PATH 256
+#define KCLF_MAPS_LINE_MAX 65536
 
 /* Portable parser for the address prefix of /proc/thread-self/maps.
  * Caller supplies uint64_t and a NUL-terminated prefix. */
@@ -84,7 +85,7 @@ static int kclf_maps_offset(const char *line, uint64_t *offset)
 /* Extract the optional pathname from a maps line:
  *   start-end perms offset dev inode [pathname]
  * Anonymous mappings have no pathname. The result is always NUL-terminated and
- * empty when the pathname is absent or does not start at '/'. */
+ * empty when the pathname is absent, truncated or does not start at '/'. */
 static int kclf_maps_path(const char *line, char *out, unsigned int capacity)
 {
     unsigned int field, i;
@@ -98,6 +99,7 @@ static int kclf_maps_path(const char *line, char *out, unsigned int capacity)
     if (*line != '/') return 0;
     for (i = 0; i + 1 < capacity && line[i]; i++) out[i] = line[i];
     out[i] = 0;
+    if (line[i]) out[0] = 0;
     return 0;
 }
 #endif

@@ -1,0 +1,5 @@
+*.jks
+*.idsig
+*.plist
+/classes/
+/dex/

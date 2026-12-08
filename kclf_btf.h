@@ -117,7 +117,31 @@ static const struct kclf_btf_type *kclf_btf_find(const struct kclf_btf *b, const
     return 0;
 }
 
-static int kclf_btf_offset(const struct kclf_btf *b, const struct kclf_btf_type *t, const char *member, int depth)
+/* A member's containing struct may be much wider than the member itself.
+ * Check the referenced type before authorizing an access. Pointer size is
+ * the target arm64 ABI, never sizeof(void *) of a host-side test runner. */
+static uint64_t kclf_btf_type_size(const struct kclf_btf *b, uint32_t id, int depth)
+{
+    const struct kclf_btf_type *t;
+    unsigned int kind;
+    if (!id || depth <= 0 || !(t = kclf_btf_find(b, 0, id))) return 0;
+    kind = (t->info >> 24) & 31;
+    if (kind == 8 || kind == 9 || kind == 10 || kind == 11 || kind == 18)
+        return kclf_btf_type_size(b, t->size, depth - 1);
+    if (kind == 2) return 8;
+    if (kind == 1 || kind == 4 || kind == 5 || kind == 6 || kind == 16 || kind == 19)
+        return t->size;
+    if (kind == 3) {
+        const uint32_t *array = (const void *)(t + 1);
+        uint64_t element = kclf_btf_type_size(b, array[0], depth - 1);
+        if (!array[2] || element > 0xffffffffU / array[2]) return 0;
+        return element * array[2];
+    }
+    return 0;
+}
+
+static int kclf_btf_offset(const struct kclf_btf *b, const struct kclf_btf_type *t,
+                           const char *member, uint32_t width, int depth)
 {
     unsigned int kind, i, n;
     const struct kclf_btf_member *m;
@@ -125,7 +149,7 @@ static int kclf_btf_offset(const struct kclf_btf *b, const struct kclf_btf_type 
     if (!t || depth <= 0) return -1;
     kind = (t->info >> 24) & 31;
     if (kind == 8 || kind == 9 || kind == 10 || kind == 11 || kind == 18)
-        return kclf_btf_offset(b, kclf_btf_find(b, 0, t->size), member, depth - 1);
+        return kclf_btf_offset(b, kclf_btf_find(b, 0, t->size), member, width, depth - 1);
     if (kind != 4 && kind != 5) return -1;
     m = (const void *)(t + 1);
     n = t->info & 0xffff;
@@ -133,26 +157,30 @@ static int kclf_btf_offset(const struct kclf_btf *b, const struct kclf_btf_type 
         uint32_t bitoff = (t->info >> 31) ? (m[i].offset & 0xffffff) : m[i].offset;
         int sub;
         if ((bitoff & 7) || ((t->info >> 31) && (m[i].offset >> 24))) continue;
-        if (bitoff / 8 >= t->size) continue;
-        if (m[i].name && !strcmp(kclf_btf_name(b, m[i].name), member)) return bitoff / 8;
+        if (bitoff / 8 >= t->size || width > t->size - bitoff / 8) continue;
+        if (m[i].name && !strcmp(kclf_btf_name(b, m[i].name), member)) {
+            if (width && kclf_btf_type_size(b, m[i].type, 16) < width) return -1;
+            return bitoff / 8;
+        }
         if (m[i].name) continue;
-        sub = kclf_btf_offset(b, kclf_btf_find(b, 0, m[i].type), member, depth - 1);
-        if (sub >= 0 && (uint32_t)sub < t->size - bitoff / 8) return bitoff / 8 + sub;
+        sub = kclf_btf_offset(b, kclf_btf_find(b, 0, m[i].type), member, width, depth - 1);
+        if (sub >= 0 && (uint32_t)sub < t->size - bitoff / 8 &&
+            width <= t->size - bitoff / 8 - (uint32_t)sub) return bitoff / 8 + sub;
     }
     return -1;
 }
 
-static int kclf_btf_member_offset(const struct kclf_btf *b, const char *type, const char *member)
+static inline int kclf_btf_member_offset(const struct kclf_btf *b, const char *type, const char *member)
 {
-    return kclf_btf_offset(b, kclf_btf_find(b, type, 0), member, 8);
+    return kclf_btf_offset(b, kclf_btf_find(b, type, 0), member, 0, 8);
 }
 
-/* Validate the whole accessed field, not only its first byte. */
+/* Validate the field width and every enclosing anonymous aggregate. */
 static int kclf_btf_member_range(const struct kclf_btf *b, const char *type, const char *member, uint32_t width,
                                  uint32_t alignment)
 {
     const struct kclf_btf_type *t = kclf_btf_find(b, type, 0);
-    int off = kclf_btf_member_offset(b, type, member);
+    int off = kclf_btf_offset(b, t, member, width, 8);
 
     if (!t || off < 0 || !width || !alignment || (alignment & (alignment - 1)) || ((uint32_t)off & (alignment - 1)) ||
         (uint32_t)off > t->size || width > t->size - (uint32_t)off)
@@ -300,11 +328,11 @@ static inline int kclf_btf_file_abi(const struct kclf_btf *b)
 }
 
 /* apply_to_page_range() installs page-table entries through a pte_fn_t
- * callback.  Upstream 5.8 dropped that callback's pgtable token argument, so the
- * same symbol has two incompatible ABIs. Validate scalar widths and pointer
+ * callback. The pgtable token was removed during 5.x (already absent in 5.4),
+ * so the same symbol has two incompatible ABIs. Validate scalar widths and pointer
  * positions too; pte_t itself is an anonymous eight-byte struct in BTF.
- *   -2: no prototype and no function, 0: three-argument callback (>= 5.8),
- *   1: four-argument callback (< 5.8), -1: unknown/incompatible. */
+ *   -2: no prototype and no function, 0: three-argument callback,
+ *   1: four-argument callback, -1: unknown/incompatible. */
 static inline int kclf_btf_apply_pt_abi(const struct kclf_btf *b)
 {
     const struct kclf_btf_type *p = kclf_btf_func_proto(b, "apply_to_page_range"), *cb, *ret;

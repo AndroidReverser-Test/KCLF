@@ -6,12 +6,13 @@ import tempfile
 
 MODULE = Path(__file__).resolve().parents[1]
 execution = (MODULE / "kclf_exec.c").read_text()
-iterator = execution[execution.index("struct kclf_vma\n"):execution.index("int kclf_walk_vmas(")]
+iterator = execution[execution.index("struct kclf_vma\n"):execution.index("static long kclf_resolve(")]
 PRELUDE = r'''
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "kclf_maps.h"
 typedef uint64_t u64;
@@ -37,9 +38,26 @@ static int kclf_vma_direct, kclf_vma_start_off, kclf_vma_end_off = 8;
 static int kclf_vma_file_off = -1, kclf_vma_pgoff_off = -1, kclf_vma_flags_off = -1;
 static int kclf_file_path_off = -1;
 static int kclf_page_size = 4096;
-static int locks, opened, closed, io_error, open_error, copy_error, prev_calls;
+static int locks, opened, closed, io_error, open_error, copy_error, prev_calls, read_fault;
+static int generated = -1;
+static unsigned allocations, fail_at;
+static size_t live_bytes, peak_bytes;
+static void *fake_alloc(unsigned long size) {
+    assert(!locks);
+    if (++allocations == fail_at) return NULL;
+    size_t *p = malloc(sizeof(*p) + size);
+    assert(p); *p = size; live_bytes += size;
+    if (live_bytes > peak_bytes) peak_bytes = live_bytes;
+    memset(p + 1, 0xa5, size);
+    return p + 1;
+}
+static void fake_free(const void *p) {
+    assert(p && !locks);
+    size_t *base = (size_t *)p - 1;
+    assert(live_bytes >= *base); live_bytes -= *base; free(base);
+}
 static size_t chunk = 512;
-static char text[8192], scratch[512];
+static char text[KCLF_MAPS_LINE_MAX + 1024], scratch[512];
 static int kclf_is_err(const void *p) { return (uintptr_t)p >= (uintptr_t)-4095; }
 static struct file *fake_open(const char *path, int flags, unsigned short mode) {
     assert(!strcmp(path, kclf_io_worker == current ? "/proc/42/maps" : "/proc/thread-self/maps"));
@@ -52,11 +70,15 @@ static void fake_close(struct file *f) { assert(f == &file); closed++; }
 static long fake_read(struct file *f, char *to, unsigned long count, loff_t *pos) {
     assert(!locks && f == &file && to == scratch && count <= sizeof(scratch));
     if (io_error) return io_error;
+    if (read_fault == 4) return (long)count + 1;
+    if (read_fault == 5) { ++*pos; return 0; }
+    if (read_fault == 6) { *pos = INT64_MAX; return 8; }
     size_t n = strlen(text) - (size_t)*pos;
     if (n > count) n = count;
     if (n > chunk) n = chunk;
     memcpy(to, text + *pos, n);
-    *pos += n;
+    if (read_fault == 2) --*pos;
+    else if (read_fault != 1) *pos += (loff_t)n + (read_fault == 3);
     return (long)n;
 }
 static int kclf_urds(u64 addr, void *buf, int len) {
@@ -69,6 +91,13 @@ static void kclf_mmap_read_lock(struct mm_struct *m) { assert(m == &mm); locks++
 static void kclf_mmap_read_unlock(struct mm_struct *m) { assert(m == &mm && locks == 1); locks--; }
 static struct vm_area_struct *fake_find(struct mm_struct *m, unsigned long addr) {
     assert(m == &mm && locks == 1);
+    if (generated >= 0) {
+        static struct vm_area_struct v;
+        unsigned i = (unsigned)(addr / 0x2000);
+        if (i >= (unsigned)generated) return NULL;
+        v = (struct vm_area_struct){(2ULL * i + 1) * 4096, (2ULL * i + 2) * 4096, 0, 0, 5};
+        return &v;
+    }
     for (unsigned int i = 0; i < 3; i++) if (vmas[i].end > addr) return &vmas[i];
     return NULL;
 }
@@ -93,9 +122,18 @@ static struct {
     struct vm_area_struct *(*find_vma)(struct mm_struct *, unsigned long);
     struct vm_area_struct *(*find_vma_prev)(struct mm_struct *, unsigned long, struct vm_area_struct **);
     char *(*d_path)(const void *, char *, int);
-} kclf_ks = {fake_open, fake_read, fake_close, fake_find, fake_find_prev, fake_d_path};
+    void *(*vmalloc)(unsigned long);
+    void (*vfree)(const void *);
+} kclf_ks = {fake_open, fake_read, fake_close, fake_find, fake_find_prev, fake_d_path, fake_alloc, fake_free};
 '''
 MAIN = r'''
+static unsigned visits, stop_at;
+static int visit_result;
+static int visit_range(u64 start, const char *path, u64 offset, void *ctx) {
+    assert(ctx == &visits && start && path && !offset);
+    visits++;
+    return visits == stop_at ? visit_result : 0;
+}
 int main(void) {
     struct kclf_vma_iter it;
     struct kclf_vma v;
@@ -137,12 +175,18 @@ int main(void) {
         assert(kclf_vma_at(&mm, 0x7000, &v, (uintptr_t)scratch) == -ENOENT);
     }
     puts("actual proc iterator: short reads, split lines, long paths, EOF, holes: PASS");
-    struct kclf_vm_range ranges[3];
-    assert(kclf_snapshot_vmas((uintptr_t)scratch, ranges, 3) == 3);
+    for (read_fault = 1; read_fault <= 6; read_fault++) {
+        assert(kclf_vma_at(&mm, 0, &v, (uintptr_t)scratch) == -EIO);
+        assert(opened == closed);
+    }
+    read_fault = 0;
+    struct kclf_vm_range *ranges = NULL;
+    assert(kclf_snapshot_vmas((uintptr_t)scratch, &ranges, 3) == 3);
     assert(ranges[0].prot == 5 && ranges[1].prot == 3 && ranges[2].prot == 0);
-    assert(kclf_snapshot_vmas((uintptr_t)scratch, ranges, 2) == -E2BIG);
+    fake_free(ranges); ranges = NULL;
+    assert(kclf_snapshot_vmas((uintptr_t)scratch, &ranges, 2) == -E2BIG && !ranges && !live_bytes);
     io_error = -EIO;
-    assert(kclf_snapshot_vmas((uintptr_t)scratch, ranges, 3) == -EIO);
+    assert(kclf_snapshot_vmas((uintptr_t)scratch, &ranges, 3) == -EIO && !ranges && !live_bytes);
     assert(kclf_vma_at(&mm, 0, &v, (uintptr_t)scratch) == -EIO);
     io_error = 0; copy_error = -EFAULT;
     assert(kclf_vma_at(&mm, 0, &v, (uintptr_t)scratch) == -EFAULT);
@@ -155,6 +199,20 @@ int main(void) {
     assert(kclf_vma_at(&mm, 0, &v, (uintptr_t)scratch) == -ENOENT);
     assert(opened == closed);
     puts("maps errors remain errors, never mistaken for successful reclamation: PASS");
+    const unsigned path_lengths[] = {KCLF_MAPS_PATH - 1, KCLF_MAPS_PATH, KCLF_MAPS_LINE + 1};
+    for (unsigned j = 0; j < sizeof(path_lengths) / sizeof(path_lengths[0]); j++) {
+        strcpy(text, "1000-2000 r--p 0 00:00 0 "); n = strlen(text);
+        memset(text + n, 'x', path_lengths[j]); text[n] = '/';
+        strcpy(text + n + path_lengths[j], "\n3000-4000 r--p 0 00:00 0 /next\n");
+        assert(!kclf_vma_iter_open(&it, &mm, (uintptr_t)scratch, 0));
+        assert(kclf_vma_next(&it, &v) == 1);
+        assert(strlen(v.path) == (j ? 0 : path_lengths[j]));
+        assert(kclf_vma_next(&it, &v) == 1 && !strcmp(v.path, "/next"));
+        kclf_vma_iter_close(&it);
+    }
+    memset(text, 'x', KCLF_MAPS_LINE_MAX + 1); text[KCLF_MAPS_LINE_MAX + 1] = 0;
+    assert(kclf_vma_at(&mm, 0, &v, (uintptr_t)scratch) == -E2BIG && opened == closed);
+    puts("maps progress/position faults, complete path identity, bounded long lines: PASS");
     kclf_vma_direct = 1;
     kclf_vma_file_off = 16; kclf_vma_pgoff_off = 24; kclf_vma_flags_off = 32;
     kclf_file_path_off = 16;
@@ -173,16 +231,18 @@ int main(void) {
     assert(kclf_vma_at(&mm, 0x8000, &v, 0) == -ENOENT);
     assert(!prev_calls); /* Prefer the two-argument accessor when present. */
     open_error = -EACCES;
-    assert(kclf_snapshot_vmas(0, ranges, 3) == 3 && ranges[0].prot == 5);
+    assert(kclf_snapshot_vmas(0, &ranges, 3) == 3 && ranges[0].prot == 5);
+    fake_free(ranges); ranges = NULL;
     /* Android 5.15 LTO: find_vma absent, find_vma_prev retained. The worker
      * sees ENOENT/EACCES for a live non-dumpable target's /proc/<tgid>/maps. */
     kclf_ks.find_vma = NULL;
     kclf_io_worker = current; kclf_io_tgid = 42;
     for (unsigned i = 0; i < 2; i++) {
         open_error = i ? -EACCES : -ENOENT;
-        assert(kclf_snapshot_vmas(0, ranges, 3) == 3);
+        assert(kclf_snapshot_vmas(0, &ranges, 3) == 3);
         assert(ranges[0].prot == 5 && ranges[1].prot == 7 && ranges[2].prot == 0);
-        assert(kclf_snapshot_vmas(0, ranges, 2) == -E2BIG);
+        fake_free(ranges); ranges = NULL;
+        assert(kclf_snapshot_vmas(0, &ranges, 2) == -E2BIG && !ranges && !live_bytes);
         assert(!kclf_vma_at(&mm, 0x2800, &v, 0) && v.start == 0x3000);
         assert(v.offset == 3 * 4096 && !strcmp(v.path, "/system/lib64/libfoo.so"));
         assert(!kclf_vma_at(&mm, 0x3800, &v, 0) && v.start == 0x3000);
@@ -196,6 +256,48 @@ int main(void) {
     assert(kclf_vma_at(&mm, 0, &v, 0) == -EFAULT && !locks);
     assert(opened == closed);
     puts("actual BTF/locked iterator: snapshots and lock balance: PASS");
+    open_error = -EACCES; kclf_ks.find_vma = fake_find;
+    const unsigned counts[] = {0, 1, 128, 129, 1000, KCLF_MAX_VMA};
+    for (unsigned c = 0; c < sizeof(counts) / sizeof(counts[0]); c++) {
+        generated = (int)counts[c]; peak_bytes = 0;
+        assert(kclf_snapshot_vmas(0, &ranges, KCLF_MAX_VMA) == generated);
+        unsigned capacity = generated ? 128 : 0;
+        while (capacity < counts[c]) capacity *= 2;
+        assert(live_bytes == capacity * sizeof(*ranges));
+        for (unsigned i = 0; i < counts[c]; i++)
+            assert(ranges[i].start == (2ULL * i + 1) * 4096 && ranges[i].prot == 5);
+        printf("VMA count=%u retained=%zu peak=%zu previous_fixed=%zu bytes\n", counts[c],
+               live_bytes, peak_bytes, KCLF_MAX_VMA * sizeof(*ranges));
+        if (ranges) fake_free(ranges);
+        ranges = NULL;
+        assert(!live_bytes && !locks && opened == closed);
+    }
+    generated = KCLF_MAX_VMA + 1;
+    assert(kclf_snapshot_vmas(0, &ranges, KCLF_MAX_VMA) == -E2BIG && !ranges && !live_bytes);
+    for (unsigned i = 0; i < 3; i++) {
+        generated = KCLF_MAX_VMA - 1 + (int)i; visits = stop_at = 0;
+        assert(kclf_walk_vmas(0, visit_range, &visits) == (i == 2 ? -E2BIG : 0));
+        assert(visits == (unsigned)(i == 2 ? KCLF_MAX_VMA : generated));
+    }
+    generated = KCLF_MAX_VMA; stop_at = KCLF_MAX_VMA;
+    for (visit_result = -1; visit_result <= 1; visit_result += 2) {
+        visits = 0;
+        assert(kclf_walk_vmas(0, visit_range, &visits) == visit_result && visits == stop_at);
+    }
+    assert(kclf_walk_vmas(0, NULL, NULL) == -EINVAL);
+    assert(!locks && opened == closed);
+    puts("VMA walker: exact limit accepted, excess rejected, callback result retained: PASS");
+    generated = 257;
+    for (unsigned failure = 1; failure <= 3; failure++) {
+        fail_at = allocations + failure;
+        assert(kclf_snapshot_vmas(0, &ranges, KCLF_MAX_VMA) == -ENOMEM && !ranges && !live_bytes);
+    }
+    fail_at = 0;
+    assert(kclf_snapshot_vmas(0, NULL, 3) == -EINVAL);
+    assert(kclf_snapshot_vmas(0, &ranges, 0) == -EINVAL && !ranges);
+    assert(kclf_snapshot_vmas(0, &ranges, KCLF_MAX_VMA + 1) == -EINVAL && !ranges);
+    assert(!live_bytes && !locks && opened == closed);
+    puts("dynamic VMA snapshot: growth, hard limit and allocation failure cleanup: PASS");
     return 0;
 }
 '''

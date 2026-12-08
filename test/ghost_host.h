@@ -37,8 +37,8 @@ struct mm_struct {
     int nvma;
 };
 struct task_struct { int dummy; };
-struct pid { int alive, refs; };
-static int kclf_thread_alive(struct pid *p) { return p && p->alive; }
+static int host_worker_running = 1;
+static int kclf_worker_running(void) { return host_worker_running; }
 struct kclf_ghost;
 typedef struct { u64 data[8]; } hook_local_t;
 typedef struct {
@@ -92,10 +92,4 @@ static struct {
     long (*copy_from_user_nofault)(void *, const void *, unsigned long);
     struct vm_area_struct *(*find_vma_prev)(struct mm_struct *, unsigned long, struct vm_area_struct **);
     void (*down_write)(void *), (*up_write)(void *);
-    struct task_struct *(*kthread_create_on_node)(int (*)(void *), void *, int, const char *, ...);
-    bool (*kthread_should_stop)(void);
-    int (*kthread_stop)(struct task_struct *), (*wake_up_process)(struct task_struct *);
-    void (*msleep)(unsigned int);
-    struct pid *(*get_task_pid)(struct task_struct *, int);
-    void (*put_pid)(struct pid *);
 } kclf_ks;

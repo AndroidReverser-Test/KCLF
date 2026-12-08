@@ -694,7 +694,7 @@ static long kclf_vma_next(struct kclf_vma_iter *it, struct kclf_vma *out)
     }
     for (;;) {
         char line[KCLF_MAPS_LINE];
-        unsigned int n = 0;
+        unsigned int n = 0, consumed = 0;
         for (;;) {
             char c;
             if (it->offset == it->used) {
@@ -703,19 +703,24 @@ static long kclf_vma_next(struct kclf_vma_iter *it, struct kclf_vma *out)
                  * give it real target memory, not a kernel pointer/set_fs.
                  * The request's still-RW parameter page is scratch until the
                  * loader has been resolved. No extra fd or mapping is leaked. */
-                long count = kclf_ks.vfs_read(it->file, (char *)it->user_buffer, sizeof(it->buffer), &it->pos);
+                loff_t before = it->pos;
+                long count;
+                if (before < 0) return -EIO;
+                count = kclf_ks.vfs_read(it->file, (char *)it->user_buffer, sizeof(it->buffer), &it->pos);
                 if (count < 0) return count;
+                if (count > (long)sizeof(it->buffer) ||
+                    before > 0x7fffffffffffffffLL - count || it->pos != before + count) return -EIO;
                 if (!count) {
                     if (!n) return 0;
                     break;
                 }
-                if (count > (long)sizeof(it->buffer)) return -EIO;
                 if (kclf_urds(it->user_buffer, it->buffer, (int)count)) return -EFAULT;
                 it->used = (int)count;
                 it->offset = 0;
             }
             c = it->buffer[it->offset++];
             if (c == '\n') break;
+            if (++consumed > KCLF_MAPS_LINE_MAX) return -E2BIG;
             if (n < sizeof(line) - 1) line[n++] = c;
         }
         line[n] = 0;
@@ -723,6 +728,7 @@ static long kclf_vma_next(struct kclf_vma_iter *it, struct kclf_vma *out)
         if (kclf_maps_prot(line, &out->prot)) return -EINVAL;
         if (kclf_maps_offset(line, &out->offset)) return -EINVAL;
         if (kclf_maps_path(line, out->path, sizeof(out->path))) return -EINVAL;
+        if (consumed != n) out->path[0] = 0;
         if (out->end <= it->addr) continue;
         it->addr = out->end;
         return 1;
@@ -749,14 +755,18 @@ static long kclf_vma_at(struct mm_struct *mm, u64 addr, struct kclf_vma *out, u6
 /* Capture permission ranges once per preparation, avoiding a full procfs read
  * for each provider. Unknown direct-walker permissions remain explicit (-1).
  * The caller owns the bounded buffer; read errors must abort preparation. */
-int kclf_snapshot_vmas(u64 scratch, struct kclf_vm_range *ranges, unsigned capacity)
+int kclf_snapshot_vmas(u64 scratch, struct kclf_vm_range **out, unsigned maximum)
 {
     struct mm_struct *mm = kclf_task_mm(current);
     struct kclf_vma_iter it;
     struct kclf_vma vma;
+    struct kclf_vm_range *ranges = 0;
     long rc;
-    unsigned n = 0;
+    unsigned n = 0, capacity = 0;
 
+    if (!out) return -EINVAL;
+    *out = 0;
+    if (!maximum || maximum > KCLF_MAX_VMA) return -EINVAL;
     if (!mm) return -ESRCH;
     rc = kclf_vma_iter_open(&it, mm, scratch, 1);
     if (rc && kclf_vma_direct) rc = kclf_vma_iter_open(&it, mm, scratch, 0);
@@ -764,12 +774,28 @@ int kclf_snapshot_vmas(u64 scratch, struct kclf_vm_range *ranges, unsigned capac
     for (;;) {
         rc = kclf_vma_next(&it, &vma);
         if (rc <= 0) break;
-        if (n == capacity) { rc = -E2BIG; break; }
+        if (n == maximum) { rc = -E2BIG; break; }
         if (n && vma.start < ranges[n - 1].end) { rc = -EINVAL; break; }
+        if (n == capacity) {
+            unsigned next = capacity ? capacity * 2 : 128;
+            struct kclf_vm_range *grown;
+            if (next > maximum) next = maximum;
+            grown = kclf_ks.vmalloc((unsigned long)next * sizeof(*grown));
+            if (!grown) { rc = -ENOMEM; break; }
+            if (n) memcpy(grown, ranges, (unsigned long)n * sizeof(*grown));
+            if (ranges) kclf_ks.vfree(ranges);
+            ranges = grown;
+            capacity = next;
+        }
         ranges[n++] = (struct kclf_vm_range){vma.start, vma.end, vma.prot};
     }
     kclf_vma_iter_close(&it);
-    return rc < 0 ? (int)rc : (int)n;
+    if (rc < 0) {
+        if (ranges) kclf_ks.vfree(ranges);
+        return (int)rc;
+    }
+    *out = ranges;
+    return (int)n;
 }
 
 int kclf_walk_vmas(u64 scratch, int (*visit)(u64, const char *, u64, void *), void *context)
@@ -777,21 +803,24 @@ int kclf_walk_vmas(u64 scratch, int (*visit)(u64, const char *, u64, void *), vo
     struct kclf_vma_iter it;
     struct kclf_vma vma;
     struct mm_struct *mm = kclf_task_mm(current);
-    int i, rc;
+    unsigned n = 0;
+    int rc;
+    if (!visit) return -EINVAL;
     if (!mm) return -ESRCH;
     /* Pathnames come from procfs. The direct walker remains a fallback for
      * kernels where the target's maps file cannot be opened. */
     rc = (int)kclf_vma_iter_open(&it, mm, scratch, 1);
     if (rc && kclf_vma_direct) rc = (int)kclf_vma_iter_open(&it, mm, scratch, 0);
     if (rc) return rc;
-    for (i = 0; i < KCLF_MAX_VMA; i++) {
+    for (;;) {
         rc = (int)kclf_vma_next(&it, &vma);
         if (rc <= 0) break;
+        if (n++ == KCLF_MAX_VMA) { rc = -E2BIG; break; }
         rc = visit(vma.start, vma.path, vma.offset, context);
         if (rc) break;
     }
     kclf_vma_iter_close(&it);
-    return i == KCLF_MAX_VMA ? -E2BIG : rc;
+    return rc;
 }
 
 static long kclf_resolve(struct kclf_req *r)
@@ -1314,7 +1343,7 @@ long kclf_exec_prepare(struct kclf_req *r)
         len = (u64)pages * page;
         if (kclf_ghost_ok) {
             struct kclf_ghost *g = 0;
-            long grc = kclf_ghost_reserve(mm, 0, (u64)pages, &g);
+            long grc = kclf_ghost_reserve(mm, (u64)pages, &g);
 
             if (grc) {
                 kclf_set_err(r, "vma-less transient reservation failed rc=%ld", grc);
@@ -1421,7 +1450,7 @@ long kclf_exec_prepare(struct kclf_req *r)
     if (kclf_ghost_ok) {
         struct kclf_ghost *g = 0;
 
-        rc = kclf_ghost_reserve(mm, r->map_addr, 1, &g);
+        rc = kclf_ghost_reserve(mm, 1, &g);
         if (!rc) {
             r->code_ghost = g;
             r->code_addr = kclf_ghost_base(g);
@@ -1861,7 +1890,7 @@ int kclf_exec_probe(char *out, int outlen)
     off += kclf_scnprintf(out + off, outlen - off, "sme=%s policy=%s (manual tmp image)\n",
                           kclf_tmp_backing ? "shared" : "unavailable",
                           KCLF_SME_FALLBACK ? "fallback-private" : "reject");
-    off += kclf_scnprintf(out + off, outlen - off, "ghost=%s (vma-less default) pgd_off=%d mmap_base_off=%d\n",
+    off += kclf_scnprintf(out + off, outlen - off, "ghost=%s pgd_off=%d mmap_base_off=%d\n",
                           kclf_ghost_ok ? "on" : "off", kclf_mm_pgd_off, kclf_mm_mmap_base_off);
     off += kclf_scnprintf(out + off, outlen - off, "ghost_bytes=%llu ghost_busy=%d\n",
                           (unsigned long long)kclf_ghost_allocated(), kclf_ghost_busy());

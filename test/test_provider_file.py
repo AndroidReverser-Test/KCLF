@@ -53,7 +53,7 @@ struct km_context {
 static unsigned char file_data[1 << 20];
 static size_t file_size;
 static size_t max_read = 7;
-static int fput_count;
+static int fput_count, read_fault;
 static loff_t seek_error;
 static struct file opened;
 
@@ -72,12 +72,15 @@ static long fake_read(struct file *f, void *buf, unsigned long n, loff_t *pos)
 {
     size_t left;
     assert(f == &opened && pos && *pos >= 0);
+    if (read_fault == 4) return (long)n + 1;
+    if (read_fault == 5) return -EACCES;
     if ((size_t)*pos >= file_size) return 0;
     left = file_size - (size_t)*pos;
     if (n > left) n = left;
     if (n > max_read) n = max_read;
     memcpy(buf, file_data + (size_t)*pos, n);
-    *pos += (loff_t)n;
+    if (read_fault == 2) --*pos;
+    else if (read_fault != 1) *pos += (loff_t)n + (read_fault == 3);
     return (long)n;
 }
 static void fake_fput(struct file *f)
@@ -213,6 +216,20 @@ int main(void)
         assert(fput_count == 1 && !c.probe.file);
     }
     puts("provider view: empty/truncated files and failed llseek release exactly one reference: PASS");
+    seek_error = 0;
+    build_image(0, 2, 0x1000, 0);
+    for (read_fault = 1; read_fault <= 5; read_fault++) {
+        fput_count = 0;
+        assert(provider_view_open(&c, "/system/lib64/libfake.so", BASE_ADDR, 0, &io, &object) < 0);
+        assert(fput_count == 1 && !c.probe.file);
+        struct km_provider_view direct = {.file = &opened, .file_size = file_size};
+        assert(provider_file_read(&direct, 0, buf, sizeof(buf)) == (read_fault == 5 ? -EACCES : -EIO));
+    }
+    read_fault = 0;
+    struct km_provider_view huge = {.file = &opened, .file_size = UINT64_MAX};
+    assert(provider_file_read(&huge, INT64_MAX, buf, 1) == -ENOEXEC);
+    assert(provider_file_read(&huge, (u64)INT64_MAX + 1, buf, 0) == -ENOEXEC);
+    puts("provider view: no-progress/backward/skipped/oversized reads and signed offsets rejected: PASS");
     return 0;
 }
 '''

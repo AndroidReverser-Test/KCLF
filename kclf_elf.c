@@ -99,12 +99,16 @@ int ke_file_layout(struct ke_io *io, struct ke_object *o, u64 size, u64 page)
 {
     unsigned i, j;
     int header = 0;
-    if (!page || (page & (page - 1))) return -EINVAL;
+    u64 low = ~0ULL, high = 0;
+    if (!page || (page & (page - 1)) || page > KE_IMAGE_MAX ||
+        !o->phnum || o->phnum > KE_PHNUM) return -EINVAL;
     for (i = 0; i < o->phnum; i++) {
         const struct ke_phdr *p = &o->ph[i];
         u64 first, last;
         if (p->offset > size || p->filesz > size - p->offset)
             return fail(io, -ENOEXEC, "program header exceeds file snapshot");
+        if (p->vaddr >= io->limit || p->memsz > io->limit - p->vaddr || p->filesz > p->memsz)
+            return fail(io, -ENOEXEC, "invalid program-header size");
         if (p->type == 7) {
             u64 align = p->align > 1 ? p->align : 1;
             int mapped = !p->filesz;
@@ -138,7 +142,13 @@ int ke_file_layout(struct ke_io *io, struct ke_object *o, u64 size, u64 page)
             return fail(io, -ENOEXEC, "PT_LOAD does not match device page alignment");
         if (!p->offset && p->filesz >= sizeof(struct ke_ehdr)) header++;
         first = p->vaddr & ~(page - 1);
+        /* Validate before adding the rounding bias. This also covers a
+         * non-page-aligned I/O ceiling without wrapping a segment to zero. */
+        if (p->vaddr + p->memsz > (io->limit & ~(page - 1)))
+            return fail(io, -ENOEXEC, "page-rounded PT_LOAD exceeds address limit");
         last = (p->vaddr + p->memsz + page - 1) & ~(page - 1);
+        if (first < low) low = first;
+        if (last > high) high = last;
         for (j = 0; j < i; j++) {
             const struct ke_phdr *q = &o->ph[j];
             if (q->type != 1 || !q->memsz) continue;
@@ -148,8 +158,10 @@ int ke_file_layout(struct ke_io *io, struct ke_object *o, u64 size, u64 page)
         }
     }
     if (header != 1) return fail(io, -ENOEXEC, "ELF needs exactly one offset-zero load segment");
-    o->low &= ~(page - 1);
-    o->high = (o->high + page - 1) & ~(page - 1);
+    if (high <= low || high - low > KE_IMAGE_MAX)
+        return fail(io, -E2BIG, "page-rounded ELF image exceeds limit");
+    o->low = low;
+    o->high = high;
     if (o->alignment < page) o->alignment = page;
     return 0;
 }

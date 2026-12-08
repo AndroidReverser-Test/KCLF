@@ -25,7 +25,7 @@ u64 kclf_trace_mask, kclf_vector_mask;
 const char *kclf_wake_abi = "version";
 unsigned int kclf_foll_write, kclf_foll_force;
 const char *kclf_gup_abi = "version";
-/* apply_to_page_range callback ABI: 1 = pre-5.8 pgtable token, 0 = 5.8+. */
+/* apply_to_page_range callback ABI: 1 = pgtable token, 0 = no token. */
 static int kclf_apply_pt_old = -1;
 
 int kclf_vma_fields_ok(void)
@@ -58,16 +58,14 @@ u64 kclf_vma_end(const struct vm_area_struct *vma)
 
 int kclf_ghost_old_callback_abi(void)
 {
-    if (kclf_apply_pt_old >= 0) return kclf_apply_pt_old;
-    /* No verified prototype: fall back to the documented upstream boundary. */
-    return kver < VERSION(5, 8, 0);
+    return kclf_apply_pt_old; /* never substitute a version guess for BTF */
 }
 
 int kclf_mmap_write_lock(struct mm_struct *mm)
 {
     if (!mm) return 0;
     if (kclf_mmap_lock_off >= 0) {
-        if (!kclf_ks.down_write) return 0;
+        if (!kclf_ks.down_write || !kclf_ks.up_write) return 0;
         kclf_ks.down_write((char *)mm + kclf_mmap_lock_off);
         return 1;
     }
@@ -110,9 +108,16 @@ int kclf_scnprintf(char *out, int size, const char *fmt, ...)
     return n < 0 ? 0 : (n >= size ? size - 1 : n);
 }
 
+/* Keep selection identical for lock/unlock. An LTO kernel may retain the
+ * wrappers but inline one of the rwsem entry points, even with usable BTF. */
+static int kclf_mmap_read_uses_rwsem(void)
+{
+    return kclf_mmap_lock_off >= 0 && kclf_ks.down_read && kclf_ks.up_read;
+}
+
 void kclf_mmap_read_lock(struct mm_struct *mm)
 {
-    if (kclf_mmap_lock_off >= 0)
+    if (kclf_mmap_read_uses_rwsem())
         kclf_ks.down_read((char *)mm + kclf_mmap_lock_off);
     else
         kclf_ks.mmap_read_lock(mm);
@@ -120,7 +125,7 @@ void kclf_mmap_read_lock(struct mm_struct *mm)
 
 void kclf_mmap_read_unlock(struct mm_struct *mm)
 {
-    if (kclf_mmap_lock_off >= 0)
+    if (kclf_mmap_read_uses_rwsem())
         kclf_ks.up_read((char *)mm + kclf_mmap_lock_off);
     else
         kclf_ks.mmap_read_unlock(mm);
@@ -133,6 +138,8 @@ int kclf_compat_init(void)
     struct kclf_btf b;
     struct mm_struct *mm;
     int valid, cancel_abi = 0, file_abi = 0;
+
+    kclf_apply_pt_old = -1;
 
 #ifdef KCLF_TEST_NO_BTF
     start = end = 0; /* exercise accessor/procfs/wrapper fallback on a BTF kernel */
@@ -157,6 +164,8 @@ int kclf_compat_init(void)
     /* Bit 27 is reserved before SME; checking it unconditionally also covers
      * vendor SME backports. The generated code only preserves base FPSIMD. */
     kclf_vector_mask = (1ULL << 23) | (1ULL << 27);
+    /* A half-present BTF range is corrupt evidence, not absence of BTF. */
+    if (!!start != !!end) return -EOPNOTSUPP;
     if (start && end) {
         const struct kclf_btf_type *t;
         int signal_abi, gup_abi;
@@ -205,11 +214,12 @@ int kclf_compat_init(void)
         }
         t = kclf_btf_find(&b, "pt_regs", 0);
         if (t && (t->size < 288 || t->size > 512 || (t->size & 15) ||
-            kclf_btf_member_offset(&b, "pt_regs", "regs") != 0 || kclf_btf_member_offset(&b, "pt_regs", "sp") != 248 ||
-            kclf_btf_member_offset(&b, "pt_regs", "pc") != 256 ||
-            kclf_btf_member_offset(&b, "pt_regs", "pstate") != 264 ||
-            kclf_btf_member_offset(&b, "pt_regs", "orig_x0") != 272 ||
-            kclf_btf_member_offset(&b, "pt_regs", "syscallno") != 280))
+            kclf_btf_member_range(&b, "pt_regs", "regs", 31 * 8, 8) != 0 ||
+            kclf_btf_member_range(&b, "pt_regs", "sp", 8, 8) != 248 ||
+            kclf_btf_member_range(&b, "pt_regs", "pc", 8, 8) != 256 ||
+            kclf_btf_member_range(&b, "pt_regs", "pstate", 8, 8) != 264 ||
+            kclf_btf_member_range(&b, "pt_regs", "orig_x0", 8, 8) != 272 ||
+            kclf_btf_member_range(&b, "pt_regs", "syscallno", 4, 4) != 280))
             return -EOPNOTSUPP;
         if (t) kclf_regs_size = t->size;
         t = kclf_btf_find(&b, "thread_info", 0);
@@ -245,13 +255,16 @@ int kclf_compat_init(void)
     kclf_vma_direct = kclf_btf_ok && kclf_vma_start_off >= 0 && kclf_vma_end_off >= 0 &&
                       kclf_vma_start_off != kclf_vma_end_off &&
                       (kclf_ks.find_vma || kclf_ks.find_vma_prev) &&
-                      ((kclf_mmap_lock_off >= 0 && kclf_ks.down_read && kclf_ks.up_read) ||
-                       (kclf_mmap_lock_off < 0 && kclf_ks.mmap_read_lock && kclf_ks.mmap_read_unlock));
+                      (kclf_mmap_read_uses_rwsem() ||
+                       (kclf_ks.mmap_read_lock && kclf_ks.mmap_read_unlock));
     /* These exported prototypes are stable in the inspected 5.x..6.16 family.
      * Newer kernels need both BTF prototypes; a vendor ABI mismatch always
      * disables this optional path without breaking ordinary file loading. */
     kclf_tmp_backing = kclf_ks.shmem_file_setup && kclf_ks.kernel_write &&
                        (file_abi == 1 || (!file_abi && kver < VERSION(6, 17, 0)));
+#ifdef KCLF_TEST_NO_TMP_BACKING
+    kclf_tmp_backing = 0; /* exercise ordinary private PT_LOAD / anonymous .bss */
+#endif
     logki("kclf: kernel=%x btf=%d mm=%d mmap_lock=%d regs=%d vma=%s\n", kver, kclf_btf_ok, kclf_mm_off,
           kclf_mmap_lock_off, kclf_regs_size, kclf_vma_direct ? "locked" : "proc_maps");
     logki("kclf: pgd_off=%d mmap_base_off=%d apply_pt_abi=%d\n", kclf_mm_pgd_off, kclf_mm_mmap_base_off,
